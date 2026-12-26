@@ -136,6 +136,7 @@ ruff check .
 python banco/banco.py generar pelicula.mp4 /tmp/banco && python banco/banco.py medir /tmp/banco
 ```
 
+- [Cómo contribuir](CONTRIBUTING.md): el formato de los commits.
 - [Arquitectura](docs/arquitectura.md): las etapas, los datos y las razones de cada elección.
 - [Análisis de los prototipos](docs/analisis_de_prototipos.md): qué se tomó y qué se descartó de cada uno.
 
