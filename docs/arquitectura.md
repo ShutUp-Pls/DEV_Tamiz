@@ -5,7 +5,7 @@ archivos ─ indexado ─▶ firmas ─ candidatos ─▶ parejas ─ alineacion
                                                                           │
             veredictos ◀─ decision ◀─ calidad + geometria ◀─ agrupacion ◀─┘
                  │
-     revisión web · operaciones (cuarentena) · exportacion
+     revisión web · operaciones (papelera, cuarentena) · exportacion
 ```
 
 Todo se guarda en `<dataset>/.tamiz/indice.db` (SQLite). Los archivos se identifican por el hash de su contenido: renombrarlos o moverlos no obliga a decodificarlos otra vez, y dos archivos con el mismo nombre en carpetas distintas nunca se confunden.
@@ -47,11 +47,35 @@ Todo se mide contra una referencia del grupo y nunca entre contenidos distintos:
 
 ### 6. Decisión (`decision`)
 
-Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad.
+Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad. Si la geometría no confirma que es copia, se conserva, pero no sirve de respaldo para descartar otras.
+
+El resultado es solo una **sugerencia**. Se guarda aparte de lo que alguien marca, que es lo único que mueve archivos o los deja fuera de la exportación.
 
 ### 7. Operaciones (`operaciones`)
 
-Mover es enlazar y luego desvincular, porque `rename` sobrescribe en silencio. Cada movimiento se anota antes de hacerse, y un lote interrumpido se resuelve en la siguiente ejecución. Antes de mover se comprueba que los archivos no cambiaron desde el análisis. Si descartas a mano una copia que respaldaba a otras, esas otras dejan de descartarse salvo que otra conservada las cubra.
+La web limpia un grupo mandando lo marcado a la papelera del sistema. La petición lleva la lista que se tenía delante: si ya no coincide con lo guardado, no se mueve nada. El índice conserva la fila del archivo y solo mira si sigue en su sitio, así que al restaurarlo vuelve a su grupo.
+
+`tamiz aplicar` hace lo mismo con todos los grupos, pero hacia una cuarentena propia. Mover es enlazar y luego desvincular, porque `rename` sobrescribe en silencio. Cada movimiento se anota antes de hacerse, y un lote interrumpido se resuelve en la siguiente ejecución. En ambos casos se comprueba antes que los archivos no cambiaron desde el análisis.
+
+### 8. Pistas (`pistas`)
+
+Para ver un grupo de videos coordinado, se parte del más largo y los demás se cuelgan, uno a uno, de quien más segundos comparta con ellos. Así se ordenan también partes que solo se tocan en cadena. Un archivo se parte en dos únicamente si le falta un trozo que otros tienen; nunca se omite ni se repite nada suyo. Si un tramo común no cabe sin solaparse, se queda sin coordinar.
+
+En el navegador manda un reloj propio y cada video lo sigue, porque cualquiera puede empezar tarde o acabar antes. El servidor entrega los videos en trozos de 1 MB: los navegadores solo abren seis conexiones a la vez, y con respuestas largas el séptimo video no arrancaría. Además los pide por el otro nombre local (`localhost` si la página está en `127.0.0.1`, y al revés), que tiene sus propias seis conexiones; si compartieran cola, guardar una decisión mientras se reproduce podría tardar varios segundos.
+
+### 9. Comparativa (`comparativa`)
+
+Marca la mayor y la menor duración, resolución, fps y bitrate de cada grupo. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe.
+
+### 10. Grupos editados (`grupos`)
+
+El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
+
+Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe «todos menos ★».
+
+### 11. Explicación (`explicacion`)
+
+El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió.
 
 ## Parte neuronal (`semantica`)
 
@@ -67,7 +91,6 @@ Lo que comparte contenido forma una **familia** y cae siempre en la misma partic
 
 ## Ideas pendientes
 
-- Unir dos grupos a mano desde la revisión web; hoy solo se puede separar.
 - Descubrir solas las intros y pantallas finales por su repetición entre grupos sin relación.
 - Comparar el audio, para separar doblajes y reforzar la alineación en planos fijos.
 - Descripciones automáticas de cada archivo en el manifiesto.

@@ -1,0 +1,111 @@
+export const $ = (id) => document.getElementById(id);
+
+export const crear = (etiqueta, propiedades = {}, ...hijos) => {
+  const nodo = Object.assign(document.createElement(etiqueta), propiedades);
+  nodo.append(...hijos);
+  return nodo;
+};
+
+/* Pone los elementos en el orden de `ids`; los que han llegado después, al final. */
+export function ordenar(elementos, ids) {
+  if (!ids) return elementos;
+  const lugar = (x) => (ids.includes(x.id) ? ids.indexOf(x.id) : ids.length);
+  return elementos.sort((a, b) => lugar(a) - lugar(b));
+}
+
+export function describir(a) {
+  const m = a.medicion;
+  const datos = [`${a.ancho}×${a.alto}`, a.codec, `${(a.tamano / 1e6).toFixed(1)} MB`];
+  if (a.duracion) datos.splice(1, 0, `${a.duracion.toFixed(1)} s`);
+  if (!m.puntaje) return datos.join(" · ");
+  datos.push(`nota ${m.puntaje.toFixed(2)}`);
+  if (m.detalle < 0.75) datos.push(`detalle real ${Math.round(100 * m.detalle)} %`);
+  if (m.superposicion > 0.005) datos.push(`rótulos ${(100 * m.superposicion).toFixed(1)} %`);
+  if (m.encuadre < 0.85) datos.push(`encuadre ${Math.round(100 * m.encuadre)} %`);
+  if (m.relleno) datos.push("fondo de relleno");
+  if (m.alterada) datos.push("espejo o color distinto al resto");
+  return datos.join(" · ");
+}
+
+/* La equis marca el archivo para descartarlo. Uno puede tener varias (en su pista y en su
+   televisor): `decidir` guarda el cambio y llama a `reflejar`, que las pone todas de acuerdo. */
+export function equis(archivo, decidir) {
+  const entrada = crear("input", {
+    type: "checkbox", checked: archivo.descartado, title: "Marcar para descartar",
+    ariaLabel: `Marcar para descartar ${archivo.ruta}`,
+  });
+  entrada.onchange = async () => {
+    entrada.disabled = true;
+    try {
+      await decidir(entrada.checked ? [archivo] : [], entrada.checked ? [] : [archivo]);
+    } catch {
+      avisar("No se pudo guardar la selección.");
+    }
+    reflejar(archivo);
+    entrada.disabled = false;
+  };
+  const nodo = crear("label", { className: "equis" }, entrada);
+  nodo.dataset.decide = archivo.id;
+  return nodo;
+}
+
+/* Lo que lleve `refleja` se oscurece cuando el archivo está descartado. */
+export function reflejable(nodo, archivo) {
+  nodo.dataset.refleja = archivo.id;
+  nodo.dataset.descartado = archivo.descartado;
+  return nodo;
+}
+
+export function reflejar(archivo) {
+  for (const nodo of document.querySelectorAll(`[data-decide="${archivo.id}"]`)) {
+    nodo.querySelector("input").checked = archivo.descartado;
+  }
+  for (const nodo of document.querySelectorAll(`[data-refleja="${archivo.id}"]`)) {
+    nodo.dataset.descartado = archivo.descartado;
+  }
+}
+
+/* Nada, si no se sugiere conservarlo. */
+export function estrella(archivo) {
+  if (!archivo.sugerido) return [];
+  const nodo = crear("span", { className: "estrella", textContent: "★" });
+  return [explicable(nodo, `Se sugiere conservarlo: ${archivo.motivo}`)];
+}
+
+/* Dos pulsaciones seguidas en la equis o en la información no cuentan. */
+export function alDobleClic(nodo, accion) {
+  nodo.ondblclick = (e) => {
+    if (e.target.closest("button, label")) return;
+    getSelection()?.removeAllRanges();
+    accion();
+  };
+}
+
+let relevo = 0;
+export function avisar(texto) {
+  $("aviso").textContent = texto;
+  $("aviso").hidden = false;
+  clearTimeout(relevo);
+  relevo = setTimeout(() => { $("aviso").hidden = true; }, 5000);
+}
+
+/* Explicación inmediata al pasar el ratón. Va suelta en la página para que nada la recorte. */
+export function explicable(nodo, texto) {
+  nodo.title = ""; // Vacío a propósito: tapa el del contenedor.
+  nodo.ariaLabel = `${nodo.textContent}: ${texto}`;
+  nodo.onpointerenter = () => {
+    const globo = $("globo");
+    globo.textContent = texto;
+    globo.hidden = false;
+    const caja = nodo.getBoundingClientRect();
+    const arriba = caja.bottom + 6 + globo.offsetHeight > innerHeight;
+    globo.style.left = `${Math.max(8, Math.min(caja.left, innerWidth - globo.offsetWidth - 8))}px`;
+    globo.style.top = `${arriba ? caja.top - 6 - globo.offsetHeight : caja.bottom + 6}px`;
+  };
+  nodo.onpointerleave = ocultarGlobo;
+  return nodo;
+}
+
+export function ocultarGlobo() {
+  $("globo").hidden = true;
+}

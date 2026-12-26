@@ -1,4 +1,4 @@
-"""Decide qué copias conservar.
+"""Sugiere qué copias conservar. Quien descarta es siempre una persona.
 
 Regla única: un archivo solo se descarta si lo que muestra sigue estando, en tiempo,
 encuadre y calidad, dentro de archivos que sí se conservan.
@@ -10,13 +10,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from tamiz.alineacion import Relacion, mascara_cubierta
-from tamiz.calidad import Medicion
+from tamiz.calidad import Medicion, Puesto
 from tamiz.configuracion import Decision
 from tamiz.huellas import Firma
 
 CONSERVAR = "conservar"
 DESCARTAR = "descartar"
-REVISAR = "revisar"
 
 DISTANCIA_INEQUIVOCA = 3.0
 
@@ -51,30 +50,36 @@ def tramos_de(relacion: Relacion, archivo: int) -> list[tuple[float, float]]:
     return [(s.b0, s.b1) for s in relacion.segmentos]
 
 
-def _ordenar(miembros: Sequence[Miembro]) -> list[Miembro]:
+def valorar(miembros: Sequence[Miembro]) -> list[Puesto]:
     mas_largo = max(_segundos_utiles(m.firma) for m in miembros) or 1.0
     mas_amplio = max(m.medicion.encuadre for m in miembros) or 1.0
-
-    def valor(m: Miembro) -> tuple[float, int]:
-        completitud = _segundos_utiles(m.firma) / mas_largo
-        amplitud = m.medicion.encuadre / mas_amplio
-        # Redondear deja que a igual calidad gane el archivo más ligero.
-        return (-round(m.medicion.puntaje * (completitud * amplitud) ** 0.5, 2), m.tamano)
-
-    return sorted(miembros, key=valor)
+    return [
+        Puesto(
+            m.medicion.puntaje, _segundos_utiles(m.firma) / mas_largo, m.medicion.encuadre / mas_amplio
+        )
+        for m in miembros
+    ]
 
 
 def decidir(
     miembros: Sequence[Miembro], relacionar: Relacionador, ajustes: Decision
 ) -> list[Veredicto]:
-    ordenados = _ordenar(miembros)
+    puestos = valorar(miembros)
+    for miembro, puesto in zip(miembros, puestos, strict=True):
+        miembro.medicion.puesto = puesto
+    # Redondear deja que a igual calidad gane el archivo más ligero.
+    orden = sorted(
+        zip(miembros, puestos, strict=True), key=lambda x: (-round(x[1].valor, 2), x[0].tamano)
+    )
+    ordenados = [m for m, _ in orden]
     primero = ordenados[0]
     veredictos = [Veredicto(primero.archivo, CONSERVAR, "mejor copia del grupo", True)]
     conservados = [primero]
     for miembro in ordenados[1:]:
         veredicto = _juzgar(miembro, conservados, relacionar, ajustes)
         veredictos.append(veredicto)
-        if veredicto.estado == CONSERVAR:
+        # Quien se queda solo por falta de pruebas no sirve de respaldo a los demás.
+        if veredicto.estado == CONSERVAR and not veredicto.cubierto_por:
             conservados.append(miembro)
     return veredictos
 
@@ -135,7 +140,7 @@ def _descarte(miembro: Miembro, responsables: list[int], peor_distancia: float) 
             cubierto_por=responsables,
         )
     return Veredicto(
-        miembro.archivo, REVISAR, "parece una copia, pero la geometría no lo confirma",
+        miembro.archivo, CONSERVAR, "parece una copia, pero la geometría no lo confirma",
         cubierto_por=responsables,
     )
 
@@ -155,6 +160,6 @@ def decidir_compilacion(
     cubierto = _fraccion(firma, tramos)
     if cubierto >= ajustes.cobertura_descarte:
         motivo = f"compilación cuyas {len(fuentes)} fuentes ya se conservan"
-        return Veredicto(archivo, REVISAR, motivo, cubierto_por=fuentes)
+        return Veredicto(archivo, CONSERVAR, motivo, cubierto_por=fuentes)
     motivo = f"compilación; el {100 * (1 - cubierto):.0f} % no está en otros archivos"
     return Veredicto(archivo, CONSERVAR, motivo, True, fuentes)

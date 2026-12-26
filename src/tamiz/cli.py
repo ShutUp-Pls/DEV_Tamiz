@@ -10,7 +10,7 @@ from pathlib import Path
 from tamiz import __version__, configuracion, registro
 from tamiz.almacen import Almacen, Ficha
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Configuracion
-from tamiz.decision import DESCARTAR
+from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.errores import ErrorTamiz
 from tamiz.medios import comprobar_ffmpeg
 
@@ -37,10 +37,11 @@ def _describir(ficha: Ficha) -> str:
     datos = f"{m.ancho}x{m.alto}"
     if m.duracion:
         datos += f", {m.duracion:.1f} s"
-    marca = " (manual)" if ficha.manual else ""
+    marca = "★" if ficha.sugerencia == CONSERVAR else " "
+    estado = " [descartado por ti]" if ficha.descartado else ""
     nota = f", nota {ficha.medicion.puntaje:.2f}" if ficha.medicion.puntaje else ""
     return (
-        f"  [{ficha.estado}{marca}] {ficha.archivo.ruta}  "
+        f"  {marca} {ficha.archivo.ruta}{estado}  "
         f"({datos}, {_mb(ficha.archivo.tamano)}{nota}): {ficha.motivo}"
     )
 
@@ -63,19 +64,19 @@ def orden_analizar(argumentos: argparse.Namespace) -> None:
     for ruta, motivo in indexado.errores[:20]:
         _log.warning("  %s: %s", ruta, motivo)
     resumen = Analizador(almacen, ajustes).ejecutar(argumentos.neuronal)
-    estados = ", ".join(f"{v} {k}" for k, v in sorted(resumen.estados.items())) or "nada"
     _log.info(
-        "%d archivos, %d grupos con copias, %d compilaciones: %s.",
-        resumen.archivos, resumen.grupos, resumen.compilaciones, estados,
+        "%d archivos, %d grupos con copias, %d compilaciones. Sugerencia: conservar %d y descartar %d.",
+        resumen.archivos, resumen.grupos, resumen.compilaciones,
+        resumen.estados.get(CONSERVAR, 0), resumen.estados.get(DESCARTAR, 0),
     )
-    ahorro = sum(f.archivo.tamano for f in almacen.fichas() if f.estado == DESCARTAR)
-    _log.info("Espacio recuperable: %s. No se ha tocado ningún archivo.", _mb(ahorro))
+    ahorro = sum(f.archivo.tamano for f in almacen.fichas() if f.sugerencia == DESCARTAR)
+    _log.info("Espacio recuperable: %s. No se ha tocado ningún archivo: decides tú.", _mb(ahorro))
     _log.info("Siguiente paso: tamiz revisar %s", argumentos.dataset)
 
 
 def orden_informe(argumentos: argparse.Namespace) -> None:
     almacen, _ = _abrir(argumentos)
-    fichas = almacen.fichas()
+    fichas, ediciones = [f for f in almacen.fichas() if f.presente], almacen.ediciones()
     tamanos: dict[int, int] = {}
     for f in fichas:
         tamanos[f.grupo] = tamanos.get(f.grupo, 0) + 1
@@ -85,7 +86,8 @@ def orden_informe(argumentos: argparse.Namespace) -> None:
             continue
         if ficha.grupo != actual:
             actual = ficha.grupo
-            sys.stdout.write(f"\nGrupo {actual} ({tamanos[actual]} archivos)\n")
+            nombre = ediciones[actual].nombre if actual in ediciones else ""
+            sys.stdout.write(f"\n{nombre or f'Grupo {actual}'} ({tamanos[actual]} archivos)\n")
         sys.stdout.write(_describir(ficha) + "\n")
 
 
@@ -108,8 +110,8 @@ def orden_revisar(argumentos: argparse.Namespace) -> None:
     from tamiz.web.servidor import servir
 
     comprobar_ffmpeg()
-    almacen, _ = _abrir(argumentos)
-    servir(almacen, argumentos.puerto)
+    almacen, ajustes = _abrir(argumentos)
+    servir(almacen, argumentos.puerto, ajustes)
 
 
 def orden_aplicar(argumentos: argparse.Namespace) -> None:
@@ -126,7 +128,7 @@ def orden_aplicar(argumentos: argparse.Namespace) -> None:
         return
     lote, cantidad = operaciones.aplicar(almacen)
     if not cantidad:
-        _log.info("No hay nada que descartar.")
+        _log.info("No has descartado nada. Se hace con: tamiz revisar %s", argumentos.dataset)
         return
     _log.info(
         "%d archivos en %s. Se deshace con: tamiz deshacer %s",
@@ -194,13 +196,13 @@ def construir_analizador() -> argparse.ArgumentParser:
         orden.set_defaults(funcion=funcion)
         return orden
 
-    o = nueva("analizar", "Indexa, agrupa y propone qué conservar. No mueve nada.", orden_analizar)
+    o = nueva("analizar", "Indexa, agrupa y sugiere qué conservar. No mueve nada.", orden_analizar)
     o.add_argument("--neuronal", action="store_true", help="añade rescate con SSCD (extra 'ia')")
-    o = nueva("informe", "Muestra los grupos y sus veredictos.", orden_informe)
+    o = nueva("informe", "Muestra los grupos y lo que se sugiere (★ conservar).", orden_informe)
     o.add_argument("--todos", action="store_true", help="incluye archivos sin copias")
     o = nueva("revisar", "Abre la revisión visual en el navegador.", orden_revisar)
     o.add_argument("--puerto", type=int, default=8051)
-    o = nueva("aplicar", "Mueve los descartes a cuarentena.", orden_aplicar)
+    o = nueva("aplicar", "Mueve a cuarentena lo que descartaste en todos los grupos.", orden_aplicar)
     o.add_argument("--confirmar", action="store_true", help="sin esto solo simula")
     o = nueva("deshacer", "Devuelve un lote de la cuarentena a su sitio.", orden_deshacer)
     o.add_argument("lote", nargs="?", help="por defecto, el último")

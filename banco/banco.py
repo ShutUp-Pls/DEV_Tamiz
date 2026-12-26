@@ -176,7 +176,7 @@ def medir(destino: Path, neuronal: bool) -> None:
     for g in multiples:
         elegidas[next(f for f in g if f.representante).archivo.ruta[4:]] += 1
     descartados = [
-        f.archivo.ruta for f in fichas if "original" in f.archivo.ruta and f.estado == "descartar"
+        f.archivo.ruta for f in fichas if "original" in f.archivo.ruta and f.sugerencia == "descartar"
     ]
     hallazgo = sum("compilación" in f.motivo for f in fichas if "compilacion" in f.archivo.ruta)
     total = sum("compilacion" in f.archivo.ruta for f in fichas)

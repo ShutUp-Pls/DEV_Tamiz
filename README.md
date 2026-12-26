@@ -4,7 +4,7 @@ Limpia datasets de video e imagen reunidos por scraping de redes sociales. Encue
 
 Reconoce copias aunque cambien la marca de agua, el recorte, el formato (16:9 ↔ 9:16), la resolución, el color, los fps, la velocidad o la duración, y aunque estén en espejo o metidas en una plantilla.
 
-**Nunca borra archivos.** Los descartes van a una cuarentena dentro del propio dataset y se recuperan con una orden.
+**Nunca borra archivos y nunca decide por ti.** Tamiz sugiere qué copias conservar; tú marcas lo que sobra y, grupo a grupo, lo mandas a la papelera del sistema, de donde se puede restaurar.
 
 ## Instalación
 
@@ -21,39 +21,55 @@ uv pip install -e ".[heif]"    # opcional: imágenes HEIC/HEIF
 ## Uso
 
 ```bash
-tamiz analizar ~/dataset              # indexa, agrupa y propone; no mueve nada
-tamiz revisar  ~/dataset              # revisión visual en http://127.0.0.1:8051
-tamiz aplicar  ~/dataset              # simula
-tamiz aplicar  ~/dataset --confirmar  # mueve los descartes a la cuarentena
-tamiz deshacer ~/dataset              # devuelve el último lote a su sitio
+tamiz analizar ~/dataset              # indexa, agrupa y sugiere; no mueve nada
+tamiz revisar  ~/dataset              # revisar y limpiar en http://127.0.0.1:8051
 tamiz exportar ~/dataset limpio.jsonl --particion 0.9,0.05,0.05
 ```
 
-Puedes añadir archivos y volver a analizar cuando quieras: solo se procesa lo nuevo. Tras `aplicar` o `deshacer` conviene analizar de nuevo.
+Puedes añadir archivos y volver a analizar cuando quieras: solo se procesa lo nuevo.
 
 Otras órdenes:
 
 | Orden | Para qué sirve |
 |---|---|
-| `tamiz informe DATASET` | Lista los grupos con el motivo de cada decisión |
+| `tamiz informe DATASET` | Lista los grupos con el motivo de cada sugerencia |
+| `tamiz aplicar DATASET --confirmar` | Mueve lo marcado en **todos** los grupos a una cuarentena dentro del dataset; sin `--confirmar`, simula |
+| `tamiz deshacer DATASET` | Devuelve a su sitio el último lote de la cuarentena |
 | `tamiz similares DATASET ARCHIVO` | Busca copias de un archivo, esté o no en el dataset |
 | `tamiz analizar DATASET --neuronal` | Rescata además recortes extremos con la red SSCD |
 | `tamiz atraer DATASET --texto "a dog"` | Busca por significado con CLIP; también con `--ejemplos CARPETA` |
 | `tamiz clasificar DATASET reglas.toml` | Etiqueta con reglas en cascada escritas en lenguaje natural |
 
-## Qué decide y por qué
+## Qué sugiere y por qué
 
-Cada archivo recibe uno de tres estados:
+Una estrella ★ señala lo que conviene **conservar**: la mejor copia, la que aporta algo que las demás no tienen o la que parece sobrar pero le falta una prueba. Lo demás se puede descartar, porque todo lo que muestra ya está en copias con estrella, con calidad igual o mejor.
 
-- **conservar**: es la mejor copia, o aporta algo que las demás no tienen.
-- **descartar**: todo lo que muestra ya está en copias conservadas, con calidad igual o mejor.
-- **revisar**: parece sobrar, pero falta una prueba. No se mueve sin tu decisión.
-
-Un grupo puede conservar varios archivos. Si la copia más nítida está recortada y otra peor muestra la escena entera, se quedan las dos. Lo mismo ocurre con dos fragmentos que se complementan.
+Un grupo puede tener varias estrellas. Si la copia más nítida está recortada y otra peor muestra la escena entera, se quedan las dos. Lo mismo ocurre con dos fragmentos que se complementan.
 
 La nota de calidad no se fía de la resolución declarada: mide el detalle que hay de verdad (un 480p inflado a 1080p no engaña), los rótulos superpuestos, la compresión y los fotogramas únicos por segundo.
 
-En la revisión web puedes corregir cualquier decisión, ver dos copias sincronizadas y marcar «No es copia». Tus decisiones se guardan y mandan sobre las automáticas.
+El botón **!** de cada archivo abre el cálculo completo con sus propias cifras: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps o un bitrate engañan.
+
+## Revisar y limpiar
+
+Nada sale marcado: por defecto todo se queda. En cada grupo:
+
+1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar todos menos ★» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia con ★ de la que dependían otras, antes hay que actualizar el grupo con ↻.
+2. Pulsa «Mover N a la papelera». Solo afecta a ese grupo.
+
+Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Un grupo que se queda con un solo archivo sale de la lista.
+
+Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
+
+La lista de grupos se puede limitar a los de imágenes o a los de videos.
+
+También puedes crear grupos, renombrarlos y mover archivos entre los del mismo tipo: arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻. Los grupos que edites se respetan en los análisis siguientes.
+
+Los grupos de videos se ven como **pistas**: cada video es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Encima se ven todos los videos, y se reproducen a la vez. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Bajo cada nombre, las cifras que destacan van en color: verde la mayor, rojo la menor y azul las que engañan, como un 1080p con menos detalle real que un 720p. Al pasar el ratón se explica por qué. Si falta el video completo, las partes que se solapan dibujan su recorrido.
+
+Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
+
+En los grupos de imágenes, la vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
 
 ## Resultados medidos
 
@@ -107,8 +123,9 @@ En cada nivel gana la primera regla que se cumple. CLIP funciona mejor con frase
 
 - Un filtro de color o un espejo solo se detecta como alteración si la mayoría de las copias no lo lleva.
 - Dos cortes distintos de una misma toma fija, sin nada que se mueva, son indistinguibles.
+- Las pistas se alinean con huellas tomadas cada cuarto de segundo, así que entre dos copias puede quedar un desfase de una o dos décimas.
 - El audio no se compara: dos doblajes del mismo video se consideran copias.
-- La cuarentena vive en el dataset, así que `aplicar` no libera espacio hasta que borres tú `<dataset>/.tamiz/cuarentena`.
+- El espacio no se libera hasta que vacíes la papelera o, si usas `aplicar`, borres tú `<dataset>/.tamiz/cuarentena`.
 
 ## Desarrollo
 

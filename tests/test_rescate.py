@@ -28,4 +28,4 @@ def test_une_un_recorte_extremo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     Analizador(almacen, ajustes).ejecutar(neuronal=True)
     grupo = {f.archivo.ruta: f.grupo for f in almacen.fichas()}
     assert grupo["a.mp4"] == grupo["a_zoom.mp4"] != grupo["b.mp4"]
-    assert next(f for f in almacen.fichas() if f.archivo.ruta == "a.mp4").estado == "conservar"
+    assert next(f for f in almacen.fichas() if f.archivo.ruta == "a.mp4").sugerencia == "conservar"

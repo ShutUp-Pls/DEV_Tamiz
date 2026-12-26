@@ -13,29 +13,72 @@
     <h1>Tamiz</h1>
     <p id="totales"></p>
     <select id="filtro" aria-label="Filtrar grupos">
-      <option value="todos">Todos los grupos</option>
-      <option value="por_revisar">Con archivos por revisar</option>
-      <option value="intactos">Sin decisiones mías</option>
+      <option value="">Todos los grupos</option>
+      <option value="imagen">Solo imágenes</option>
+      <option value="video">Solo videos</option>
     </select>
+    <button id="nuevo" data-destino="nuevo" data-tipo=""
+      title="Pulsa para crear un grupo vacío, o suelta aquí un archivo para crearlo con él">＋ Nuevo grupo</button>
   </header>
   <nav id="lista" aria-label="Grupos"></nav>
 </aside>
+<div id="borde-panel" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
 <main>
   <header id="cabecera">
     <h2 id="titulo">Elige un grupo</h2>
-    <p class="ayuda"><kbd>J</kbd>/<kbd>K</kbd> grupo · clic selecciona · <kbd>C</kbd> conservar ·
-      <kbd>D</kbd> descartar · <kbd>R</kbd> revisar · <kbd>A</kbd> automático · <kbd>V</kbd> comparar</p>
+    <span id="cuenta" class="datos"></span>
+    <button id="renombrar" hidden>Renombrar</button>
+    <button id="limpiar" hidden title="Mueve a la papelera del sistema lo que has marcado en este grupo">Mover a la papelera</button>
+    <span class="hueco-flexible"></span>
+    <button id="marcar" hidden>Marcar todos menos ★</button>
+    <button id="desmarcar" hidden>Desmarcar todos</button>
+    <form id="edicion" hidden>
+      <input id="nombre-grupo" maxlength="80" autocomplete="off" aria-label="Nombre del grupo">
+      <button>Guardar</button>
+      <button type="button" id="cancelar">Cancelar</button>
+    </form>
   </header>
-  <section id="tarjetas"></section>
+  <p id="vacio" hidden>Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos o imágenes de otro grupo.</p>
+  <section id="pistas" aria-label="Pistas del grupo" hidden>
+    <div id="monitores"></div>
+    <div id="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
+    <div id="mandos">
+      <button id="tocar">Reproducir</button>
+      <span id="reloj"></span>
+      <span class="leyenda"><i class="coincide"></i>coincide con otra pista</span>
+      <span class="leyenda"><i></i>solo en esa pista</span>
+      <span class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
+        <b class="especial">caso especial</b></span>
+      <span id="paginas">
+        <label>Televisores <select id="por-pagina"></select></label>
+        <button id="previa" aria-label="Página anterior">‹</button>
+        <span id="pagina"></span>
+        <button id="siguiente" aria-label="Página siguiente">›</button>
+      </span>
+    </div>
+    <div id="recorrido">
+      <div id="linea">
+        <div id="regla"><div id="marcas"></div></div>
+        <div id="carriles"></div>
+        <div id="zona" role="slider" tabindex="0" aria-label="Posición en la línea de tiempo"
+          aria-valuemin="0"><div id="cursor"></div></div>
+      </div>
+    </div>
+  </section>
+  <section id="imagenes" aria-label="Imágenes del grupo" hidden>
+    <div id="doble">
+      <div id="tarjetas"><div id="rejilla"></div></div>
+      <div id="borde-visor" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
+      <div id="visor" aria-label="Vista previa">
+        <p id="nombre"></p>
+        <p id="detalles" class="datos"></p>
+        <div id="marco"><div id="escenario"></div></div>
+      </div>
+    </div>
+  </section>
 </main>
-<dialog id="comparador">
-  <div id="panes"></div>
-  <p id="nota"></p>
-  <footer>
-    <button id="reproducir">Reproducir</button>
-    <input id="posicion" type="range" min="0" max="1000" value="0" aria-label="Posición en el tramo común">
-    <button id="cerrar">Cerrar</button>
-  </footer>
-</dialog>
+<div id="calculo" popover aria-label="Cómo se ha calculado"></div>
+<div id="globo" role="tooltip" hidden></div>
+<div id="aviso" role="status" hidden></div>
 </body>
 </html>

@@ -1,0 +1,171 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
+from tamiz import cli, grupos
+from tamiz.almacen import Almacen
+from tamiz.configuracion import Calidad
+from tamiz.errores import ErrorOperacion
+
+
+def ficha(almacen, ruta):
+    return next(f for f in almacen.fichas() if f.archivo.ruta == ruta)
+
+
+def rutas(almacen, numero):
+    return {f.archivo.ruta for f in grupos.obtener(almacen, numero).fichas}
+
+
+def pistas(almacen, numero):
+    return {p["id"]: p for p in grupos.trazar(almacen, grupos.obtener(almacen, numero))}
+
+
+def test_mover_congela_las_estadisticas_hasta_que_se_actualiza(almacen: Almacen):
+    video, fragmento, b = (ficha(almacen, r) for r in ("ig/video.mp4", "x/fragmento.mp4", "x/b.mp4"))
+    antes = pistas(almacen, video.grupo)
+    assert grupos.mover(almacen, fragmento.archivo.id, b.grupo) == b.grupo
+    for numero in (video.grupo, b.grupo):
+        assert grupos.obtener(almacen, numero).desactualizado
+    # Lo que queda sigue como estaba; el recién llegado aún no se compara con nadie.
+    despues = pistas(almacen, video.grupo)
+    assert despues.keys() == antes.keys() - {fragmento.archivo.id}
+    assert all(despues[n]["cifras"] == antes[n]["cifras"] for n in despues)
+    llegado = pistas(almacen, b.grupo)[fragmento.archivo.id]
+    assert not llegado["alineada"] and all(c["marca"] is None for c in llegado["cifras"])
+    # Mover no toca lo que cada archivo mide por sí solo ni lo decidido sobre él.
+    assert ficha(almacen, "x/fragmento.mp4").medicion == fragmento.medicion
+    assert ficha(almacen, "x/fragmento.mp4").sugerencia == fragmento.sugerencia
+
+    grupos.actualizar(almacen, b.grupo, Calidad())
+    assert not grupos.obtener(almacen, b.grupo).desactualizado
+    assert grupos.obtener(almacen, video.grupo).desactualizado, "cada grupo se actualiza por separado"
+    assert pistas(almacen, b.grupo)[fragmento.archivo.id]["cifras"][0]["marca"] == "menor"
+    assert sum(f.representante for f in grupos.obtener(almacen, b.grupo).fichas) == 1
+
+
+def test_solo_entre_grupos_del_mismo_tipo(almacen: Almacen):
+    foto, video = ficha(almacen, "foto_baja.jpg"), ficha(almacen, "x/fragmento.mp4")
+    with pytest.raises(ErrorOperacion, match="mismo tipo"):
+        grupos.mover(almacen, foto.archivo.id, video.grupo)
+    nuevo = grupos.crear(almacen)
+    grupos.mover(almacen, foto.archivo.id, nuevo)
+    with pytest.raises(ErrorOperacion, match="mismo tipo"):
+        grupos.mover(almacen, video.archivo.id, nuevo)
+
+
+def test_los_nuevos_siguen_la_serie_a_la_vista(almacen: Almacen):
+    visibles = [n for n, g in grupos.todos(almacen).items() if g.a_la_vista]
+    sueltos = {f.archivo.ruta for f in almacen.fichas() if f.grupo not in visibles}
+    nuevo = grupos.crear(almacen)
+    assert nuevo == max(visibles) + 1 and grupos.obtener(almacen, nuevo).nombre == f"Grupo {nuevo}"
+    assert not rutas(almacen, nuevo)
+    a_la_vista = {n for n, g in grupos.todos(almacen).items() if g.a_la_vista}
+    assert {f.archivo.ruta for f in almacen.fichas() if f.grupo not in a_la_vista} == sueltos
+    grupos.eliminar(almacen, nuevo)
+    with pytest.raises(ErrorOperacion):
+        grupos.obtener(almacen, nuevo)
+    with pytest.raises(ErrorOperacion, match="vacío"):
+        grupos.eliminar(almacen, visibles[0])
+
+
+def test_lo_editado_sobrevive_a_un_nuevo_analisis(dataset: Path, almacen: Almacen):
+    origen = ficha(almacen, "ig/video.mp4").grupo
+    grupos.renombrar(almacen, origen, "  Mi   viral ")
+    propio = grupos.mover(almacen, ficha(almacen, "tiktok/marca.mp4").archivo.id, None)
+    shutil.copy(dataset / "x/fragmento.mp4", dataset / "x/fragmento_nuevo.mp4")
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    assert grupos.obtener(almacen, origen).nombre == "Mi viral"
+    assert rutas(almacen, propio) == {"tiktok/marca.mp4"}
+    # La copia nueva entra en el grupo editado al que se parece.
+    assert rutas(almacen, origen) == {
+        "ig/video.mp4", "tiktok/video.mp4", "x/fragmento.mp4", "x/fragmento_nuevo.mp4"
+    }
+    todos = grupos.todos(almacen)
+    assert not any(g.desactualizado for g in todos.values())
+    assert sum(len(g.fichas) for g in todos.values()) == len(almacen.fichas())
+    grupos.renombrar(almacen, origen, "")
+    assert grupos.obtener(almacen, origen).nombre == f"Grupo {origen}"
+
+
+def test_al_actualizar_siempre_hay_una_sugerida(almacen: Almacen):
+    nuevo = grupos.mover(almacen, ficha(almacen, "tiktok/video.mp4").archivo.id, None)
+    grupos.mover(almacen, ficha(almacen, "tiktok/marca.mp4").archivo.id, nuevo)
+    assert {f.sugerencia for f in grupos.obtener(almacen, nuevo).fichas} == {"descartar"}
+    grupos.actualizar(almacen, nuevo, Calidad())
+    (sugerida,) = [f for f in grupos.obtener(almacen, nuevo).fichas if f.sugerencia == "conservar"]
+    assert sugerida.representante and "mejor nota" in sugerida.motivo
+
+
+def marcar(almacen, *elegidas):
+    ids = [ficha(almacen, r).archivo.id for r in elegidas]
+    almacen.decidir(ids)
+    return ids
+
+
+def test_limpiar_manda_a_la_papelera_solo_lo_marcado_en_ese_grupo(
+    dataset: Path, almacen: Almacen, papelera: Path
+):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    ids = marcar(almacen, "tiktok/marca.mp4", "x/fragmento.mp4")
+    marcar(almacen, "foto_baja.jpg")
+    original = (dataset / "tiktok/marca.mp4").read_bytes()
+    hecho = grupos.limpiar(almacen, numero, ids)
+    assert (hecho.movidos, hecho.quedan) == (2, 2)
+    assert (papelera / "marca.mp4").read_bytes() == original
+    assert not (dataset / "x/fragmento.mp4").exists() and (dataset / "foto_baja.jpg").exists()
+    grupo = grupos.obtener(almacen, numero)
+    assert rutas(almacen, numero) == {"ig/video.mp4", "tiktok/video.mp4"} and grupo.desactualizado
+    assert len(pistas(almacen, numero)) == 2
+    # Restaurado desde la papelera vuelve a su grupo, y sin la marca.
+    shutil.move(papelera / "marca.mp4", dataset / "tiktok/marca.mp4")
+    assert "tiktok/marca.mp4" in rutas(almacen, numero)
+    assert not ficha(almacen, "tiktok/marca.mp4").descartado
+
+
+def test_quitar_la_sugerida_devuelve_la_estrella_a_quien_dependia_de_ella(almacen: Almacen):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    assert grupos.sin_respaldo(almacen, grupos.obtener(almacen, numero)) == []
+    grupos.limpiar(almacen, numero, marcar(almacen, "ig/video.mp4"))
+    (huerfano,) = grupos.sin_respaldo(almacen, grupos.obtener(almacen, numero))
+    # Basta una de las copias enteras; el fragmento está dentro de ella.
+    assert huerfano.archivo.ruta in {"tiktok/video.mp4", "tiktok/marca.mp4"}
+    grupos.actualizar(almacen, numero, Calidad())
+    grupo = grupos.obtener(almacen, numero)
+    (sugerida,) = [f for f in grupo.fichas if f.sugerencia == "conservar"]
+    assert sugerida.archivo.ruta == huerfano.archivo.ruta
+    assert grupos.sin_respaldo(almacen, grupo) == []
+
+
+def test_mover_no_deja_sin_respaldo_si_la_copia_sigue_en_otro_grupo(almacen: Almacen):
+    origen = ficha(almacen, "x/b.mp4").grupo
+    grupos.mover(almacen, ficha(almacen, "x/b.mp4").archivo.id, None)
+    assert grupos.sin_respaldo(almacen, grupos.obtener(almacen, origen)) == []
+    marcar(almacen, "x/b.mp4")
+    assert len(grupos.sin_respaldo(almacen, grupos.obtener(almacen, origen))) == 1
+
+
+def test_un_grupo_que_se_queda_con_uno_sale_de_la_lista(almacen: Almacen):
+    numero = ficha(almacen, "x/b.mp4").grupo
+    # Aunque el que quede no sea el sugerido: no es una compilación.
+    grupos.limpiar(almacen, numero, marcar(almacen, "x/b.mp4"))
+    grupo = grupos.obtener(almacen, numero)
+    assert len(grupo.fichas) == 1 and not grupo.a_la_vista and not grupo.desactualizado
+
+
+def test_limpiar_no_actua_si_algo_no_cuadra(dataset: Path, almacen: Almacen):
+    numero = ficha(almacen, "x/b.mp4").grupo
+    with pytest.raises(ErrorOperacion, match="nada seleccionado"):
+        grupos.limpiar(almacen, numero, [])
+    ids = marcar(almacen, "x/b.mp4", "x/b_espejo.mp4")
+    with pytest.raises(ErrorOperacion, match="cambió mientras"):
+        grupos.limpiar(almacen, numero, ids[:1])
+    with pytest.raises(ErrorOperacion, match="sin ningún archivo"):
+        grupos.limpiar(almacen, numero, ids)
+    (dataset / "x/b_espejo.mp4").write_bytes(b"otra cosa")
+    with pytest.raises(ErrorOperacion, match="mp4 cambió"):
+        grupos.limpiar(almacen, numero, ids, vaciar=True)
+    assert (dataset / "x/b.mp4").exists() and (dataset / "x/b_espejo.mp4").exists()
+    assert not grupos.obtener(almacen, numero).desactualizado
+    almacen.decidir(conservar=[ids[1]])
+    assert grupos.limpiar(almacen, numero, ids[:1]).movidos == 1

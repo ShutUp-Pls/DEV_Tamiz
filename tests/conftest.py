@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 
-from tamiz import cli
-from tamiz.almacen import Almacen
+# Antes de importar Tamiz: las pruebas nunca deben usar la papelera de quien las ejecuta.
+PAPELERA = Path(tempfile.mkdtemp(prefix="tamiz-papelera-"))
+os.environ["XDG_DATA_HOME"] = str(PAPELERA)
+
+from tamiz import cli  # noqa: E402
+from tamiz.almacen import Almacen  # noqa: E402
 
 FPS = 12
 ANCHO, ALTO = 640, 360
@@ -95,6 +102,12 @@ def dataset(dataset_analizado: Path, tmp_path: Path) -> Path:
     destino = tmp_path / "dataset"
     shutil.copytree(dataset_analizado, destino)
     return destino
+
+
+@pytest.fixture(scope="session", autouse=True)
+def papelera() -> Iterator[Path]:
+    yield PAPELERA / "Trash/files"
+    shutil.rmtree(PAPELERA)
 
 
 @pytest.fixture

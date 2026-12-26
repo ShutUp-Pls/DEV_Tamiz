@@ -1,4 +1,7 @@
-"""Mueve archivos a la cuarentena con diario previo, sin sobrescribir ni borrar nunca."""
+"""Aparta archivos sin borrarlos nunca: a la papelera del sistema o a la cuarentena.
+
+La cuarentena vive en el dataset, lleva un diario previo y se deshace con una orden.
+"""
 
 from __future__ import annotations
 
@@ -7,84 +10,52 @@ import os
 import shutil
 import time
 import uuid
-from collections import defaultdict
 from pathlib import Path
+
+from send2trash import send2trash
 
 from tamiz import registro
 from tamiz.almacen import Almacen, Ficha
 from tamiz.configuracion import DIRECTORIO_TRABAJO
-from tamiz.decision import CONSERVAR, DESCARTAR, tramos_de
 from tamiz.errores import ErrorOperacion
 
 CUARENTENA = "cuarentena"
-COBERTURA_SIN_ANALISIS = 0.9
 PENDIENTE, HECHA, DESHECHA, ANULADA = "pendiente", "hecha", "deshecha", "anulada"
 _log = registro.obtener("operaciones")
 
 
 def por_descartar(almacen: Almacen) -> list[Ficha]:
-    """Descartes vigentes. Ningún grupo puede quedarse sin nada que conservar.
-
-    Un descarte automático se apoya en las copias que se iban a conservar. Si alguien
-    descarta una de ellas a mano, los demás se vuelven a justificar o se quedan.
-    """
-    grupos: dict[int, list[Ficha]] = defaultdict(list)
-    for ficha in almacen.fichas():
-        grupos[ficha.grupo].append(ficha)
-    elegidas = []
-    for grupo, fichas in grupos.items():
-        descartes = [f for f in fichas if f.estado == DESCARTAR]
-        automaticos = [f for f in descartes if not f.manual]
-        if automaticos and not any(f.estado == CONSERVAR for f in fichas):
-            raise ErrorOperacion(
-                f"El grupo {grupo} se quedaría sin ninguna copia conservada. Revísalo antes."
-            )
-        if any(f.manual and f.estado != CONSERVAR for f in fichas):
-            descartes = _con_respaldo(almacen, fichas, descartes)
-        elegidas += descartes
-    return elegidas
-
-
-def _con_respaldo(almacen: Almacen, fichas: list[Ficha], descartes: list[Ficha]) -> list[Ficha]:
-    conservados = {f.archivo.id for f in fichas if f.estado == CONSERVAR}
-    respaldados = []
-    for ficha in descartes:
-        if ficha.manual or _esta_cubierto(almacen, ficha, conservados):
-            respaldados.append(ficha)
-        else:
-            _log.warning(
-                "%s se queda: tras tus cambios, ninguna copia conservada lo cubre.", ficha.archivo.ruta
-            )
-    return respaldados
-
-
-def _esta_cubierto(almacen: Almacen, ficha: Ficha, conservados: set[int]) -> bool:
-    tramos: list[tuple[float, float]] = []
-    for r in almacen.relaciones(ficha.archivo.id):
-        if (r.b if r.a == ficha.archivo.id else r.a) not in conservados:
-            continue
-        if not r.segmentos or not ficha.archivo.metadatos.duracion:
-            return True
-        tramos += tramos_de(r, ficha.archivo.id)
-    cubierto, hasta = 0.0, 0.0
-    for inicio, fin in sorted(tramos):
-        cubierto += max(0.0, fin - max(inicio, hasta))
-        hasta = max(hasta, fin)
-    return cubierto >= COBERTURA_SIN_ANALISIS * ficha.archivo.metadatos.duracion
+    """Lo que alguien marcó para descartar. Las sugerencias del análisis no cuentan."""
+    return [f for f in almacen.fichas() if f.descartado and f.presente]
 
 
 def comprobar_vigencia(almacen: Almacen, fichas: list[Ficha]) -> None:
-    """El análisis describe archivos concretos: si cambiaron, sus veredictos no valen."""
-    grupos = {f.grupo for f in fichas}
-    for ficha in almacen.fichas():
-        if ficha.grupo not in grupos:
-            continue
+    """Lo que se decidió era sobre archivos concretos: si cambiaron, ya no vale."""
+    for ficha in fichas:
         ruta = almacen.ruta_absoluta(ficha.archivo)
         if not ruta.is_file():
             raise ErrorOperacion(f"Ya no existe {ficha.archivo.ruta}. Vuelve a analizar.")
         estado = ruta.stat()
         if (estado.st_size, estado.st_mtime_ns) != (ficha.archivo.tamano, ficha.archivo.mtime_ns):
             raise ErrorOperacion(f"{ficha.archivo.ruta} cambió. Vuelve a analizar.")
+
+
+def a_la_papelera(almacen: Almacen, fichas: list[Ficha]) -> list[Ficha]:
+    """Usa la papelera del sistema: se restauran desde ella, y entonces vuelven a su grupo."""
+    comprobar_vigencia(almacen, fichas)
+    movidos: list[Ficha] = []
+    for ficha in fichas:
+        try:
+            send2trash(almacen.ruta_absoluta(ficha.archivo))
+        except OSError as error:
+            raise ErrorOperacion(
+                f"No se pudo mover {ficha.archivo.ruta} a la papelera: {error}. "
+                f"Antes se movieron {len(movidos)} de {len(fichas)}."
+            ) from error
+        # Quien lo restaure lo quiere de vuelta: que no aparezca otra vez marcado.
+        almacen.decidir(conservar=[ficha.archivo.id])
+        movidos.append(ficha)
+    return movidos
 
 
 def aplicar(almacen: Almacen) -> tuple[str, int]:

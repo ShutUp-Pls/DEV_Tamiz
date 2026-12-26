@@ -1,6 +1,9 @@
+import sqlite3
+
 import pytest
 
 from tamiz.almacen import Almacen
+from tamiz.web import servidor
 from tamiz.web.servidor import crear_app
 
 BASE = "http://127.0.0.1:8051"
@@ -15,18 +18,38 @@ def cliente(almacen: Almacen):
 def test_lista_y_detalla_grupos(cliente):
     grupos = cliente.get("/api/grupos", base_url=BASE).json
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
+    assert sorted(g["tipo"] for g in grupos) == ["imagen", "video", "video"]
     detalle = cliente.get(f"/api/grupos/{grupos[0]['grupo']}", base_url=BASE).json
     assert sum(a["representante"] for a in detalle["archivos"]) == 1
     assert cliente.get("/api/grupos/9999", base_url=BASE).status_code == 404
 
 
-def test_sirve_medios_por_id_y_con_rangos(cliente, almacen: Almacen):
+def test_sirve_medios_por_id_y_con_rangos(cliente, almacen: Almacen, monkeypatch):
     video = almacen.archivo_por_ruta("ig/video.mp4")
     r = cliente.get(f"/medio/{video.id}", base_url=BASE, headers={"Range": "bytes=0-9"})
     assert r.status_code == 206 and len(r.data) == 10
-    r = cliente.get(f"/miniatura/{video.id}", base_url=BASE)
+    monkeypatch.setattr(servidor, "MAX_TROZO", 100)
+    r = cliente.get(f"/medio/{video.id}", base_url=BASE, headers={"Range": "bytes=50-"})
+    assert r.headers["Content-Range"] == f"bytes 50-149/{video.tamano}" and len(r.data) == 100
+    r = cliente.get(f"/miniatura/{video.id}/{video.contenido}", base_url=BASE)
     assert r.mimetype == "image/jpeg" and r.data[:2] == b"\xff\xd8"
     assert cliente.get("/medio/99999", base_url=BASE).status_code == 404
+
+
+def test_la_direccion_de_una_miniatura_es_de_un_solo_contenido(cliente, almacen: Almacen):
+    """El navegador las guarda: si solo llevara el número, al rehacer el índice saldría la de otro."""
+    grupos = cliente.get("/api/grupos", base_url=BASE).json
+    vistas = {}
+    for g in grupos:
+        for a in cliente.get(f"/api/grupos/{g['grupo']}", base_url=BASE).json["archivos"]:
+            vistas[a["id"]] = a["miniatura"]
+    assert {g["portada"] for g in grupos} <= set(vistas.values())
+    for numero, direccion in vistas.items():
+        assert direccion.endswith(almacen.archivo(numero).contenido)
+    uno, otro = list(vistas)[:2]
+    cruzada = f"/miniatura/{uno}/{almacen.archivo(otro).contenido}"
+    assert almacen.archivo(uno).contenido != almacen.archivo(otro).contenido
+    assert cliente.get(cruzada, base_url=BASE).status_code == 404
 
 
 def test_rechaza_otros_anfitriones_y_origenes(cliente):
@@ -37,16 +60,128 @@ def test_rechaza_otros_anfitriones_y_origenes(cliente):
     assert cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ajeno).status_code == 403
 
 
-def test_decidir_y_volver_a_automatico(cliente, almacen: Almacen):
-    ficha = next(f for f in almacen.fichas() if f.archivo.ruta == "x/b.mp4")
+def test_los_videos_pueden_venir_por_el_otro_nombre_local(cliente, almacen: Almacen):
+    politica = cliente.get("/", base_url=BASE).headers["Content-Security-Policy"]
+    medios = next(d for d in politica.split("; ") if d.startswith("media-src")).split()[1:]
+    puerto = BASE.rsplit(":", 1)[1]
+    assert medios == [f"http://127.0.0.1:{puerto}", f"http://localhost:{puerto}"]
+    video = almacen.archivo_por_ruta("ig/video.mp4")
+    assert [cliente.get(f"/medio/{video.id}", base_url=m).status_code for m in medios] == [200, 200]
 
-    def decidir(estado):
-        cuerpo = {"id": ficha.archivo.id, "estado": estado}
+
+def test_nada_sale_marcado_y_se_marca_y_desmarca(cliente, almacen: Almacen):
+    grupo = next(f for f in almacen.fichas() if f.archivo.ruta == "foto.jpg").grupo
+
+    def archivos():
+        r = cliente.get(f"/api/grupos/{grupo}", base_url=BASE).json
+        return {a["id"]: a for a in r["archivos"]}
+
+    def decidir(**cuerpo):
         return cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN).status_code
 
-    def actual():
-        return next(f for f in almacen.fichas() if f.archivo.id == ficha.archivo.id)
+    antes = archivos()
+    assert not any(a["descartado"] for a in antes.values())
+    (sugerido,) = [n for n, a in antes.items() if a["sugerido"]]
+    otros = [n for n in antes if n != sugerido]
+    assert decidir(descartar=[sugerido]) == 200 and archivos()[sugerido]["descartado"]
+    # Todos menos el sugerido, de una vez.
+    assert decidir(descartar=otros, conservar=[sugerido]) == 200
+    assert {n for n, a in archivos().items() if a["descartado"]} == set(otros)
+    assert archivos()[sugerido]["sugerido"], "marcar no cambia la sugerencia"
+    assert decidir(conservar=list(antes)) == 200
+    assert not any(a["descartado"] for a in archivos().values())
+    assert decidir(descartar=[99999]) == 404
 
-    assert decidir("revisar") == 200 and actual().estado == "revisar" and actual().manual
-    assert decidir(None) == 200 and actual().estado == "conservar" and not actual().manual
-    assert decidir("borrar") == 400
+
+def test_limpiar_un_grupo_desde_la_web(cliente, almacen: Almacen, dataset, papelera):
+    f = next(f for f in almacen.fichas() if f.archivo.ruta == "x/b_espejo.mp4")
+
+    def limpiar(**cuerpo):
+        ruta = f"/api/grupos/{f.grupo}/limpiar"
+        return cliente.post(ruta, json=cuerpo, base_url=BASE, headers=ORIGEN)
+
+    assert limpiar(archivos=[f.archivo.id]).status_code == 409, "sin marcar no se mueve nada"
+    almacen.decidir([f.archivo.id])
+    assert cliente.post(f"/api/grupos/{f.grupo}/limpiar", json={}, base_url=BASE).status_code == 403
+    r = limpiar(archivos=[f.archivo.id])
+    assert r.json == {"movidos": 1, "octetos": f.archivo.tamano, "quedan": 1}
+    assert not (dataset / "x/b_espejo.mp4").exists() and (papelera / "b_espejo.mp4").exists()
+    assert f.grupo not in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
+
+
+def test_lo_que_un_indice_antiguo_dejo_por_revisar_se_conserva(cliente, almacen: Almacen):
+    unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
+    assert unico.grupo not in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
+    with sqlite3.connect(almacen.directorio / "indice.db") as c:
+        c.execute(
+            "UPDATE veredictos SET estado = 'revisar', representante = 0 WHERE archivo = ?",
+            (unico.archivo.id,),
+        )
+    unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
+    assert unico.sugerencia == "conservar"
+    # Una compilación con sus fuentes a salvo sigue a la vista, con su propia pista.
+    assert unico.grupo in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
+    assert len(cliente.get(f"/api/grupos/{unico.grupo}", base_url=BASE).json["pistas"]) == 1
+
+
+def test_las_pistas_situan_el_fragmento_y_marcan_el_espejo(cliente, almacen: Almacen):
+    def pistas(ruta):
+        ficha = next(f for f in almacen.fichas() if f.archivo.ruta == ruta)
+        r = cliente.get(f"/api/grupos/{ficha.grupo}", base_url=BASE).json
+        rutas = {a["id"]: a["ruta"] for a in r["archivos"]}
+        return [(rutas[p["id"]], p) for p in r["pistas"]]
+
+    completas = pistas("ig/video.mp4")
+    assert len(completas) == 4 and all(p["alineada"] for _, p in completas)
+    ruta, fragmento = completas[-1]
+    (tramo,) = fragmento["tramos"]
+    assert ruta == "x/fragmento.mp4"
+    assert (tramo["inicio"], tramo["fin"]) == pytest.approx((2, 6), abs=0.25)
+    assert sorted(p["espejo"] for _, p in pistas("x/b.mp4")) == [False, True]
+    assert pistas("foto.jpg") == []
+    cifras = {ruta: p["cifras"] for ruta, p in completas}
+    assert [c["texto"] for c in cifras["x/fragmento.mp4"]][:3] == ["4.0 s", "640×360", "12 fps"]
+    assert cifras["x/fragmento.mp4"][0]["marca"] == "menor"
+    assert cifras["tiktok/video.mp4"][1]["marca"] == "menor"
+    assert all(c[2]["marca"] is None for c in cifras.values())
+
+
+def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
+    def enviar(ruta, **cuerpo):
+        return cliente.post(ruta, json=cuerpo, base_url=BASE, headers=ORIGEN)
+
+    def lista():
+        return {g["grupo"]: g for g in cliente.get("/api/grupos", base_url=BASE).json}
+
+    foto = next(f for f in almacen.fichas() if f.archivo.ruta == "foto_baja.jpg")
+    nuevo = enviar("/api/grupos").json["grupo"]
+    assert lista()[nuevo] == {
+        "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
+        "desactualizado": False, "recuperable": 0,
+    }
+    assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []
+    assert enviar(f"/api/grupos/{nuevo}/renombrar", nombre="Fotos").status_code == 200
+    assert enviar("/api/mover", id=foto.archivo.id, grupo=nuevo).json == {"grupo": nuevo}
+    assert lista()[nuevo]["nombre"] == "Fotos" and lista()[nuevo]["tipo"] == "imagen"
+    assert lista()[nuevo]["desactualizado"] and lista()[foto.grupo]["desactualizado"]
+    assert enviar(f"/api/grupos/{nuevo}/actualizar").status_code == 200
+    assert not lista()[nuevo]["desactualizado"]
+    video = next(f for f in almacen.fichas() if f.archivo.tipo == "video")
+    r = enviar("/api/mover", id=video.archivo.id, grupo=nuevo)
+    assert r.status_code == 409 and "mismo tipo" in r.json["error"]
+    assert enviar(f"/api/grupos/{nuevo}/eliminar").status_code == 409
+    assert enviar(f"/api/grupos/{nuevo}/otra").status_code == 404
+
+
+def test_abre_un_archivo_fuera_del_navegador(cliente, almacen: Almacen, monkeypatch):
+    abiertos = []
+    monkeypatch.setattr(servidor.apertura, "abrir", lambda ruta, tipo: abiertos.append((ruta, tipo)))
+    video = almacen.archivo_por_ruta("ig/video.mp4")
+    ruta = f"/api/archivos/{video.id}/abrir"
+    assert cliente.post(ruta, json={}, base_url=BASE).status_code == 403, "otra web no puede abrir nada"
+    assert cliente.get(ruta, base_url=BASE).status_code == 405
+    assert not abiertos
+    assert cliente.post(ruta, json={}, base_url=BASE, headers=ORIGEN).status_code == 200
+    assert abiertos == [(almacen.ruta_absoluta(video), "video")]
+    otra = "/api/archivos/99999/abrir"
+    assert cliente.post(otra, json={}, base_url=BASE, headers=ORIGEN).status_code == 404

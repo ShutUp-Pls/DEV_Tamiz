@@ -57,6 +57,16 @@ CREATE TABLE IF NOT EXISTS separaciones (
     b TEXT NOT NULL,
     PRIMARY KEY (a, b)
 );
+CREATE TABLE IF NOT EXISTS ediciones (
+    grupo INTEGER PRIMARY KEY,
+    nombre TEXT NOT NULL,
+    desactualizado INTEGER NOT NULL,
+    congelado TEXT
+);
+CREATE TABLE IF NOT EXISTS miembros (
+    archivo TEXT PRIMARY KEY,
+    grupo INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
     lote TEXT NOT NULL,
@@ -97,26 +107,45 @@ class Consultas:
     RELACIONES_DE = "SELECT * FROM relaciones WHERE a = ? OR b = ?"
     GUARDAR_VEREDICTO = "INSERT OR REPLACE INTO veredictos VALUES (?, ?, ?, ?, ?, ?)"
     # Lo que está en cuarentena sigue en la tabla para poder deshacer, pero ya no cuenta.
+    # Los índices antiguos pueden traer «revisar», que tampoco proponía mover nada, y
+    # decisiones de conservar, que ahora es lo que ocurre si nadie dice lo contrario.
     FICHAS = f"""
         SELECT a.*, v.grupo, v.motivo, v.representante, v.medicion,
-               COALESCE(m.estado, v.estado) AS estado, m.estado IS NOT NULL AS manual
+               REPLACE(v.estado, 'revisar', 'conservar') AS sugerencia,
+               COALESCE(m.estado, '') = 'descartar' AS descartado
         FROM veredictos v
         JOIN archivos a ON a.id = v.archivo
         LEFT JOIN decisiones_manuales m ON m.archivo = a.contenido || '|' || a.ruta
         WHERE a.ruta NOT LIKE '{DIRECTORIO_TRABAJO}/%'
         ORDER BY v.grupo, v.representante DESC, a.ruta
     """
-    DECIDIR = """
-        INSERT INTO decisiones_manuales (archivo, estado)
-        SELECT contenido || '|' || ruta, ? FROM archivos WHERE id = ?
-        ON CONFLICT(archivo) DO UPDATE SET estado = excluded.estado
+    DESCARTAR = """
+        INSERT OR REPLACE INTO decisiones_manuales (archivo, estado)
+        SELECT contenido || '|' || ruta, 'descartar' FROM archivos WHERE id = ?
     """
-    ANULAR_DECISION = """
+    CONSERVAR = """
         DELETE FROM decisiones_manuales
         WHERE archivo = (SELECT contenido || '|' || ruta FROM archivos WHERE id = ?)
     """
     SEPARAR = "INSERT OR IGNORE INTO separaciones (a, b) VALUES (?, ?)"
     SEPARACIONES = "SELECT a, b FROM separaciones"
+    EDICIONES = "SELECT * FROM ediciones ORDER BY grupo"
+    GUARDAR_EDICION = "INSERT OR REPLACE INTO ediciones VALUES (?, ?, ?, ?)"
+    BORRAR_EDICION = "DELETE FROM ediciones WHERE grupo = ?"
+    OLVIDAR_MIEMBROS = "DELETE FROM miembros WHERE grupo = ?"
+    FIJAR_MIEMBRO = """
+        INSERT OR REPLACE INTO miembros (archivo, grupo)
+        SELECT contenido || '|' || ruta, ? FROM archivos WHERE id = ?
+    """
+    MIEMBROS = """
+        SELECT a.id, m.grupo FROM miembros m
+        JOIN archivos a ON m.archivo = a.contenido || '|' || a.ruta
+    """
+    TRASLADAR = "UPDATE veredictos SET grupo = ?, motivo = ? WHERE archivo = ?"
+    RENUMERAR = "UPDATE veredictos SET grupo = ? WHERE grupo = ?"
+    GUARDAR_MEDIDA = """
+        UPDATE veredictos SET estado = ?, motivo = ?, representante = ?, medicion = ? WHERE archivo = ?
+    """
     ANOTAR = "INSERT INTO operaciones (lote, origen, destino, estado) VALUES (?, ?, ?, 'pendiente')"
     MARCAR = "UPDATE operaciones SET estado = ? WHERE id = ?"
     OPERACIONES = "SELECT * FROM operaciones WHERE lote = ? AND estado = ? ORDER BY id"
@@ -142,15 +171,31 @@ class Archivo:
 
 @dataclass
 class Ficha:
-    """Un archivo con todo lo que se decidió sobre él."""
+    """Un archivo con lo que se sugiere sobre él y lo que alguien decidió.
+
+    `sugerencia` y `motivo` son del análisis y no mueven nada. Solo `descartado`, que marca una
+    persona, lo hace. `presente` es falso si ya no está en su sitio, por ejemplo por haber ido
+    a la papelera: si se restaura, vuelve a contar.
+    """
 
     archivo: Archivo
     grupo: int
-    estado: str
+    sugerencia: str
     motivo: str
     representante: bool
-    manual: bool
+    descartado: bool
     medicion: Medicion
+    presente: bool = True
+
+
+@dataclass
+class Edicion:
+    """Un grupo que alguien tocó: sin `nombre` usa el de serie."""
+
+    grupo: int
+    nombre: str = ""
+    desactualizado: bool = False
+    congelado: str | None = None
 
 
 def _a_archivo(fila: sqlite3.Row) -> Archivo:
@@ -260,17 +305,17 @@ class Almacen:
     def fichas(self) -> list[Ficha]:
         return [
             Ficha(
-                _a_archivo(f), f["grupo"], f["estado"], f["motivo"], bool(f["representante"]),
-                bool(f["manual"]), Medicion(**json.loads(f["medicion"])),
+                _a_archivo(f), f["grupo"], f["sugerencia"], f["motivo"], bool(f["representante"]),
+                bool(f["descartado"]), Medicion.desde_dict(json.loads(f["medicion"])),
+                (self.raiz / f["ruta"]).is_file(),
             )
             for f in self._leer(Consultas.FICHAS)
         ]
 
-    def decidir(self, archivo: int, estado: str | None) -> None:
-        if estado is None:
-            self._escribir(Consultas.ANULAR_DECISION, [(archivo,)])
-        else:
-            self._escribir(Consultas.DECIDIR, [(estado, archivo)])
+    def decidir(self, descartar: Iterable[int] = (), conservar: Iterable[int] = ()) -> None:
+        with self._conexion() as c:
+            c.executemany(Consultas.DESCARTAR, [(i,) for i in descartar])
+            c.executemany(Consultas.CONSERVAR, [(i,) for i in conservar])
 
     def separar(self, contenido: str, otros: Iterable[str]) -> None:
         pares = [tuple(sorted((contenido, o))) for o in otros if o != contenido]
@@ -278,6 +323,42 @@ class Almacen:
 
     def separaciones(self) -> set[frozenset[str]]:
         return {frozenset((f["a"], f["b"])) for f in self._leer(Consultas.SEPARACIONES)}
+
+    def ediciones(self) -> dict[int, Edicion]:
+        return {
+            f["grupo"]: Edicion(f["grupo"], f["nombre"], bool(f["desactualizado"]), f["congelado"])
+            for f in self._leer(Consultas.EDICIONES)
+        }
+
+    def guardar_edicion(self, e: Edicion) -> None:
+        fila = (e.grupo, e.nombre, int(e.desactualizado), e.congelado)
+        self._escribir(Consultas.GUARDAR_EDICION, [fila])
+
+    def borrar_edicion(self, grupo: int) -> None:
+        with self._conexion() as c:
+            c.execute(Consultas.BORRAR_EDICION, (grupo,))
+            c.execute(Consultas.OLVIDAR_MIEMBROS, (grupo,))
+
+    def miembros(self) -> dict[int, int]:
+        """Archivo y grupo editado al que pertenece."""
+        return {f["id"]: f["grupo"] for f in self._leer(Consultas.MIEMBROS)}
+
+    def fijar_miembros(self, grupo: int, archivos: Iterable[int]) -> None:
+        self._escribir(Consultas.FIJAR_MIEMBRO, [(grupo, a) for a in archivos])
+
+    def trasladar(self, archivo: int, grupo: int, motivo: str) -> None:
+        with self._conexion() as c:
+            c.execute(Consultas.TRASLADAR, (grupo, motivo, archivo))
+            c.execute(Consultas.FIJAR_MIEMBRO, (grupo, archivo))
+
+    def renumerar_grupo(self, viejo: int, nuevo: int) -> None:
+        self._escribir(Consultas.RENUMERAR, [(nuevo, viejo)])
+
+    def guardar_medidas(self, fichas: Iterable[Ficha]) -> None:
+        self._escribir(Consultas.GUARDAR_MEDIDA, [
+            (f.sugerencia, f.motivo, int(f.representante), json.dumps(asdict(f.medicion)), f.archivo.id)
+            for f in fichas
+        ])
 
     def anotar_operaciones(self, lote: str, pares: list[tuple[str, str]]) -> None:
         self._escribir(Consultas.ANOTAR, [(lote, o, d) for o, d in pares])

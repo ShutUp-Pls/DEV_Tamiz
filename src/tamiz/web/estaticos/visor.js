@@ -1,0 +1,150 @@
+/* Visor de imágenes, siempre a la vista junto a las tarjetas.
+
+   El marco mide lo que la más ancha por lo que la más alta y no cambia en todo el grupo. Todas
+   se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
+   la proporción y el encuadre. */
+
+import { $, crear, describir } from "./comun.js";
+
+const CARGAS_A_LA_VEZ = 3;
+const PRECARGA_MAXIMA = 40;
+const RECORRIDO_DE_RUEDA = 50;
+
+let capas = [];
+let vista = null;
+let rueda = 0;
+let abrirFuera = null;
+
+/* `tarjetas` va en el mismo orden que `archivos`. Se ve una al pasar el ratón por su tarjeta, al
+   llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba. */
+export function abrirVisor(archivos, tarjetas, alAbrir) {
+  abrirFuera = alAbrir;
+  const ancho = Math.max(...archivos.map((a) => a.ancho));
+  const alto = Math.max(...archivos.map((a) => a.alto));
+  $("doble").style.setProperty("--razon", ancho / alto);
+  capas = archivos.map((a, i) => crearCapa(a, tarjetas[i], ancho, alto));
+  for (const c of capas) {
+    c.tarjeta.onclick = () => mostrar(c);
+    c.tarjeta.onpointerenter = (e) => { if (seHaMovido(e)) mostrar(c); };
+  }
+  $("escenario").replaceChildren(...capas.map((c) => c.nodo));
+  rueda = 0;
+  mostrar(capas.find((c) => c.archivo.id === vista?.archivo.id) ?? capas[0]);
+  precargar(capas);
+}
+
+/* Así Enter abre la imagen y no vuelve a pulsar el último botón que se usó. */
+export function enfocarTarjeta() {
+  vista?.tarjeta.focus({ preventScroll: true });
+}
+
+/* Las tarjetas han cambiado de sitio: `archivos` trae el orden nuevo. */
+export function reordenarVisor(archivos, elegido) {
+  capas.sort((a, b) => archivos.indexOf(a.archivo) - archivos.indexOf(b.archivo));
+  mostrar(capas.find((c) => c.archivo === elegido));
+}
+
+export function cerrarVisor() {
+  capas = [];
+  vista = null;
+  $("escenario").replaceChildren();
+}
+
+function crearCapa(archivo, tarjeta, ancho, alto) {
+  // La miniatura queda debajo: si la original aún se está abriendo, nunca se ve un hueco.
+  const nodo = crear("div", { className: "capa" },
+    crear("img", { src: archivo.miniatura, alt: "" }));
+  nodo.style.width = `${(100 * archivo.ancho) / ancho}%`;
+  nodo.style.height = `${(100 * archivo.alto) / alto}%`;
+  return { archivo, tarjeta, nodo, carga: null, fallo: false };
+}
+
+function cargar(capa) {
+  capa.carga ??= (async () => {
+    const original = crear("img", { src: `/medio/${capa.archivo.id}`, alt: capa.archivo.ruta });
+    try {
+      await original.decode();
+      capa.nodo.append(original);
+    } catch {
+      capa.fallo = true;
+      if (vista === capa) rotular();
+    }
+  })();
+  return capa.carga;
+}
+
+async function precargar(estas) {
+  const cola = estas.slice(0, PRECARGA_MAXIMA);
+  const obrero = async () => {
+    // Si se abre otro grupo, se deja de pedir.
+    while (cola.length && capas === estas) await cargar(cola.shift());
+  };
+  await Promise.all(Array.from({ length: CARGAS_A_LA_VEZ }, obrero));
+}
+
+function mostrar(capa) {
+  vista = capa;
+  for (const c of capas) {
+    c.nodo.classList.toggle("visible", c === capa);
+    c.tarjeta.classList.toggle("a-la-vista", c === capa);
+  }
+  cargar(capa);
+  rotular();
+}
+
+function rotular() {
+  const { archivo, fallo } = vista;
+  $("nombre").textContent = `${capas.indexOf(vista) + 1}/${capas.length} · ${archivo.ruta}`;
+  $("nombre").title = archivo.ruta;
+  $("detalles").textContent = describir(archivo)
+    + (fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
+}
+
+$("marco").onwheel = (e) => {
+  e.preventDefault();
+  if (!capas.length) return;
+  // Un panel táctil manda muchos pasos pequeños; una rueda, pocos y grandes.
+  rueda += e.deltaMode ? Math.sign(e.deltaY) * RECORRIDO_DE_RUEDA : e.deltaY;
+  if (Math.abs(rueda) < RECORRIDO_DE_RUEDA) return;
+  mostrar(capas[(capas.indexOf(vista) + Math.sign(rueda) + capas.length) % capas.length]);
+  vista.tarjeta.scrollIntoView({ block: "nearest" });
+  rueda = 0;
+};
+
+/* Al desplazarse las tarjetas bajo un ratón quieto, el navegador avisa igual que si hubiera
+   entrado en otra. Sin esto, la vista previa saltaría sola al moverse con las flechas. */
+let ultimo = { x: 0, y: 0 };
+const seHaMovido = (e) => e.clientX !== ultimo.x || e.clientY !== ultimo.y;
+document.addEventListener("pointermove", (e) => { ultimo = { x: e.clientX, y: e.clientY }; });
+
+/* Las flechas recorren la rejilla tal como se ve, sin dar la vuelta al llegar a un borde. */
+function vecina(tecla) {
+  const columnas = getComputedStyle($("rejilla")).gridTemplateColumns.split(" ").length;
+  const paso = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columnas, ArrowDown: columnas }[tecla];
+  if (!paso) return null;
+  const i = capas.indexOf(vista);
+  const ultima = capas.length - 1;
+  // La última fila puede estar a medias: desde encima de un hueco se baja a la última tarjeta.
+  const hayFilaDebajo = Math.floor(i / columnas) < Math.floor(ultima / columnas);
+  if (tecla === "ArrowDown" && hayFilaDebajo) return capas[Math.min(i + paso, ultima)];
+  return capas[i + paso] ?? vista;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!vista || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.body.dataset.arrastrando) return;
+  // Donde las flechas ya sirven para algo, se quedan.
+  if (e.target.closest?.("select, input:not([type=checkbox]), #calculo")) return;
+  if (e.key === "Enter") {
+    if (e.repeat || e.target.closest?.("button")) return;
+    e.preventDefault();
+    abrirFuera(vista.archivo);
+    return;
+  }
+  const destino = vecina(e.key);
+  if (!destino) return;
+  e.preventDefault();
+  $("calculo").hidePopover();
+  mostrar(destino);
+  enfocarTarjeta();
+  destino.tarjeta.scrollIntoView({ block: "nearest" });
+});

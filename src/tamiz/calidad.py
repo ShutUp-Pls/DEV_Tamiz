@@ -6,7 +6,8 @@ mismo: entre contenidos distintos, la nitidez habla de la escena y no del archiv
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import cv2
 import numpy as np
@@ -30,10 +31,54 @@ DESVIO_DE_COLOR = 10.0
 
 
 @dataclass
+class Prueba:
+    """Cuánto aguanta un fotograma: `errores` lleva pares (escala, error) hasta pasar el límite."""
+
+    escala: float = 1.0
+    limite: float = 0.0
+    errores: list[tuple[float, float]] = field(default_factory=list)
+
+
+@dataclass
+class Nota:
+    """De dónde sale el puntaje. Se guarda porque depende de con quién se comparó."""
+
+    densidad: float
+    mejor_densidad: float
+    nominal: float
+    mejor_nominal: float
+    tope_fps: float
+    detalle: float
+    limpieza: float
+    compresion: float
+    fluidez: float
+    pesos: list[float]
+
+    @property
+    def total(self) -> float:
+        valores = (self.detalle, self.limpieza, self.compresion, self.fluidez)
+        return sum(v * p for v, p in zip(valores, self.pesos, strict=True))
+
+
+@dataclass
+class Puesto:
+    """Con qué se ordenaron las copias para elegir la mejor."""
+
+    nota: float
+    completitud: float
+    amplitud: float
+
+    @property
+    def valor(self) -> float:
+        return self.nota * (self.completitud * self.amplitud) ** 0.5
+
+
+@dataclass
 class Medicion:
     """`encuadre` es el área de escena visible respecto a la referencia del grupo.
 
     `alterada` señala un reflejo o un filtro de color que la mayoría de las copias no tiene.
+    Desde `util`, lo que sigue no decide nada: son los pasos, para poder explicar el resultado.
     """
 
     pixeles: float = 0.0
@@ -45,13 +90,25 @@ class Medicion:
     relleno: bool = False
     alterada: bool = False
     puntaje: float = 0.0
+    util: float | None = None
+    detalles: list[float] = field(default_factory=list)
+    ajuste: float = 1.0
+    referencia: int | None = None
+    prueba: Prueba | None = None
+    nota: Nota | None = None
+    puesto: Puesto | None = None
 
     @property
     def pixeles_efectivos(self) -> float:
         return self.pixeles * self.detalle**2
 
+    @classmethod
+    def desde_dict(cls, datos: dict[str, Any]) -> Medicion:
+        partes = {"prueba": Prueba, "nota": Nota, "puesto": Puesto}
+        return cls(**datos | {k: t(**datos[k]) for k, t in partes.items() if datos.get(k)})
 
-def escala_real(fotograma: np.ndarray) -> float:
+
+def probar_detalle(fotograma: np.ndarray) -> Prueba:
     """Menor escala a la que el fotograma se puede reducir y reconstruir sin pérdida.
 
     Un 540p reescalado a 1080p sobrevive al viaje de ida y vuelta por 0.5; un 1080p
@@ -65,9 +122,10 @@ def escala_real(fotograma: np.ndarray) -> float:
     gris = gris[y : y + 1024, x : x + 1024].astype(np.float32)
     alto, ancho = gris.shape
     if min(alto, ancho) < 64:
-        return 1.0
+        return Prueba()
     limite = ERROR_RELATIVO * max(10.0, float(gris.std()))
     escala_previa, error_previo = 1.0, 0.0
+    errores: list[tuple[float, float]] = []
     for escala in ESCALAS:
         tamano = (max(8, round(ancho * escala)), max(8, round(alto * escala)))
         reducido = cv2.resize(gris, tamano, interpolation=cv2.INTER_AREA)
@@ -75,30 +133,40 @@ def escala_real(fotograma: np.ndarray) -> float:
         rejilla = (ancho // 32, alto // 32)
         bloques = cv2.resize((gris - vuelta) ** 2, rejilla, interpolation=cv2.INTER_AREA)
         error = float(np.sqrt(np.percentile(bloques, 70)))
+        errores.append((escala, error))
         if error > limite:
             avance = (limite - error_previo) / max(1e-6, error - error_previo)
-            return escala_previa + avance * (escala - escala_previa)
+            return Prueba(escala_previa + avance * (escala - escala_previa), limite, errores)
         escala_previa, error_previo = escala, error
-    return ESCALAS[-1]
+    return Prueba(ESCALAS[-1], limite, errores)
+
+
+def bits_por_pixel(tipo: str, metadatos: Metadatos, tamano: int, fps_reales: float) -> float:
+    """Bits que recibe cada píxel, contando que unos códecs les sacan más partido que otros."""
+    pixeles = max(1, metadatos.ancho * metadatos.alto)
+    if tipo == VIDEO:
+        bits = metadatos.bitrate or tamano * 8 / max(metadatos.duracion, 0.1)
+        pixeles *= max(fps_reales, 1.0)
+    else:
+        bits = tamano * 8
+    return bits / pixeles * EFICIENCIA_CODEC.get(metadatos.codec, 1.0)
 
 
 def medir(
-    tipo: str, metadatos: Metadatos, tamano: int, caja: Caja, detalle: float, fps_reales: float
+    tipo: str, metadatos: Metadatos, tamano: int, caja: Caja, pruebas: list[Prueba], fps_reales: float
 ) -> Medicion:
     util = (caja[2] - caja[0]) * (caja[3] - caja[1])
-    pixeles = metadatos.ancho * metadatos.alto
-    if tipo == VIDEO:
-        bitrate = metadatos.bitrate or tamano * 8 / max(metadatos.duracion, 0.1)
-        bits = bitrate / max(1.0, pixeles * max(fps_reales, 1.0))
-    else:
-        bits = tamano * 8 / max(1, pixeles)
-    bits *= EFICIENCIA_CODEC.get(metadatos.codec, 1.0)
+    bits = bits_por_pixel(tipo, metadatos, tamano, fps_reales)
+    detalle = float(np.median([p.escala for p in pruebas]))
     return Medicion(
         superposicion=PENALIZACION_BANDAS * (1 - util),
-        pixeles=pixeles * util,
+        pixeles=metadatos.ancho * metadatos.alto * util,
         detalle=detalle,
         compresion=min(1.0, bits / BITS_POR_PIXEL_BUENO[tipo]),
         fps=fps_reales,
+        util=util,
+        detalles=[p.escala for p in pruebas],
+        prueba=min(pruebas, key=lambda p: abs(p.escala - detalle)),
     )
 
 
@@ -112,6 +180,12 @@ def quitar_bandas(fotograma: np.ndarray, caja: Caja) -> np.ndarray:
 
 def puntuar(mediciones: list[Medicion], ajustes: Calidad) -> None:
     """Asigna a cada medición un puntaje de 0 a 1 relativo a la mejor del grupo."""
+    for medicion, nota in zip(mediciones, desglosar(mediciones, ajustes), strict=True):
+        medicion.nota = nota
+        medicion.puntaje = nota.total - PENALIZACION_ALTERADA * medicion.alterada
+
+
+def desglosar(mediciones: list[Medicion], ajustes: Calidad) -> list[Nota]:
     # Se comparan píxeles por área de escena: un recorte no gana por ir ampliado.
     densidades = [m.pixeles_efectivos / max(m.encuadre, 0.05) for m in mediciones]
     mejor_densidad = max(densidades, default=1.0) or 1.0
@@ -120,22 +194,23 @@ def puntuar(mediciones: list[Medicion], ajustes: Calidad) -> None:
     nominales = [m.pixeles / max(m.encuadre, 0.05) for m in mediciones]
     mejor_nominal = max(nominales, default=1.0) or 1.0
     mejor_fps = max((m.fps for m in mediciones), default=0.0)
-    total = (
-        ajustes.peso_detalle + ajustes.peso_limpieza
-        + ajustes.peso_compresion + ajustes.peso_fluidez
-    )
+    tope_fps = min(mejor_fps, 30.0)
+    pesos = [
+        ajustes.peso_detalle, ajustes.peso_limpieza, ajustes.peso_compresion, ajustes.peso_fluidez
+    ]
+    pesos = [p / sum(pesos) for p in pesos]
+    notas = []
     for medicion, densidad, nominal in zip(mediciones, densidades, nominales, strict=True):
         detalle = (1 - PESO_NOMINAL) * (densidad / mejor_densidad) ** 0.5
         detalle += PESO_NOMINAL * (nominal / mejor_nominal) ** 0.5
-        fluidez = min(1.0, medicion.fps / min(mejor_fps, 30.0)) if mejor_fps else 1.0
+        fluidez = min(1.0, medicion.fps / tope_fps) if tope_fps else 1.0
         limpieza = 1.0 - min(1.0, medicion.superposicion / ajustes.superposicion_maxima)
         limpieza = 0.0 if medicion.relleno else limpieza
-        medicion.puntaje = (
-            ajustes.peso_detalle * detalle
-            + ajustes.peso_limpieza * limpieza
-            + ajustes.peso_compresion * medicion.compresion**0.5
-            + ajustes.peso_fluidez * fluidez
-        ) / total - PENALIZACION_ALTERADA * medicion.alterada
+        notas.append(Nota(
+            densidad, mejor_densidad, nominal, mejor_nominal, tope_fps,
+            detalle, limpieza, medicion.compresion**0.5, fluidez, pesos,
+        ))
+    return notas
 
 
 def tono(fotogramas: list[np.ndarray]) -> np.ndarray:

@@ -1,248 +1,307 @@
-const $ = (id) => document.getElementById(id);
-const crear = (etiqueta, propiedades = {}, ...hijos) => {
-  const nodo = Object.assign(document.createElement(etiqueta), propiedades);
-  nodo.append(...hijos);
-  return nodo;
+import { arrastrable } from "./arrastre.js";
+import { botonCalculo } from "./calculo.js";
+import { $, alDobleClic, avisar, crear, describir, equis, estrella, ocultarGlobo, ordenar, reflejable,
+  reflejar } from "./comun.js";
+import { abrirPistas, cerrarPistas } from "./pistas.js";
+import { abrirVisor, cerrarVisor, enfocarTarjeta, reordenarVisor } from "./visor.js";
+import "./barras.js";
+
+const TIPOS = {
+  video: { etiqueta: "Video", uno: "video", varios: "videos" },
+  imagen: { etiqueta: "Imágenes", uno: "imagen", varios: "imágenes" },
 };
+const contar = (n, tipo) => `${n} ${n === 1 ? TIPOS[tipo].uno : TIPOS[tipo].varios}`;
 const mb = (octetos) => `${(octetos / 1e6).toFixed(1)} MB`;
-const ESTADOS = { c: "conservar", d: "descartar", r: "revisar", a: null };
 
 let grupos = [];
-let actual = null;
-let seleccion = [];
-let comparacion = null;
+let abierto = null;
+let mostrados = [];
+let fiable = true;
+// Cómo ha colocado las tarjetas quien compara: ids por grupo, hasta recargar la página.
+const colocados = new Map();
 
 async function pedir(ruta, cuerpo) {
   const opciones = cuerpo && {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
   };
   const respuesta = await fetch(ruta, opciones);
-  if (!respuesta.ok) throw new Error(`${ruta}: ${respuesta.status}`);
+  if (!respuesta.ok) {
+    const { error } = await respuesta.json().catch(() => ({}));
+    throw new Error(error ?? `${ruta}: ${respuesta.status}`);
+  }
   return respuesta.json();
 }
 
-const visibles = () => grupos.filter((g) => {
-  if ($("filtro").value === "por_revisar") return g.por_revisar > 0;
-  if ($("filtro").value === "intactos") return !g.tocado;
-  return true;
-});
-
-async function cargarLista() {
-  grupos = await pedir("/api/grupos");
-  const total = grupos.reduce((suma, g) => suma + g.recuperable, 0);
-  $("totales").textContent = `${grupos.length} grupos · ${mb(total)} recuperables`;
-  $("lista").replaceChildren(...visibles().map((g) => {
-    const texto = crear("span", {}, `Grupo ${g.grupo}`,
-      crear("small", { textContent: `${g.archivos} archivos · ${mb(g.recuperable)}` }));
-    if (g.por_revisar) {
-      texto.append(crear("small", { className: "aviso", textContent: `${g.por_revisar} por revisar` }));
-    }
-    const boton = crear("button", { onclick: () => abrir(g.grupo) },
-      crear("img", { src: `/miniatura/${g.portada}`, alt: "", loading: "lazy" }), texto);
-    boton.dataset.grupo = g.grupo;
-    boton.ariaCurrent = String(actual?.grupo === g.grupo);
-    return boton;
-  }));
-}
-
-async function abrir(numero) {
-  actual = await pedir(`/api/grupos/${numero}`);
-  seleccion = [];
-  pintar();
-  for (const boton of $("lista").children) {
-    const activo = Number(boton.dataset.grupo) === numero;
-    boton.ariaCurrent = String(activo);
-    if (activo) boton.scrollIntoView({ block: "nearest" });
+async function intentar(accion) {
+  try {
+    await accion();
+  } catch (error) {
+    avisar(error.message);
   }
 }
 
-function describir(a) {
-  const m = a.medicion;
-  const datos = [`${a.ancho}×${a.alto}`, a.codec, mb(a.tamano)];
-  if (a.duracion) datos.splice(1, 0, `${a.duracion.toFixed(1)} s`);
-  if (!m.puntaje) return datos.join(" · ");
-  datos.push(`nota ${m.puntaje.toFixed(2)}`);
-  if (m.detalle < 0.75) datos.push(`detalle real ${Math.round(100 * m.detalle)} %`);
-  if (m.superposicion > 0.005) datos.push(`rótulos ${(100 * m.superposicion).toFixed(1)} %`);
-  if (m.encuadre < 0.85) datos.push(`encuadre ${Math.round(100 * m.encuadre)} %`);
-  if (m.relleno) datos.push("fondo de relleno");
-  if (m.alterada) datos.push("espejo o color distinto al resto");
-  return datos.join(" · ");
-}
+/* Panel izquierdo */
 
-function tarjeta(a) {
-  const boton = (texto, accion, pulsado) => {
-    const nodo = crear("button", {
-      textContent: texto, onclick: (e) => { e.stopPropagation(); accion(); },
-    });
-    if (pulsado !== undefined) nodo.ariaPressed = String(pulsado);
-    return nodo;
-  };
-  const acciones = ["conservar", "descartar", "revisar"].map((estado) =>
-    boton(estado[0].toUpperCase() + estado.slice(1), () => decidir([a.id], estado), a.estado === estado));
-  if (a.manual) acciones.push(boton("Automático", () => decidir([a.id], null)));
-  if (actual.archivos.length > 1) acciones.push(boton("No es copia", () => separar(a.id)));
-  const nodo = crear("article", { onclick: () => seleccionar(a.id), tabIndex: 0 },
-    crear("img", { src: `/miniatura/${a.id}`, alt: "", loading: "lazy" }),
-    crear("div", { className: "cuerpo" },
-      crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos", textContent: describir(a) }),
-      crear("span", {},
-        crear("span", {
-          className: `estado ${a.estado}`, textContent: a.estado + (a.manual ? " (decisión tuya)" : ""),
-        }), `: ${a.motivo}`)),
-    crear("div", { className: "acciones" }, ...acciones));
-  nodo.onkeydown = (e) => { if (e.key === "Enter" && e.target === nodo) seleccionar(a.id); };
-  nodo.ariaSelected = String(seleccion.includes(a.id));
+// Uno vacío aún no es de ningún tipo: sale con cualquier filtro.
+const visibles = () => grupos.filter((g) => !$("filtro").value || !g.tipo || g.tipo === $("filtro").value);
+
+function entrada(g) {
+  const resumen = g.tipo ? `${contar(g.archivos, g.tipo)} · ${mb(g.recuperable)}` : "arrastra algo aquí";
+  const boton = crear("button", { className: "abrir", onclick: () => intentar(async () => {
+    await abrir(g.grupo);
+    enfocarTarjeta();
+  }) },
+    g.tipo ? crear("img", { src: g.portada, alt: "", loading: "lazy" })
+      : crear("span", { className: "hueco" }),
+    crear("span", { className: "texto" },
+      crear("span", { className: "nombre", textContent: g.nombre, title: g.nombre }),
+      crear("span", {
+        className: `tipo ${g.tipo ?? ""}`, textContent: g.tipo ? TIPOS[g.tipo].etiqueta : "Vacío",
+      }),
+      crear("small", { textContent: resumen }),
+      ...(g.desactualizado ? [crear("small", { className: "pendiente", textContent: "desactualizado" })] : [])));
+  const nodo = crear("div", { className: "grupo" }, boton, g.tipo ? botonActualizar(g) : botonQuitar(g));
+  nodo.classList.toggle("desactualizado", g.desactualizado);
+  nodo.dataset.destino = g.grupo;
+  nodo.dataset.tipo = g.tipo ?? "";
   return nodo;
 }
 
-function pintar() {
-  $("titulo").textContent = `Grupo ${actual.grupo} · ${actual.archivos.length} archivos`;
-  $("tarjetas").replaceChildren(...actual.archivos.map(tarjeta));
-}
-
-function seleccionar(id) {
-  seleccion = seleccion.includes(id) ? seleccion.filter((x) => x !== id) : [...seleccion, id];
-  pintar();
-}
-
-async function decidir(ids, estado) {
-  for (const id of ids) await pedir("/api/decidir", { id, estado });
-  await refrescar();
-}
-
-async function separar(id) {
-  await pedir("/api/separar", { id });
-  await refrescar();
-  $("titulo").textContent += " · la separación se aplicará en el próximo análisis";
-}
-
-async function refrescar() {
-  const guardada = seleccion;
-  actual = await pedir(`/api/grupos/${actual.grupo}`);
-  seleccion = guardada;
-  pintar();
-  await cargarLista();
-}
-
-/* Comparador: el segundo video sigue al primero a través de los tramos comunes. */
-
-function relacionEntre(x, y) {
-  const r = actual.relaciones.find((r) => (r.a === x && r.b === y) || (r.a === y && r.b === x));
-  if (!r) return null;
-  if (r.a === x) return r;
-  const segmentos = r.segmentos.map((s) => ({ a0: s.b0, a1: s.b1, b0: s.a0, b1: s.a1 }));
-  return { ...r, segmentos: segmentos.sort((p, q) => p.a0 - q.a0) };
-}
-
-function pareja() {
-  const [x, y] = seleccion;
-  if (seleccion.length >= 2) return [x, y];
-  const principal = actual.archivos.find((a) => a.representante) ?? actual.archivos[0];
-  const otro = x ?? actual.archivos.find((a) => a !== principal)?.id;
-  return otro && otro !== principal.id ? [principal.id, otro] : null;
-}
-
-function comparar() {
-  const ids = pareja();
-  if (!ids) return;
-  const relacion = relacionEntre(...ids);
-  const medios = ids.map((id, i) => {
-    const a = actual.archivos.find((x) => x.id === id);
-    const esVideo = a.tipo === "video";
-    const medio = crear(esVideo ? "video" : "img", { src: `/medio/${id}` });
-    if (esVideo) Object.assign(medio, { muted: true, preload: "auto", playsInline: true });
-    if (i === 1 && relacion?.espejo) medio.className = "espejo";
-    medio.onerror = () => { $("nota").textContent = `El navegador no puede mostrar ${a.ruta}.`; };
-    return { a, medio };
+function botonActualizar(g) {
+  return crear("button", {
+    className: "accion", textContent: "↻", disabled: !g.desactualizado, ariaLabel: `Actualizar ${g.nombre}`,
+    title: g.desactualizado ? "Recalcular lo que depende del grupo: cifras destacadas, pistas y nota" : "Al día",
+    onclick: () => intentar(async () => {
+      await pedir(`/api/grupos/${g.grupo}/actualizar`, {});
+      await cargarLista();
+      // Los demás grupos no cambian: si se está viendo otro, no hay que tocarlo.
+      if (abierto === g.grupo) await abrir(abierto, true);
+    }),
   });
-  $("panes").replaceChildren(...medios.map(({ a, medio }) =>
-    crear("figure", {}, medio, crear("figcaption", { textContent: `${a.ruta} · ${describir(a)}` }))));
-  const videos = medios.map((m) => m.medio).filter((m) => m.tagName === "VIDEO");
-  const segmentos = relacion?.segmentos ?? [];
-  comparacion = videos.length === 2 ? { videos, segmentos } : null;
-  $("reproducir").hidden = $("posicion").hidden = !comparacion;
-  $("nota").textContent = !relacion ? "Emparentados a través de otra copia del grupo; sin sincronizar."
-    : relacion.espejo ? "La copia está en espejo: aquí se muestra ya enderezada." : "";
-  $("comparador").showModal();
-  if (comparacion) irA(0);
 }
 
-const tramoTotal = () => comparacion.segmentos.reduce((suma, s) => suma + s.a1 - s.a0, 0);
+function botonQuitar(g) {
+  return crear("button", {
+    className: "accion", textContent: "✕", title: "Quitar este grupo vacío", ariaLabel: `Quitar ${g.nombre}`,
+    onclick: () => intentar(async () => {
+      await pedir(`/api/grupos/${g.grupo}/eliminar`, {});
+      if (abierto === g.grupo) abierto = null;
+      await cargarLista();
+      if (abierto === null) await filtrar();
+    }),
+  });
+}
 
-function irA(fraccion) {
-  const [a, b] = comparacion.videos;
-  if (!comparacion.segmentos.length) {
-    for (const v of [a, b]) v.currentTime = fraccion * (v.duration || 0);
+function marcarAbierto() {
+  for (const nodo of $("lista").children) {
+    const activo = Number(nodo.dataset.destino) === abierto;
+    nodo.querySelector(".abrir").ariaCurrent = String(activo);
+    nodo.dataset.abierto = activo ? "si" : "";
+  }
+}
+
+async function cargarLista() {
+  grupos = await pedir("/api/grupos");
+  pintarLista();
+}
+
+function pintarLista() {
+  const lista = visibles();
+  const total = lista.reduce((suma, g) => suma + g.recuperable, 0);
+  $("totales").textContent = `${lista.length} ${lista.length === 1 ? "grupo" : "grupos"} · ${mb(total)} recuperables`;
+  $("lista").replaceChildren(...lista.map(entrada));
+  marcarAbierto();
+}
+
+function ensenar(numero) {
+  $("lista").querySelector(`[data-destino="${numero}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+async function filtrar() {
+  pintarLista();
+  const lista = visibles();
+  if (lista.some((g) => g.grupo === abierto)) return;
+  if (lista.length) {
+    await abrir(lista[0].grupo);
     return;
   }
-  let resto = fraccion * tramoTotal();
-  for (const s of comparacion.segmentos) {
-    if (resto <= s.a1 - s.a0) {
-      a.currentTime = s.a0 + resto;
-      b.currentTime = s.b0 + (resto * (s.b1 - s.b0)) / (s.a1 - s.a0);
-      return;
-    }
-    resto -= s.a1 - s.a0;
-  }
+  abierto = null;
+  mostrados = [];
+  cerrarPistas();
+  cerrarVisor();
+  $("imagenes").hidden = $("vacio").hidden = true;
+  titular("No hay grupos de este tipo", "");
 }
 
-function seguir() {
-  if (!comparacion || comparacion.videos[0].paused) return;
-  const [a, b] = comparacion.videos;
-  let recorrido = 0;
-  for (const s of comparacion.segmentos) {
-    if (a.currentTime <= s.a1) {
-      if (a.currentTime < s.a0) a.currentTime = s.a0;
-      const razon = (s.b1 - s.b0) / (s.a1 - s.a0);
-      const debido = s.b0 + (a.currentTime - s.a0) * razon;
-      b.playbackRate = Math.min(4, Math.max(0.25, razon));
-      if (Math.abs(b.currentTime - debido) > 0.12) b.currentTime = debido;
-      $("posicion").value = (1000 * (recorrido + a.currentTime - s.a0)) / tramoTotal();
-      requestAnimationFrame(seguir);
-      return;
-    }
-    recorrido += s.a1 - s.a0;
-  }
-  if (comparacion.segmentos.length) alternar();
+/* Grupo abierto. Con `mantener` siguen el punto de reproducción, la página y el desplazamiento. */
+
+async function abrir(numero, mantener = false) {
+  abierto = numero;
+  marcarAbierto();
+  const { nombre, archivos, pistas, fiable: vale } = await pedir(`/api/grupos/${numero}`);
+  if (abierto !== numero) return; // Se eligió otro mientras tanto.
+  fiable = vale;
+  // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
+  const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
+  mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
+  ocultarGlobo();
+  const deVideo = pistas.length > 0;
+  const deImagen = !deVideo && archivos.length > 0;
+  titular(nombre, archivos.length ? contar(archivos.length, archivos[0].tipo) : "");
+  $("vacio").hidden = archivos.length > 0;
+  $("imagenes").hidden = !deImagen;
+  const altura = mantener ? $("tarjetas").scrollTop : 0;
+  const tarjetas = deImagen ? mostrados.map(tarjeta) : [];
+  $("rejilla").replaceChildren(...tarjetas);
+  $("tarjetas").scrollTop = altura;
+  if (deVideo) abrirPistas(numero, pistas, mostrados, { decidir, trasladar, abrirFuera }, mantener);
+  else cerrarPistas();
+  if (deImagen) abrirVisor(mostrados, tarjetas, abrirFuera);
+  else cerrarVisor();
 }
 
-function alternar() {
-  if (!comparacion) return;
-  const [a, b] = comparacion.videos;
-  const parar = !a.paused;
-  if (!parar && Number($("posicion").value) >= 995) irA(0);
-  for (const v of [a, b]) parar ? v.pause() : v.play();
-  $("reproducir").textContent = parar ? "Reproducir" : "Pausar";
-  if (!parar) requestAnimationFrame(seguir);
+function tarjeta(a) {
+  const nodo = reflejable(crear("article", { tabIndex: -1 },
+    crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
+    ...estrella(a),
+    crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
+    crear("div", { className: "cuerpo" },
+      crear("span", { className: "ruta", textContent: a.ruta }),
+      crear("span", { className: "datos", textContent: describir(a) }),
+      crear("span", { className: "datos", textContent: a.motivo }))), a);
+  nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
+  alDobleClic(nodo, () => abrirFuera(a));
+  arrastrable(nodo, a, trasladar, {
+    vecino: (debajo) => {
+      const otra = debajo?.closest("#rejilla article") ?? null;
+      return otra === nodo ? null : otra;
+    },
+    intercambiar: (otra) => intercambiar(nodo, otra),
+  });
+  return nodo;
 }
 
-$("reproducir").onclick = alternar;
-$("posicion").oninput = (e) => irA(e.target.value / 1000);
-$("cerrar").onclick = () => $("comparador").close();
-$("comparador").onclose = () => {
-  comparacion = null;
-  $("panes").replaceChildren();
-  $("reproducir").textContent = "Reproducir";
-  $("posicion").value = 0;
-};
-$("filtro").onchange = cargarLista;
+/* Las dos tarjetas cambian de sitio y las demás no se mueven: lo ya colocado no se descoloca. */
+function intercambiar(una, otra) {
+  const nodos = [...$("rejilla").children];
+  const [i, j] = [nodos.indexOf(una), nodos.indexOf(otra)];
+  const hueco = crear("span");
+  una.replaceWith(hueco);
+  otra.replaceWith(una);
+  hueco.replaceWith(otra);
+  [mostrados[i], mostrados[j]] = [mostrados[j], mostrados[i]];
+  colocados.set(abierto, mostrados.map((a) => a.id));
+  reordenarVisor(mostrados, mostrados[j]);
+}
 
-document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || /^(SELECT|INPUT)$/.test(e.target.tagName)) return;
-  const tecla = e.key.toLowerCase();
-  if ($("comparador").open) return;
-  if (tecla === "j" || tecla === "k") {
-    const lista = visibles();
-    const indice = lista.findIndex((g) => g.grupo === actual?.grupo) + (tecla === "j" ? 1 : -1);
-    if (lista[indice]) abrir(lista[indice].grupo);
-  } else if (tecla === "v" && actual) {
-    comparar();
-  } else if (tecla in ESTADOS && seleccion.length) {
-    decidir(seleccion, ESTADOS[tecla]);
+function abrirFuera(archivo) {
+  return intentar(() => pedir(`/api/archivos/${archivo.id}/abrir`, {}));
+}
+
+async function decidir(descartar, conservar) {
+  const ids = (archivos) => archivos.map((a) => a.id);
+  await pedir("/api/decidir", { descartar: ids(descartar), conservar: ids(conservar) });
+  for (const a of descartar) a.descartado = true;
+  for (const a of conservar) a.descartado = false;
+  [...descartar, ...conservar].forEach(reflejar);
+  prepararLimpieza();
+}
+
+/* Limpieza del grupo abierto */
+
+const marcados = () => mostrados.filter((a) => a.descartado);
+
+function prepararLimpieza() {
+  const elegidos = marcados();
+  const octetos = elegidos.reduce((suma, a) => suma + a.tamano, 0);
+  const ocultos = !mostrados.length || !$("edicion").hidden;
+  $("limpiar").hidden = $("marcar").hidden = $("desmarcar").hidden = ocultos;
+  $("limpiar").disabled = $("desmarcar").disabled = !elegidos.length;
+  $("limpiar").textContent = elegidos.length
+    ? `Mover ${elegidos.length} a la papelera · ${mb(octetos)}` : "Mover a la papelera";
+  // Sin ninguna sugerida, «todos menos ★» sería todos.
+  const coincide = mostrados.every((a) => a.descartado !== a.sugerido);
+  $("marcar").disabled = !fiable || coincide || !mostrados.some((a) => a.sugerido);
+  $("marcar").title = fiable ? "Marca todo el grupo y deja solo lo que se sugiere conservar"
+    : "Ya no está alguna copia con ★ por la que sobraban otras. Actualiza el grupo con ↻ o vuelve a analizar.";
+}
+
+$("marcar").onclick = () => intentar(() => decidir(
+  mostrados.filter((a) => !a.sugerido), mostrados.filter((a) => a.sugerido),
+));
+$("desmarcar").onclick = () => intentar(() => decidir([], marcados()));
+$("limpiar").onclick = () => intentar(async () => {
+  const numero = abierto;
+  const vaciar = marcados().length === mostrados.length;
+  if (vaciar && !confirm("Has marcado todo el grupo: no se conservará ninguna copia. ¿Continuar?")) return;
+  $("limpiar").disabled = true;
+  try {
+    const { movidos, octetos, quedan } = await pedir(
+      `/api/grupos/${numero}/limpiar`, { archivos: marcados().map((a) => a.id), vaciar },
+    );
+    const cuantos = movidos === 1 ? "1 archivo movido" : `${movidos} archivos movidos`;
+    const resto = quedan > 1 ? ` Quedan ${quedan}.` : quedan ? " Queda 1." : "";
+    avisar(`${cuantos} a la papelera (${mb(octetos)}).${resto}`);
+  } finally {
+    // También si falló a medias: lo que se ve debe ser lo que hay.
+    await cargarLista();
+    if (abierto === numero) await reabrir();
   }
 });
 
+/* Un grupo que se queda con un solo archivo sale de la lista, pero se sigue viendo. */
+async function reabrir() {
+  await abrir(abierto, true);
+  if (mostrados.length || grupos.some((g) => g.grupo === abierto)) return;
+  abierto = null;
+  await filtrar();
+}
+
+function trasladar(archivo, destino) {
+  return intentar(async () => {
+    const { grupo } = await pedir("/api/mover", {
+      id: archivo.id, grupo: destino === "nuevo" ? null : Number(destino),
+    });
+    await cargarLista();
+    if (abierto !== null) await abrir(abierto, true);
+    if (destino === "nuevo") ensenar(grupo);
+  });
+}
+
+/* Nombre del grupo */
+
+function titular(nombre, cuenta) {
+  $("titulo").textContent = nombre;
+  $("cuenta").textContent = cuenta;
+  $("edicion").hidden = true;
+  $("titulo").hidden = $("cuenta").hidden = false;
+  $("renombrar").hidden = abierto === null;
+  prepararLimpieza();
+}
+
+$("renombrar").onclick = () => {
+  $("nombre-grupo").value = $("titulo").textContent;
+  for (const id of ["titulo", "cuenta", "renombrar", "limpiar", "marcar", "desmarcar"]) $(id).hidden = true;
+  $("edicion").hidden = false;
+  $("nombre-grupo").select();
+};
+$("cancelar").onclick = () => titular($("titulo").textContent, $("cuenta").textContent);
+$("edicion").onsubmit = (e) => {
+  e.preventDefault();
+  const numero = abierto;
+  intentar(async () => {
+    await pedir(`/api/grupos/${numero}/renombrar`, { nombre: $("nombre-grupo").value });
+    await cargarLista();
+    if (abierto !== numero) return;
+    titular(grupos.find((g) => g.grupo === numero).nombre, $("cuenta").textContent);
+  });
+};
+$("nuevo").onclick = () => intentar(async () => {
+  const { grupo } = await pedir("/api/grupos", {});
+  await cargarLista();
+  ensenar(grupo);
+});
+$("filtro").onchange = () => intentar(filtrar);
+
 await cargarLista();
-if (grupos.length) await abrir(visibles()[0].grupo);
+await filtrar();

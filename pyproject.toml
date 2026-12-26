@@ -15,6 +15,7 @@ dependencies = [
     "pillow>=10.3",
     "flask>=3.0",
     "tqdm>=4.66",
+    "send2trash>=1.8",
 ]
 
 [project.optional-dependencies]

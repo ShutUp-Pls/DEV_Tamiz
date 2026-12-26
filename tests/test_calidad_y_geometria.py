@@ -11,7 +11,7 @@ def test_un_reescalado_no_pasa_por_alta_resolucion():
     original = lienzo(1)[:540, :960]
     inflada = cv2.resize(cv2.resize(original, (320, 180), interpolation=cv2.INTER_AREA), (960, 540),
                          interpolation=cv2.INTER_CUBIC)
-    assert calidad.escala_real(inflada) < 0.7 * calidad.escala_real(original)
+    assert calidad.probar_detalle(inflada).escala < 0.7 * calidad.probar_detalle(original).escala
 
 
 def test_el_encaje_mide_el_encuadre_perdido():

@@ -15,11 +15,11 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from tamiz import calidad, geometria, registro
+from tamiz import calidad, geometria, grupos, registro
 from tamiz.agrupacion import Agrupacion, agrupar, es_debil
 from tamiz.alineacion import IDENTICO, Relacion, relacionar
 from tamiz.almacen import Almacen, Archivo
-from tamiz.calidad import Medicion
+from tamiz.calidad import Medicion, Prueba
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
 from tamiz.decision import (
@@ -191,7 +191,7 @@ class Analizador:
 
     def _preparar(self, numero: int, crudo: np.ndarray) -> Toma:
         util = calidad.quitar_bandas(crudo, self.firmas[numero].caja)
-        return Toma(geometria.reducir(util, LADO_TOMA), calidad.escala_real(util))
+        return Toma(geometria.reducir(util, LADO_TOMA), calidad.probar_detalle(util))
 
     def pares_de_tomas(self, relacion: Relacion) -> list[tuple[Toma, Toma]]:
         cantidad = self.configuracion.geometria.fotogramas if relacion.segundos else 1
@@ -275,7 +275,9 @@ class Analizador:
         for fila in filas:
             resumen.estados[fila[2]] = resumen.estados.get(fila[2], 0) + 1
         resumen.archivos = len(filas)
+        filas = grupos.respetar(self.almacen, filas)
         self.almacen.guardar_analisis(self._relaciones_finales(relaciones), filas)
+        grupos.actualizar_editados(self.almacen, self.configuracion.calidad)
         return resumen
 
     def _relaciones_firmes(self, agrupacion: Agrupacion) -> list[Relacion]:
@@ -365,20 +367,20 @@ class Analizador:
         archivo = self.archivos[numero]
         es_video = archivo.tipo == VIDEO
         tasa = fps_reales(self.ruta(numero), archivo.metadatos) if es_video else 0.0
-        detalles = [t.detalle for t in tomas] or [self._detalle_suelto(numero)]
+        pruebas = [t.prueba for t in tomas] or [self._prueba_suelta(numero)]
         return calidad.medir(
             archivo.tipo, archivo.metadatos, archivo.tamano, self.firmas[numero].caja,
-            float(np.median(detalles)), tasa,
+            pruebas, tasa,
         )
 
-    def _detalle_suelto(self, numero: int) -> float:
+    def _prueba_suelta(self, numero: int) -> Prueba:
         duracion = self.archivos[numero].metadatos.duracion
         for parte in (0.5, 0.25, 0.75):
             try:
-                return self.tomas(numero, [duracion * parte])[0].detalle
+                return self.tomas(numero, [duracion * parte])[0].prueba
             except ErrorMedio:
                 continue
-        return 1.0
+        return Prueba()
 
     def _comparar(self, referencia: int, numero: int) -> Comparacion:
         relacion = self.relacion(referencia, numero)
@@ -418,6 +420,7 @@ class Analizador:
     def _medir_referencia(self, numero: int, comparaciones: Sequence[Comparacion]) -> Medicion:
         muestra = next((c.propios for c in comparaciones if c.propios), [])
         medicion = self._medir(numero, muestra)
+        medicion.referencia = self.archivos[numero].id
         excesos = sorted((c.exceso_referencia for c in comparaciones if c.encaje), reverse=True)
         if excesos:
             # Una sola discrepante puede ser ella la rara; dos ya señalan a la referencia.
@@ -430,9 +433,11 @@ class Analizador:
 
     def _medir_miembro(self, numero: int, c: Comparacion, referencia: Medicion) -> Medicion:
         medicion = self._medir(numero, c.ajenos)
+        medicion.referencia = referencia.referencia
         if c.propios:
-            misma_escena = float(np.median([t.detalle for t in c.propios]))
-            medicion.detalle *= referencia.detalle / misma_escena
+            misma_escena = float(np.median([t.prueba.escala for t in c.propios]))
+            medicion.ajuste = referencia.detalle / misma_escena
+            medicion.detalle *= medicion.ajuste
         if c.encaje is None:
             return medicion
         # Si la referencia lleva una marca que este miembro no delata como diferencia,
@@ -455,7 +460,7 @@ class Analizador:
 @dataclass
 class Toma:
     imagen: np.ndarray
-    detalle: float
+    prueba: Prueba
 
 
 @dataclass
