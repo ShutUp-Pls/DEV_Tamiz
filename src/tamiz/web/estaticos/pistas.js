@@ -5,7 +5,7 @@
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, describir, equis, estrella, explicable, ocultarGlobo, ordenar,
+import { $, alDobleClic, crear, describir, enLinea, equis, estrella, ocultarGlobo, ordenar,
   reflejable } from "./comun.js";
 
 const TELEVISORES_DE_ENTRADA = 12;
@@ -16,6 +16,8 @@ const DESVIO_GRAVE = 0.3;
 // Lo que puede errar la alineación: apagar un televisor por menos sería un parpadeo.
 const MARGEN = 0.25;
 const PACIENCIA_MS = 4000;
+// Las demás cifras están en la tarjeta de cálculo.
+const EN_LA_PISTA = ["duracion", "resolucion", "fps", "bitrate"];
 
 let pistas = [];
 // Las mismas pistas en el orden de los televisores, que se puede cambiar arrastrando.
@@ -89,12 +91,7 @@ function carril(p) {
   if (p.espejo) rasgos.push("espejo");
   if (!p.alineada) rasgos.push("sin alinear");
   if (corte) rasgos.push(ruta.slice(0, corte - 1));
-  const cifras = p.cifras.flatMap((c, i) => {
-    const nodo = crear(c.marca ? "b" : "span", {
-      className: c.marca ?? "", title: c.nota, textContent: c.texto,
-    });
-    return [...(i ? [" · "] : []), c.marca === "especial" ? explicable(nodo, c.nota) : nodo];
-  });
+  const cifras = enLinea(p.cifras.filter((c) => EN_LA_PISTA.includes(c.clave)));
   const cabeza = crear("div", { className: "cabeza" },
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,
       crear("small", { textContent: rasgos.join(" · ") })),

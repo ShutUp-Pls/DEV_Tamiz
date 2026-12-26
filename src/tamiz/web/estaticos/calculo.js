@@ -1,8 +1,9 @@
-/* Tarjeta flotante con el cálculo de un archivo. El servidor manda el texto; aquí se coloca.
+/* Tarjeta flotante con el cálculo de un archivo: primero el cuadro para decidir de un vistazo y
+   después las explicaciones. El servidor manda el texto y los colores; aquí se colocan.
 
    Es un popover del navegador: se cierra solo al pulsar fuera. */
 
-import { $, avisar, crear } from "./comun.js";
+import { $, avisar, crear, ocultarGlobo, valor } from "./comun.js";
 
 const MARGEN = 8;
 
@@ -38,11 +39,12 @@ export function botonCalculo(archivo) {
   return boton;
 }
 
-function mostrar({ ruta, avisos, apartados }, boton) {
+function mostrar({ ruta, sugerido, avisos, cuadro, apartados }, boton) {
   const cerrar = crear("button", { type: "button", className: "cerrar", textContent: "✕", ariaLabel: "Cerrar" });
   cerrar.onclick = () => $("calculo").hidePopover();
   $("calculo").replaceChildren(
     crear("header", {}, crear("h3", { textContent: ruta, title: ruta }), cerrar),
+    comparacion(cuadro, sugerido),
     ...avisos.map((texto) => crear("p", { className: "pendiente", textContent: texto })),
     ...apartados.map(apartado),
   );
@@ -51,15 +53,37 @@ function mostrar({ ruta, avisos, apartados }, boton) {
   situar(boton);
 }
 
-function apartado({ titulo, resultado, lineas, tabla }) {
-  return crear("section", {},
-    crear("h4", {}, titulo, crear("b", { textContent: resultado })),
-    ...lineas.map((texto) => crear("p", { textContent: texto })),
-    ...(tabla.length ? [cuadro(tabla)] : []));
+/* Bajo cada cifra, la menor y la mayor del grupo, también con su color. */
+function comparacion(cuadro, sugerido) {
+  return crear("section", { className: "comparacion" },
+    crear("h4", {}, crear("span", { className: "leyenda" }, "Frente al grupo:",
+      crear("b", { className: "mayor", textContent: "mayor" }),
+      crear("b", { className: "menor", textContent: "menor" }),
+      crear("b", { className: "especial", textContent: "caso especial" })),
+    crear("span", { textContent: sugerido ? "★ conservar" : "se puede descartar" })),
+    crear("dl", {}, ...cuadro.map((c) => crear("div", {},
+      crear("dt", { textContent: c.nombre }), crear("dd", {}, valor(c)),
+      crear("dd", { className: "rango" }, ...rango(c.rango))))));
 }
 
-function cuadro([cabecera, ...filas]) {
-  const fila = (celdas, tipo) => crear("tr", {}, ...celdas.map((x) => crear(tipo, { textContent: x })));
+function rango(extremos) {
+  if (extremos.length === 1) return ["sin diferencias"];
+  return extremos.flatMap((extremo, i) => [...(i ? [" – "] : []), ...tenir([extremo])]);
+}
+
+/* El servidor parte cada texto en trozos con su color, o sin él. */
+const tenir = (trozos) => trozos.map(([texto, marca]) => (
+  marca ? crear("b", { className: marca, textContent: texto }) : texto));
+
+function apartado({ titulo, resultado, lineas, tabla }) {
+  return crear("section", {},
+    crear("h4", {}, titulo, crear("span", {}, ...tenir(resultado))),
+    ...lineas.map((trozos) => crear("p", {}, ...tenir(trozos))),
+    ...(tabla.length ? [enTabla(tabla)] : []));
+}
+
+function enTabla([cabecera, ...filas]) {
+  const fila = (celdas, tipo) => crear("tr", {}, ...celdas.map((x) => crear(tipo, {}, ...tenir(x))));
   return crear("table", {},
     crear("thead", {}, fila(cabecera, "th")), crear("tbody", {}, ...filas.map((f) => fila(f, "td"))));
 }
@@ -76,6 +100,7 @@ function situar(boton) {
 
 $("calculo").addEventListener("toggle", (e) => {
   if (e.newState !== "closed") return;
+  ocultarGlobo();
   deQuien = null;
   if (pulsado) pulsado.ariaExpanded = "false";
 });

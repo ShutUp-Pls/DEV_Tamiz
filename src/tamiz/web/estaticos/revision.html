@@ -67,7 +67,11 @@
   </section>
   <section id="imagenes" aria-label="Imágenes del grupo" hidden>
     <div id="doble">
-      <div id="tarjetas"><div id="rejilla"></div></div>
+      <div id="tarjetas">
+        <p class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
+          <b class="especial">caso especial</b></p>
+        <div id="rejilla"></div>
+      </div>
       <div id="borde-visor" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
       <div id="visor" aria-label="Vista previa">
         <p id="nombre"></p>
@@ -78,7 +82,7 @@
   </section>
 </main>
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
-<div id="globo" role="tooltip" hidden></div>
+<div id="globo" role="tooltip" popover="manual"></div>
 <div id="aviso" role="status" hidden></div>
 </body>
 </html>

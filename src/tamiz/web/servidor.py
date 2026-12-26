@@ -17,7 +17,7 @@ from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.errores import ErrorMedio, ErrorOperacion
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
-from tamiz.medios import leer_fotograma
+from tamiz.medios import VIDEO, leer_fotograma
 
 LADO_MINIATURA = 480
 MAX_TROZO = 1 << 20
@@ -43,14 +43,14 @@ def _resumir(grupo: Grupo) -> dict:
     }
 
 
-def _detallar(ficha: Ficha) -> dict:
+def _detallar(ficha: Ficha, cifras: list[dict]) -> dict:
     a, m = ficha.archivo, ficha.medicion
     return {
         "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": a.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
         "duracion": a.metadatos.duracion, "codec": a.metadatos.codec,
         "sugerido": ficha.sugerencia == CONSERVAR, "motivo": ficha.motivo,
-        "descartado": ficha.descartado, "representante": ficha.representante,
+        "descartado": ficha.descartado, "representante": ficha.representante, "cifras": cifras,
         "medicion": {
             "puntaje": m.puntaje, "detalle": m.detalle, "superposicion": m.superposicion,
             "encuadre": m.encuadre, "relleno": m.relleno, "alterada": m.alterada,
@@ -120,10 +120,12 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         grupo = grupos.todos(almacen).get(numero)
         if grupo is None:
             abort(404)
+        trazado = grupos.trazar(almacen, grupo)
+        cifras = {x["id"]: x["cifras"] for x in trazado}
         return jsonify({
             "grupo": numero, "nombre": grupo.nombre,
-            "archivos": [_detallar(f) for f in grupo.fichas],
-            "pistas": grupos.trazar(almacen, grupo),
+            "archivos": [_detallar(f, cifras[f.archivo.id]) for f in grupo.fichas],
+            "pistas": trazado if grupo.tipo == VIDEO else [],
             "fiable": not grupos.sin_respaldo(almacen, grupo),
         })
 

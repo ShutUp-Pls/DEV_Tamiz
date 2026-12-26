@@ -1,3 +1,4 @@
+import json
 import shutil
 from pathlib import Path
 
@@ -42,6 +43,41 @@ def test_mover_congela_las_estadisticas_hasta_que_se_actualiza(almacen: Almacen)
     assert grupos.obtener(almacen, video.grupo).desactualizado, "cada grupo se actualiza por separado"
     assert pistas(almacen, b.grupo)[fragmento.archivo.id]["cifras"][0]["marca"] == "menor"
     assert sum(f.representante for f in grupos.obtener(almacen, b.grupo).fichas) == 1
+
+
+def test_las_cifras_de_las_imagenes_tambien_se_congelan(almacen: Almacen):
+    baja, foto = ficha(almacen, "foto_baja.jpg"), ficha(almacen, "foto.jpg")
+    antes = pistas(almacen, foto.grupo)
+    grupos.mover(almacen, baja.archivo.id, None)
+    assert pistas(almacen, foto.grupo) == {n: x for n, x in antes.items() if n != baja.archivo.id}
+    (sola,) = pistas(almacen, ficha(almacen, "foto_baja.jpg").grupo).values()
+    assert all(c["marca"] is None for c in sola["cifras"])
+    grupos.actualizar(almacen, foto.grupo, Calidad())
+    resolucion = pistas(almacen, foto.grupo)[foto.archivo.id]["cifras"][0]
+    assert resolucion["marca"] is None and len(resolucion["rango"]) == 1
+
+
+def test_lo_congelado_por_versiones_anteriores_sigue_valiendo(almacen: Almacen):
+    fragmento, video, foto = (
+        ficha(almacen, r) for r in ("x/fragmento.mp4", "ig/video.mp4", "foto.jpg")
+    )
+    grupos.mover(almacen, fragmento.archivo.id, None)
+    grupos.mover(almacen, ficha(almacen, "foto_baja.jpg").archivo.id, None)
+    # Antes solo se guardaban texto, marca y nota de cuatro cifras, y nada de las imágenes.
+    ediciones = almacen.ediciones()
+    viejas = [
+        p | {"cifras": [{k: c[k] for k in ("texto", "marca", "nota")} for c in p["cifras"][:4]]}
+        for p in json.loads(ediciones[video.grupo].congelado)
+    ]
+    ediciones[video.grupo].congelado, ediciones[foto.grupo].congelado = json.dumps(viejas), "[]"
+    for numero in (video.grupo, foto.grupo):
+        almacen.guardar_edicion(ediciones[numero])
+    cifras = pistas(almacen, video.grupo)[video.archivo.id]["cifras"]
+    assert [c["clave"] for c in cifras][:5] == ["duracion", "resolucion", "fps", "bitrate", "detalle"]
+    assert [c["marca"] for c in cifras[:4]] == [
+        c["marca"] for p in viejas if p["id"] == video.archivo.id for c in p["cifras"]
+    ]
+    assert pistas(almacen, foto.grupo)[foto.archivo.id]["cifras"][0]["texto"] == "800×480"
 
 
 def test_solo_entre_grupos_del_mismo_tipo(almacen: Almacen):

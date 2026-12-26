@@ -218,18 +218,23 @@ def _esta_cubierto(almacen: Almacen, ficha: Ficha, respaldos: Mapping[int, str])
 
 
 def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
-    """Las pistas de un grupo de videos con sus cifras, o las congeladas si está desactualizado."""
-    videos = {f.archivo.id: f for f in grupo.fichas if f.archivo.tipo == VIDEO}
-    if not (grupo.desactualizado and grupo.edicion and grupo.edicion.congelado is not None):
-        relaciones = [r for r in almacen.relaciones() if r.a in videos and r.b in videos]
-        pistas = ordenar_pistas(
-            {n: f.archivo.metadatos.duracion for n, f in videos.items()}, relaciones
-        )
-        cifras = comparar(grupo.fichas, pistas)
-        return [_a_dict(p, cifras[p.archivo]) for p in pistas]
-    previas = [p for p in json.loads(grupo.edicion.congelado) if p["id"] in videos]
-    llegados = videos.keys() - {p["id"] for p in previas}
-    return previas + [_sin_comparar(f) for n, f in videos.items() if n in llegados]
+    """Lo que depende del grupo: las cifras de cada archivo y, si son videos, sus pistas.
+
+    Si está desactualizado, es lo congelado.
+    """
+    fichas = {f.archivo.id: f for f in grupo.fichas}
+    if grupo.desactualizado and grupo.edicion and grupo.edicion.congelado is not None:
+        previas = [p for p in json.loads(grupo.edicion.congelado) if p["id"] in fichas]
+        llegados = fichas.keys() - {p["id"] for p in previas}
+        return [_completar(p, fichas[p["id"]]) for p in previas] + [
+            _sin_comparar(f) for n, f in fichas.items() if n in llegados
+        ]
+    if grupo.tipo != VIDEO:
+        return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas).items()]
+    relaciones = [r for r in almacen.relaciones() if r.a in fichas and r.b in fichas]
+    pistas = ordenar_pistas({n: f.archivo.metadatos.duracion for n, f in fichas.items()}, relaciones)
+    cifras = comparar(grupo.fichas, pistas)
+    return [_a_dict(p.archivo, cifras[p.archivo], p) for p in pistas]
 
 
 def respetar(almacen: Almacen, filas: Sequence[tuple]) -> list[tuple]:
@@ -272,15 +277,30 @@ def _congelar(almacen: Almacen, grupo: Grupo) -> None:
     almacen.guardar_edicion(edicion)
 
 
-def _a_dict(pista: Pista, cifras: Sequence[Cifra]) -> dict:
-    return {
-        "id": pista.archivo, "espejo": pista.espejo, "alineada": pista.alineada,
+def _a_dict(archivo: int, cifras: Sequence[Cifra], pista: Pista | None = None) -> dict:
+    propio = {"id": archivo, "cifras": [asdict(c) for c in cifras]}
+    if pista is None:
+        return propio
+    return propio | {
+        "espejo": pista.espejo, "alineada": pista.alineada,
         "tramos": [asdict(x) for x in pista.tramos], "coincide": pista.coincide,
-        "cifras": [asdict(c) for c in cifras],
     }
 
 
 def _sin_comparar(ficha: Ficha) -> dict:
+    n = ficha.archivo.id
+    if ficha.archivo.tipo != VIDEO:
+        return _a_dict(n, comparar([ficha])[n])
     duracion = max(ficha.archivo.metadatos.duracion, 0.1)
-    pista = Pista(ficha.archivo.id, [Tramo(0.0, duracion, 0.0, duracion)], alineada=False)
-    return _a_dict(pista, comparar([ficha], [pista])[ficha.archivo.id])
+    pista = Pista(n, [Tramo(0.0, duracion, 0.0, duracion)], alineada=False)
+    return _a_dict(n, comparar([ficha], [pista])[n], pista)
+
+
+def _completar(previa: dict, ficha: Ficha) -> dict:
+    """Las versiones anteriores solo congelaban las cuatro primeras cifras, y sin clave."""
+    if all("clave" in c for c in previa["cifras"]):
+        return previa
+    cifras = _sin_comparar(ficha)["cifras"]
+    for cifra, congelada in zip(cifras, previa["cifras"], strict=False):
+        cifra |= congelada
+    return previa | {"cifras": cifras}

@@ -1,6 +1,6 @@
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, avisar, crear, describir, equis, estrella, ocultarGlobo, ordenar, reflejable,
+import { $, alDobleClic, avisar, cifrasDeImagen, crear, equis, estrella, ocultarGlobo, ordenar, reflejable,
   reflejar } from "./comun.js";
 import { abrirPistas, cerrarPistas } from "./pistas.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, reordenarVisor } from "./visor.js";
@@ -167,7 +167,7 @@ function tarjeta(a) {
     crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos", textContent: describir(a) }),
+      crear("span", { className: "datos" }, ...cifrasDeImagen(a)),
       crear("span", { className: "datos", textContent: a.motivo }))), a);
   nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
   alDobleClic(nodo, () => abrirFuera(a));

@@ -48,7 +48,7 @@ Un grupo puede tener varias estrellas. Si la copia más nítida está recortada 
 
 La nota de calidad no se fía de la resolución declarada: mide el detalle que hay de verdad (un 480p inflado a 1080p no engaña), los rótulos superpuestos, la compresión y los fotogramas únicos por segundo.
 
-El botón **!** de cada archivo abre el cálculo completo con sus propias cifras: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps o un bitrate engañan.
+El botón **!** de cada archivo empieza con un cuadro para decidir de un vistazo: sus cifras y, debajo de cada una, la menor y la mayor del grupo. En todas, más es mejor, así que el color siempre dice lo mismo: verde la mayor, rojo la menor y azul las que engañan o parecen peores de lo que son. Después viene el cálculo completo, donde las mismas cifras llevan el mismo color: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps, un bitrate o un peso engañan.
 
 ## Revisar y limpiar
 
@@ -69,7 +69,7 @@ Los grupos de videos se ven como **pistas**: cada video es una barra fija en una
 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
-En los grupos de imágenes, la vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su peso, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
 
 ## Resultados medidos
 

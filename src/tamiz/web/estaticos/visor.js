@@ -4,7 +4,7 @@
    se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
    la proporción y el encuadre. */
 
-import { $, crear, describir } from "./comun.js";
+import { $, cifrasDeImagen, crear } from "./comun.js";
 
 const CARGAS_A_LA_VEZ = 3;
 const PRECARGA_MAXIMA = 40;
@@ -96,8 +96,8 @@ function rotular() {
   const { archivo, fallo } = vista;
   $("nombre").textContent = `${capas.indexOf(vista) + 1}/${capas.length} · ${archivo.ruta}`;
   $("nombre").title = archivo.ruta;
-  $("detalles").textContent = describir(archivo)
-    + (fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
+  $("detalles").replaceChildren(...cifrasDeImagen(archivo),
+    fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
 }
 
 $("marco").onwheel = (e) => {

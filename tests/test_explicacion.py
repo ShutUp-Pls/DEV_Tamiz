@@ -13,9 +13,48 @@ def ficha(almacen, ruta):
     return next(f for f in almacen.fichas() if f.archivo.ruta == ruta)
 
 
+def calcular(almacen, ruta):
+    return explicar(almacen, ficha(almacen, ruta).archivo.id, Configuracion())
+
+
+def liso(trozos):
+    return "".join(texto for texto, _ in trozos)
+
+
 def apartados(almacen, ruta):
-    r = explicar(almacen, ficha(almacen, ruta).archivo.id, Configuracion())
-    return {a["titulo"]: a for a in r["apartados"]}, r["avisos"]
+    """Sin colores."""
+    r = calcular(almacen, ruta)
+    return {
+        a["titulo"]: {
+            "resultado": liso(a["resultado"]), "lineas": [liso(x) for x in a["lineas"]],
+            "tabla": [[liso(x) for x in fila] for fila in a["tabla"]],
+        }
+        for a in r["apartados"]
+    }, r["avisos"]
+
+
+def test_el_cuadro_y_las_explicaciones_comparten_colores(almacen: Almacen):
+    r = calcular(almacen, "foto_baja.jpg")
+    cuadro = {c["clave"]: c for c in r["cuadro"]}
+    assert list(cuadro) == [
+        "nota", "resolucion", "detalle", "efectivos", "peso", "limpieza", "encuadre"
+    ]
+    # La otra tiene más píxeles, pero está borrosa: menos detalle de verdad que esta.
+    assert cuadro["resolucion"]["rango"] == [["400×240", None], ["800×480", "especial"]]
+    assert (cuadro["detalle"]["marca"], cuadro["nota"]["marca"]) == ("mayor", "menor")
+    partes = {a["titulo"]: a for a in r["apartados"]}
+    assert partes["Resolución"]["resultado"] == [["400×240", None]]
+    assert partes["Nota"]["resultado"][0] == [cuadro["nota"]["texto"], "menor"]
+    detalle = [cuadro["detalle"]["texto"], "mayor"]
+    assert partes["Detalle real"]["resultado"][0] == detalle
+    assert any(detalle in linea for linea in partes["Detalle real"]["lineas"])
+    # La otra copia que se cita lleva los suyos.
+    assert ["800×480", "especial"] in partes["Resolución"]["lineas"][1]
+    video = [c["clave"] for c in calcular(almacen, "tiktok/video.mp4")["cuadro"]]
+    assert {"fps", "bitrate", "duracion"} < set(video) and "peso" not in video
+    # Sin copias no hay con qué comparar, pero se ve lo que declara.
+    solo = calcular(almacen, "x/unico.mp4")["cuadro"]
+    assert solo and all(c["marca"] is None and c["rango"] == [] for c in solo)
 
 
 def test_los_pasos_guardados_dan_la_cifra_que_se_ensena(almacen: Almacen):

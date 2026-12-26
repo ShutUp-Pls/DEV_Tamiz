@@ -13,6 +13,40 @@ export function ordenar(elementos, ids) {
   return elementos.sort((a, b) => lugar(a) - lugar(b));
 }
 
+/* Las que se entienden sin decir qué son. */
+const CON_UNIDAD = ["duracion", "resolucion", "fps", "bitrate", "peso"];
+
+/* El valor, con el color de lo que es en su grupo. Lo especial se explica al instante; el resto,
+   con el rótulo normal del navegador. */
+export function valor(c) {
+  const nodo = crear(c.marca ? "b" : "span", {
+    className: c.marca ?? "", title: c.nota, textContent: c.texto,
+  });
+  return c.marca === "especial" ? explicable(nodo, c.nota) : nodo;
+}
+
+/* Las cifras en una línea, seguidas de los textos de `resto`. */
+export function enLinea(cifras, resto = []) {
+  const partes = [
+    ...cifras.map((c) => (CON_UNIDAD.includes(c.clave) ? [valor(c)] : [`${c.nombre.toLowerCase()} `, valor(c)])),
+    ...resto.map((texto) => [texto]),
+  ];
+  return partes.flatMap((parte, i) => [...(i ? [" · "] : []), ...parte]);
+}
+
+const SIEMPRE = ["resolucion", "peso", "detalle", "nota"];
+const SI_DESTACAN = ["limpieza", "encuadre"];
+
+/* Lo que se lee de una imagen, en su tarjeta y en la vista previa. */
+export function cifrasDeImagen({ cifras, codec, medicion }) {
+  const elegidas = cifras.filter((c) => SIEMPRE.includes(c.clave)
+    || (c.marca && SI_DESTACAN.includes(c.clave)));
+  const resto = [codec];
+  if (medicion.relleno) resto.push("fondo de relleno");
+  if (medicion.alterada) resto.push("espejo o color distinto al resto");
+  return enLinea(elegidas, resto);
+}
+
 export function describir(a) {
   const m = a.medicion;
   const datos = [`${a.ancho}×${a.alto}`, a.codec, `${(a.tamano / 1e6).toFixed(1)} MB`];
@@ -96,7 +130,8 @@ export function explicable(nodo, texto) {
   nodo.onpointerenter = () => {
     const globo = $("globo");
     globo.textContent = texto;
-    globo.hidden = false;
+    // Como popover, queda también por encima de la tarjeta de cálculo.
+    globo.showPopover();
     const caja = nodo.getBoundingClientRect();
     const arriba = caja.bottom + 6 + globo.offsetHeight > innerHeight;
     globo.style.left = `${Math.max(8, Math.min(caja.left, innerWidth - globo.offsetWidth - 8))}px`;
@@ -107,5 +142,5 @@ export function explicable(nodo, texto) {
 }
 
 export function ocultarGlobo() {
-  $("globo").hidden = true;
+  $("globo").hidePopover();
 }

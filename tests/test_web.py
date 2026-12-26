@@ -144,6 +144,10 @@ def test_las_pistas_situan_el_fragmento_y_marcan_el_espejo(cliente, almacen: Alm
     assert cifras["x/fragmento.mp4"][0]["marca"] == "menor"
     assert cifras["tiktok/video.mp4"][1]["marca"] == "menor"
     assert all(c[2]["marca"] is None for c in cifras.values())
+    foto = next(f for f in almacen.fichas() if f.archivo.ruta == "foto_baja.jpg")
+    r = cliente.get(f"/api/grupos/{foto.grupo}", base_url=BASE).json
+    marcas = {a["ruta"]: a["cifras"][0]["marca"] for a in r["archivos"]}
+    assert marcas["foto_baja.jpg"] is None and marcas["foto.jpg"] == "especial"
 
 
 def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):

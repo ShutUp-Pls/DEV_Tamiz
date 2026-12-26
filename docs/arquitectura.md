@@ -65,7 +65,7 @@ En el navegador manda un reloj propio y cada video lo sigue, porque cualquiera p
 
 ### 9. Comparativa (`comparativa`)
 
-Marca la mayor y la menor duración, resolución, fps y bitrate de cada grupo. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe.
+Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate en los videos, resolución y peso en las imágenes, y en ambos el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
 
 ### 10. Grupos editados (`grupos`)
 
@@ -75,7 +75,7 @@ Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actual
 
 ### 11. Explicación (`explicacion`)
 
-El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió.
+El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los de las tarjetas y las pistas: no pueden contradecirse.
 
 ## Parte neuronal (`semantica`)
 

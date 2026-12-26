@@ -75,10 +75,10 @@ aside header { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid 
   position: fixed; z-index: 11; padding: 6px 10px; border-radius: 6px; background: var(--texto);
   color: var(--fondo); font-size: 13px;
 }
-#globo { max-width: 340px; pointer-events: none; }
+#globo { inset: auto; max-width: 340px; margin: 0; border: 0; pointer-events: none; }
 #aviso { bottom: 20px; left: 50%; translate: -50%; }
 #calculo {
-  inset: auto; width: min(580px, 100vw - 16px); max-height: calc(100vh - 16px); margin: 0; padding: 0 16px 14px;
+  inset: auto; width: min(640px, 100vw - 16px); max-height: calc(100vh - 16px); margin: 0; padding: 0 16px 14px;
   overflow-y: auto; border: 1px solid var(--linea); border-radius: 8px; background: var(--panel);
   color: var(--texto); font-size: 13px; box-shadow: 0 8px 32px rgb(0 0 0 / 35%);
 }
@@ -89,6 +89,16 @@ aside header { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid 
 #calculo h3 { flex: 1; margin: 0; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
 #calculo .cerrar { border: 0; background: none; color: var(--tenue); cursor: pointer; }
 #calculo h4 { display: flex; gap: 12px; justify-content: space-between; margin: 14px 0 4px; font-size: 14px; }
+/* Lo primero que se ve: las nueve cifras de un video caben en dos filas. */
+.comparacion { padding-bottom: 12px; border-bottom: 1px solid var(--linea); }
+.comparacion dl {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; margin: 8px 0 0;
+}
+.comparacion dt { overflow: hidden; color: var(--tenue); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.comparacion dd { margin: 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.comparacion .rango { color: var(--tenue); font-size: 11px; }
+.comparacion .rango b { font-weight: 500; }
+.comparacion .leyenda { font-size: 13px; font-weight: 400; }
 #calculo p { margin-top: 4px; color: var(--tenue); overflow-wrap: anywhere; }
 #calculo .pendiente { margin-top: 10px; color: var(--pendiente); }
 #calculo table { width: 100%; margin-top: 6px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -240,7 +250,10 @@ button, select { font: inherit; }
 .cabeza .controles { grid-row: span 2; }
 .mayor { color: var(--mayor); }
 .menor { color: var(--menor); }
-.especial { color: var(--foco); cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
+.especial { color: var(--foco); }
+/* Subrayado, lo que se explica al pasar el ratón. */
+.especial[aria-label] { cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
+#tarjetas .leyenda { margin-bottom: 10px; }
 .via { position: relative; }
 .clip { position: absolute; top: 6px; bottom: 6px; overflow: hidden; border-radius: 4px; }
 .clip .coincide { position: absolute; top: 0; bottom: 0; opacity: 0.75; }

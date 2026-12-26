@@ -22,6 +22,51 @@ def marcas(columna, *videos):
     return [cifras[n][columna].marca for n in cifras], [cifras[n][columna].nota for n in cifras]
 
 
+def de_imagenes(clave, *imagenes):
+    """Como `marcas`, con imágenes: cada una se aparta de una de 1000×1000 en jpg y de 1 MB."""
+    fichas = []
+    for n, v in enumerate(imagenes):
+        ancho, alto = v.get("medida", (1000, 1000))
+        metadatos = Metadatos(ancho, alto, 0.0, 0.0, 0.0, v.get("codec", "jpg"))
+        medicion = Medicion(ancho * alto if v.get("medida_real", True) else 0.0, v.get("detalle", 1.0))
+        archivo = Archivo(n, f"{n}.jpg", "imagen", v.get("peso", 1_000_000), 0, str(n), metadatos)
+        fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, False, medicion))
+    cifras = [{c.clave: c for c in propias}.get(clave) for propias in comparar(fichas).values()]
+    return [c and c.marca for c in cifras], cifras
+
+
+def test_las_imagenes_se_marcan_como_los_videos():
+    pequena, inflada = {"medida": (500, 500)}, {"medida": (2000, 2000), "detalle": 0.4}
+    estado, cifras = de_imagenes("resolucion", inflada, {}, pequena)
+    assert estado == ["especial", "mayor", "menor"]
+    assert "800×800" in cifras[0].nota and "sin contar" in cifras[1].nota
+    assert cifras[1].rango == [["500×500", "menor"], ["2000×2000", "especial"]]
+    assert de_imagenes("peso", {"peso": 3_000_000}, {}, {"peso": 200_000})[0] == ["mayor", None, "menor"]
+    png = {"peso": 3_000_000, "codec": "png"}
+    estado, cifras = de_imagenes("peso", png, {})
+    assert estado == ["especial", "especial"] and "en png rinde menos" in cifras[0].nota
+    assert cifras[0].nombre == "Peso · png" and cifras[0].texto == "3.0 MB"
+
+
+def test_el_porcentaje_de_detalle_engana_segun_el_tamano():
+    grande, pequena = {"medida": (2000, 2000), "detalle": 0.7}, {"medida": (500, 500)}
+    estado, cifras = de_imagenes("detalle", grande, pequena)
+    assert estado == ["especial", "especial"]
+    assert "1.96 MP" in cifras[0].nota and "0.25 MP" in cifras[1].nota
+    assert de_imagenes("efectivos", grande, pequena)[0] == ["mayor", "menor"]
+    assert de_imagenes("detalle", {}, {"detalle": 0.7})[0] == ["mayor", "menor"]
+
+
+def test_iguales_solas_o_sin_medir():
+    for clave in ("resolucion", "peso", "detalle", "efectivos", "encuadre", "nota"):
+        estado, cifras = de_imagenes(clave, {}, {})
+        assert estado == [None, None] and len(cifras[0].rango) == 1
+        assert de_imagenes(clave, {})[1][0].rango == []
+    # Llegó de otro grupo sin haberse medido: no puede ser la peor.
+    estado, cifras = de_imagenes("detalle", {}, {"detalle": 0.6}, {"medida_real": False})
+    assert estado == ["mayor", "menor", None] and cifras[2] is None
+
+
 def test_solo_destaca_lo_que_difiere():
     for columna in range(4):
         assert marcas(columna, {}, {}, {})[0] == [None] * 3
