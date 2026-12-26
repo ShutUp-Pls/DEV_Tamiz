@@ -1,4 +1,7 @@
-"""Revisión visual en el navegador. Lo único que mueve archivos es limpiar un grupo, a la papelera."""
+"""Revisión visual en el navegador. Limpiar un grupo mueve archivos a la papelera y recortar crea clips.
+
+Nada más toca el dataset.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +13,11 @@ from pathlib import Path
 import cv2
 from flask import Flask, Response, abort, jsonify, request, send_file
 
-from tamiz import apertura, compilados, explicacion, grupos, registro
+from tamiz import apertura, clips, compilados, cotejo, explicacion, grupos, registro, reproduccion
 from tamiz.almacen import Almacen, Archivo, Ficha
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR, DESCARTAR
+from tamiz.decision import CONSERVAR, DESCARTAR, desglosar_motivo
 from tamiz.errores import ErrorMedio, ErrorOperacion
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
@@ -46,13 +49,26 @@ def _resumir(grupo: Grupo) -> dict:
     }
 
 
+def _senalar(grupo: Grupo, ficha: Ficha) -> dict:
+    """Qué se dice de un archivo con símbolos: por qué se conserva y qué compilados lo necesitan.
+
+    Donde no se compite no hay sugerencias, pero que un compilado lo necesite sigue siendo cierto.
+    """
+    razones = [] if grupo.en_espera or ficha.sugerencia != CONSERVAR else desglosar_motivo(ficha.motivo)
+    return {
+        "sugerido": ficha.conviene and not grupo.en_espera,
+        "senas": [{"clase": clase, "texto": texto} for clase, texto in razones],
+        "usos": [asdict(u) | {"texto": u.texto} for u in ficha.usos],
+    }
+
+
 def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
     a, m = ficha.archivo, ficha.medicion
     return {
         "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": grupo.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
         "duracion": a.metadatos.duracion, "codec": a.metadatos.codec,
-        "enEspera": grupo.en_espera, "sugerido": ficha.conviene and not grupo.en_espera,
+        "enEspera": grupo.en_espera, **_senalar(grupo, ficha),
         "motivo": "" if grupo.en_espera else ficha.razon,
         "descartado": ficha.descartado, "representante": ficha.representante, "cifras": cifras,
         "medicion": {
@@ -72,7 +88,7 @@ def _trazar_compilado(c: Cobertura, todos: dict[int, Grupo]) -> dict:
         fuentes.append({
             "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "ancho": a.metadatos.ancho,
             "alto": a.metadatos.alto, "grupo": grupo.numero, "nombre": grupo.nombre,
-            "sugerido": f.ficha.conviene and grupo.compite, "motivo": f.ficha.razon,
+            "codec": a.metadatos.codec, **_senalar(grupo, f.ficha),
             "espejo": f.espejo, "segundos": f.segundos, "tramos": [asdict(x) for x in f.tramos],
             "cifras": ajenas, "cifrasDelCompilado": suyas,
         })
@@ -104,7 +120,10 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     anfitriones = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
     # Los videos se piden por el otro nombre de este mismo servidor (véase `pistas.js`).
     medios = " ".join(sorted(f"http://{a}" for a in anfitriones))
-    politica = f"default-src 'self'; media-src {medios}; frame-ancestors 'none'"
+    politica = (
+        f"default-src 'self'; media-src blob: {medios}; connect-src 'self' {medios}; "
+        "frame-ancestors 'none'"
+    )
     turno = threading.Semaphore(4)
     edicion = threading.Lock()
 
@@ -121,6 +140,9 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     def endurecer(respuesta: Response) -> Response:
         respuesta.headers["Content-Security-Policy"] = politica
         respuesta.headers["X-Content-Type-Options"] = "nosniff"
+        origen = request.headers.get("Origin")
+        if request.endpoint == "trozo" and origen in {f"http://{a}" for a in anfitriones}:
+            respuesta.headers["Access-Control-Allow-Origin"] = origen
         return respuesta
 
     def buscar_archivo(identificador: int) -> tuple[Archivo, Path]:
@@ -131,7 +153,8 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         return archivo, ruta
 
     @app.errorhandler(ErrorOperacion)
-    def explicar(error: ErrorOperacion) -> tuple[Response, int]:
+    @app.errorhandler(ErrorMedio)
+    def explicar(error: ErrorOperacion | ErrorMedio) -> tuple[Response, int]:
         return jsonify(error=str(error)), 409
 
     @app.get("/")
@@ -207,8 +230,26 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         datos = request.get_json()
         destino = datos.get("grupo")
         with edicion:
-            numero = grupos.mover(almacen, int(datos["id"]), None if destino is None else int(destino))
+            numero = grupos.mover_varios(
+                almacen, [int(i) for i in datos["archivos"]], None if destino is None else int(destino)
+            )
         return jsonify(grupo=numero)
+
+    @app.post("/api/clips")
+    def recortar() -> Response:
+        datos = request.get_json()
+        archivo, _ = buscar_archivo(int(datos["archivo"]))
+        destino = datos.get("grupo")
+        intervalos = [(float(inicio), float(fin)) for inicio, fin in datos["intervalos"]]
+        numero, rutas = clips.crear(
+            almacen, ajustes, archivo, intervalos, None if destino is None else int(destino), edicion
+        )
+        return jsonify(grupo=numero, rutas=rutas)
+
+    @app.get("/api/compilados/<int:compilado>/cotejo/<int:fuente>")
+    def comparar_parte(compilado: int, fuente: int) -> Response:
+        with turno:
+            return jsonify(asdict(cotejo.cotejar(almacen, ajustes, compilado, fuente)))
 
     @app.get("/medio/<int:identificador>")
     def medio(identificador: int) -> Response:
@@ -220,6 +261,23 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
             tipo = f"{genero}{'mp4' if genero == 'video/' else 'jpeg'}"
         _acotar_rango()
         return send_file(ruta, mimetype=tipo, conditional=True)
+
+    @app.get("/api/archivos/<int:identificador>/conversion")
+    def conversion(identificador: int) -> Response:
+        archivo, _ = buscar_archivo(identificador)
+        return jsonify(
+            duracion=archivo.metadatos.duracion, paso=reproduccion.PASO_S, tipo=reproduccion.TIPO,
+            codec=archivo.metadatos.codec,
+        )
+
+    @app.get("/trozo/<int:identificador>/<int:numero>")
+    def trozo(identificador: int, numero: int) -> Response:
+        """Un trozo convertido, para lo que el navegador no sabe leer. Vacío si el video acaba antes."""
+        archivo, _ = buscar_archivo(identificador)
+        ruta = None
+        if numero * reproduccion.PASO_S < archivo.metadatos.duracion:
+            ruta = reproduccion.trozo(almacen, archivo, numero)
+        return send_file(ruta, mimetype="video/mp4") if ruta else Response(status=204)
 
     @app.get("/miniatura/<int:identificador>/<contenido>")
     @app.get("/miniatura/<int:identificador>/<contenido>/<int:decimas>")
@@ -260,4 +318,5 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
 
 def servir(almacen: Almacen, puerto: int, ajustes: Configuracion) -> None:
     _log.info("Revisión en http://127.0.0.1:%d (Ctrl+C para salir)", puerto)
+    reproduccion.recortar_guardado(almacen)
     crear_app(almacen, puerto, ajustes).run("127.0.0.1", puerto, debug=False, threaded=True)

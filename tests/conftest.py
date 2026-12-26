@@ -17,8 +17,8 @@ import pytest
 PAPELERA = Path(tempfile.mkdtemp(prefix="tamiz-papelera-"))
 os.environ["XDG_DATA_HOME"] = str(PAPELERA)
 
-from tamiz import cli  # noqa: E402
-from tamiz.almacen import Almacen  # noqa: E402
+from tamiz import cli, compilados, grupos  # noqa: E402
+from tamiz.almacen import Almacen, Ficha  # noqa: E402
 
 FPS = 12
 ANCHO, ALTO = 640, 360
@@ -113,3 +113,47 @@ def papelera() -> Iterator[Path]:
 @pytest.fixture
 def almacen(dataset: Path) -> Almacen:
     return Almacen(dataset)
+
+
+def cortar(fotogramas, desde, hasta):
+    return fotogramas[int(desde * FPS) : int(hasta * FPS)]
+
+
+@pytest.fixture(scope="session")
+def con_compilados_analizado(tmp_path_factory) -> Path:
+    """`suma` monta A y B, un fundido a negro y un trozo de C, cuyo original no está."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("hace falta ffmpeg")
+    raiz = tmp_path_factory.mktemp("compilados")
+    a, b, c = escena(1), escena(2), escena(3)
+    negro = np.zeros_like(cortar(a, 0, 2))
+    suma = np.concatenate([cortar(a, 1, 6), cortar(b, 2, 7), negro, cortar(c, 0, 4)])
+    guardar_video(raiz / "suma.mp4", suma, 22)
+    guardar_video(raiz / "a.mp4", a, 18)
+    guardar_video(raiz / "a_baja.mp4", a, 30, "scale=400:-2")
+    guardar_video(raiz / "a_trozo.mp4", cortar(a, 3, 8), 18)
+    guardar_video(raiz / "b.mp4", b, 18)
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    return raiz
+
+
+@pytest.fixture
+def raiz(con_compilados_analizado: Path, tmp_path: Path) -> Path:
+    destino = tmp_path / "dataset"
+    shutil.copytree(con_compilados_analizado, destino)
+    return destino
+
+
+@pytest.fixture
+def indice(raiz: Path) -> Almacen:
+    return Almacen(raiz)
+
+
+def fichas(almacen: Almacen) -> dict[str, Ficha]:
+    return {f.archivo.ruta: f for g in grupos.todos(almacen).values() for f in g.fichas}
+
+
+def cobertura(almacen: Almacen, ruta: str = "suma.mp4") -> compilados.Cobertura:
+    todas = fichas(almacen)
+    (unica,) = compilados.cubrir(almacen, [todas[ruta]], list(todas.values())).values()
+    return unica

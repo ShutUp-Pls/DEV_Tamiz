@@ -25,7 +25,9 @@ export function abrirVisor(archivos, tarjetas, alAbrir) {
   capas = archivos.map((a, i) => crearCapa(a, tarjetas[i], ancho, alto));
   for (const c of capas) {
     c.tarjeta.onclick = () => mostrar(c);
-    c.tarjeta.onpointerenter = (e) => { if (seHaMovido(e)) mostrar(c); };
+    c.tarjeta.onpointerenter = (e) => {
+      if (seHaMovido(e) && !document.body.dataset.rodeando) mostrar(c);
+    };
   }
   $("escenario").replaceChildren(...capas.map((c) => c.nodo));
   rueda = 0;

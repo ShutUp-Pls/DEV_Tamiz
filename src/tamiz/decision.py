@@ -19,6 +19,15 @@ DESCARTAR = "descartar"
 
 DISTANCIA_INEQUIVOCA = 3.0
 
+MEJOR, CALIDAD, ENCUADRE, PROPIO, DUDA = "mejor", "calidad", "encuadre", "propio", "duda"
+"""Las razones para conservar un archivo. Puede tener varias, y cada una lleva su símbolo."""
+_CLASES = (
+    ("mejor copia", MEJOR), ("la mejor nota", MEJOR), ("tiene mejor calidad", CALIDAD),
+    ("muestra un encuadre", ENCUADRE), ("parece una copia", DUDA),
+)
+_SIN_COMPARAR = ("estaba en ", "recortado de ")
+"""Llegaron al grupo sin que nadie los comparase con el resto."""
+
 Relacionador = Callable[[int, int], Relacion | None]
 
 
@@ -38,6 +47,19 @@ class Veredicto:
     motivo: str
     representante: bool = False
     cubierto_por: list[int] = field(default_factory=list)
+
+
+def desglosar_motivo(motivo: str) -> list[tuple[str, str]]:
+    """Las razones de un motivo guardado, cada una con su clase. Las demás son contenido propio."""
+    if motivo.startswith(_SIN_COMPARAR):
+        return [(DUDA, motivo)]
+    texto, en, lugar = motivo.partition(" (en ")
+    razones = [
+        (next((c for inicio, c in _CLASES if razon.startswith(inicio)), PROPIO), razon + en + lugar)
+        for razon in texto.split("; ")
+    ]
+    orden = (MEJOR, CALIDAD, ENCUADRE, PROPIO, DUDA)
+    return sorted(razones, key=lambda r: orden.index(r[0]))
 
 
 def _segundos_utiles(firma: Firma) -> float:

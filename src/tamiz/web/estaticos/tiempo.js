@@ -19,23 +19,27 @@ export function situar(nodo, inicio, fin, origen, largo) {
   return nodo;
 }
 
-export function marcasDeRegla(total) {
+/* Las del trozo de línea que se ve, de `origen` a `origen + largo`. */
+export function marcasDeRegla(largo, origen = 0) {
   const pasos = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
-  const paso = pasos.find((x) => total / x <= 10) ?? total / 10;
+  const paso = pasos.find((x) => largo / x <= 10) ?? largo / 10;
   const marcas = [];
-  for (let t = 0; t < total * 0.97; t += paso) {
+  for (let n = Math.ceil(origen / paso - 1e-6); n * paso < origen + largo * 0.97; n += 1) {
+    const t = n * paso;
     const marca = crear("span", { textContent: minutos(t, paso < 1 ? 1 : 0) });
-    marca.style.left = `${(100 * t) / total}%`;
+    marca.style.left = `${(100 * (t - origen)) / largo}%`;
     marcas.push(marca);
   }
   return marcas;
 }
 
-/* Un nodo que se recorre arrastrando o, con el foco puesto, como cualquier deslizador. */
-export function deslizador(zona, { total, posicion, irA }) {
+/* Un nodo que se recorre arrastrando o, con el foco puesto, como cualquier deslizador. `ventana` es el
+   trozo de la línea que ocupa su ancho. */
+export function deslizador(zona, { total, posicion, irA, ventana = () => ({ origen: 0, largo: total() }) }) {
   const segunRaton = (e) => {
     const caja = zona.getBoundingClientRect();
-    irA(((e.clientX - caja.left) / caja.width) * total());
+    const { origen, largo } = ventana();
+    irA(origen + ((e.clientX - caja.left) / caja.width) * largo);
   };
   zona.onpointerdown = (e) => { zona.setPointerCapture(e.pointerId); segunRaton(e); };
   zona.onpointermove = (e) => { if (zona.hasPointerCapture(e.pointerId)) segunRaton(e); };
@@ -47,28 +51,4 @@ export function deslizador(zona, { total, posicion, irA }) {
     e.preventDefault();
     irA(destino);
   };
-}
-
-/* El navegador abre seis conexiones por nombre de servidor, y un video que ya tiene bastante
-   retiene la suya varios segundos. Por eso los videos van por el otro nombre de este mismo
-   equipo: así nunca hacen esperar a las decisiones ni a las miniaturas. */
-const OTRO_NOMBRE = `http://${location.hostname === "localhost" ? "127.0.0.1" : "localhost"}:${location.port}`;
-
-export function crearVideo(id, alFallar) {
-  const video = crear("video", { muted: true, preload: "auto", playsInline: true });
-  const ruta = `/medio/${id}`;
-  video.onerror = () => {
-    video.onerror = alFallar;
-    video.src = ruta;
-  };
-  video.src = OTRO_NOMBRE + ruta;
-  return video;
-}
-
-export function soltarVideo(video) {
-  // Sin esto el navegador sigue descargando y retiene la conexión.
-  video.onerror = null;
-  video.pause();
-  video.removeAttribute("src");
-  video.load();
 }

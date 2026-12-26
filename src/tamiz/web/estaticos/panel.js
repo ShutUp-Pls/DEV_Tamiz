@@ -21,12 +21,15 @@ let abierto = null;
 let naciente = null;
 let acciones = {};
 
-/* `abrir(numero, mantener)` enseña un grupo; `elegir(numero)`, porque alguien lo pulsó. */
+/* `abrir(numero, mantener)` enseña un grupo; `elegir(numero)`, porque alguien lo pulsó; `alCambiar()`
+   se llama con cada cambio de la lista. */
 export function iniciarPanel(suyas) {
   acciones = suyas;
 }
 
 export const existe = (numero) => grupos.some((g) => g.grupo === numero);
+
+export const nombreDe = (numero) => grupos.find((g) => g.grupo === numero)?.nombre ?? `Grupo ${numero}`;
 
 export function marcarAbierto(numero) {
   abierto = numero;
@@ -46,9 +49,14 @@ export function ensenar(numero) {
   document.querySelector(`aside [data-destino="${numero}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
+/* A dónde puede ir un clip, en el orden en que se ven. */
+export function destinosDeVideo() {
+  const { fijados, porDefecto, demas } = repartir("");
+  return [...fijados, ...porDefecto, ...demas].filter((g) => g.tipo !== "imagen");
+}
+
 /* Lo fijado se ve con cualquier filtro. Uno vacío aún no es de ningún tipo: también. */
-function repartir() {
-  const filtro = $("filtro").value;
+function repartir(filtro = $("filtro").value) {
   const orden = ORDENES[$("orden").value];
   const ordenados = [...grupos].sort((a, b) => orden(a, b) || a.grupo - b.grupo);
   const resto = ordenados.filter((g) => !g.fijado && g.grupo !== naciente?.grupo
@@ -81,6 +89,7 @@ function pintarLista() {
   );
   marcarAbierto(abierto);
   if (escribiendo && nuevo) naciente.entrada.focus();
+  acciones.alCambiar();
 }
 
 const rotulo = (texto) => crear("h3", { textContent: texto });

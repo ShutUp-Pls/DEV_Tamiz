@@ -20,6 +20,7 @@ VIDEO = "video"
 LADO_HUELLA = 128
 TIEMPO_LIMITE_S = 1800
 SALTO_RENTABLE_S = 6.0
+MARGEN_SIN_INDICE_S = 15.0
 
 try:
     from pillow_heif import register_heif_opener
@@ -196,6 +197,20 @@ def _volcar_grises(ruta: Path, fps: float, maximo: int, hwaccel: str) -> bytes:
         raise ErrorMedio("tiempo de decodificación agotado") from error
 
 
+def saltar(ruta: Path, inicio: float) -> tuple[list[str], float]:
+    """La entrada de ffmpeg para leer desde `inicio`, y los segundos que sobran por delante.
+
+    TS y MPEG no llevan índice: al saltar se cae en cualquier punto y no hay imagen hasta el siguiente
+    fotograma clave. Se entra con margen y quien llama descarta lo que sobra.
+    """
+    with ruta.open("rb") as archivo:
+        cabecera = archivo.read(5)
+    es_ts = b"\x47" in (cabecera[:1], cabecera[4:5])
+    sin_indice = es_ts or cabecera.startswith(b"\x00\x00\x01\xba")
+    entrada = max(0.0, inicio - MARGEN_SIN_INDICE_S) if sin_indice else inicio
+    return ["-ss", f"{entrada:.3f}", "-i", f"file:{ruta}"], inicio - entrada
+
+
 def leer_fotogramas(ruta: Path, tipo: str, segundos: Sequence[float]) -> list[np.ndarray]:
     """Fotogramas BGR a resolución nativa, uno por cada instante (en orden creciente).
 
@@ -222,14 +237,16 @@ def leer_fotogramas(ruta: Path, tipo: str, segundos: Sequence[float]) -> list[np
 
 def _leer_tanda(ruta: Path, segundos: Sequence[float]) -> list[np.ndarray]:
     inicio = max(0.0, segundos[0])
+    entrada, sobra = saltar(ruta, inicio)
+    inicio -= sobra
     # El primer fotograma a partir de cada instante.
     condicion = "+".join(
         f"gte(t,{t - inicio:.3f})*(isnan(prev_selected_t)+lt(prev_selected_t,{t - inicio:.3f}))"
         for t in segundos
     )
     orden = [
-        "ffmpeg", "-v", "error", "-nostdin", "-threads", "1", "-ss", f"{inicio:.3f}",
-        "-i", f"file:{ruta}", "-map", "0:v:0", "-vf", f"select='{condicion}'",
+        "ffmpeg", "-v", "error", "-nostdin", "-threads", "1", *entrada,
+        "-map", "0:v:0", "-vf", f"select='{condicion}'",
         "-fps_mode", "passthrough", "-frames:v", str(len(segundos)),
         "-f", "image2pipe", "-c:v", "bmp", "-pix_fmt", "bgr24", "-",
     ]
@@ -252,15 +269,20 @@ def leer_fotograma(ruta: Path, tipo: str, segundo: float = 0.0) -> np.ndarray:
     return leer_fotogramas(ruta, tipo, [segundo])[0]
 
 
-def fps_reales(ruta: Path, metadatos: Metadatos, ventana_s: float = 2.5) -> float:
-    """Fotogramas únicos por segundo: delata los 60 fps inflados duplicando cuadros."""
+def fps_reales(
+    ruta: Path, metadatos: Metadatos, ventana_s: float = 2.5, centro: float | None = None
+) -> float:
+    """Fotogramas únicos por segundo: delata los 60 fps inflados duplicando cuadros.
+
+    Se miran los de alrededor de `centro` o, si no se dice, los de la mitad del video.
+    """
     ventana = min(ventana_s, metadatos.duracion or ventana_s)
-    inicio = max(0.0, (metadatos.duracion - ventana) / 2)
+    centro = metadatos.duracion / 2 if centro is None else centro
+    inicio = max(0.0, min(centro - ventana / 2, metadatos.duracion - ventana))
+    entrada, sobra = saltar(ruta, inicio)
     orden = [
-        "ffmpeg", "-v", "error", "-nostdin", "-threads", "1",
-        "-ss", f"{inicio:.3f}", "-t", f"{ventana:.3f}",
-        "-i", f"file:{ruta}", "-map", "0:v:0",
-        "-vf", "scale=320:-2,mpdecimate",
+        "ffmpeg", "-v", "error", "-nostdin", "-threads", "1", *entrada, "-map", "0:v:0",
+        "-vf", f"trim=start={sobra:.3f}:duration={ventana:.3f},scale=320:-2,mpdecimate",
         "-fps_mode", "passthrough", "-f", "null", "-progress", "pipe:1", "-",
     ]
     try:

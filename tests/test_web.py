@@ -69,6 +69,7 @@ def test_los_videos_pueden_venir_por_el_otro_nombre_local(cliente, almacen: Alma
     politica = cliente.get("/", base_url=BASE).headers["Content-Security-Policy"]
     medios = next(d for d in politica.split("; ") if d.startswith("media-src")).split()[1:]
     puerto = BASE.rsplit(":", 1)[1]
+    assert medios.pop(0) == "blob:", "lo convertido al momento no tiene dirección propia"
     assert medios == [f"http://127.0.0.1:{puerto}", f"http://localhost:{puerto}"]
     video = almacen.archivo_por_ruta("ig/video.mp4")
     assert [cliente.get(f"/medio/{video.id}", base_url=m).status_code for m in medios] == [200, 200]
@@ -179,13 +180,13 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []
     assert enviar(f"/api/grupos/{nuevo}/renombrar", nombre="Fotos").status_code == 200
-    assert enviar("/api/mover", id=foto.archivo.id, grupo=nuevo).json == {"grupo": nuevo}
+    assert enviar("/api/mover", archivos=[foto.archivo.id], grupo=nuevo).json == {"grupo": nuevo}
     assert lista()[nuevo]["nombre"] == "Fotos" and lista()[nuevo]["tipo"] == "imagen"
     assert lista()[nuevo]["desactualizado"] and lista()[foto.grupo]["desactualizado"]
     assert enviar(f"/api/grupos/{nuevo}/actualizar").status_code == 200
     assert not lista()[nuevo]["desactualizado"]
     video = next(f for f in almacen.fichas() if f.archivo.tipo == "video")
-    r = enviar("/api/mover", id=video.archivo.id, grupo=nuevo)
+    r = enviar("/api/mover", archivos=[video.archivo.id], grupo=nuevo)
     assert r.status_code == 409 and "mismo tipo" in r.json["error"]
     assert enviar(f"/api/grupos/{nuevo}/eliminar").status_code == 409
     assert enviar(f"/api/grupos/{nuevo}/otra").status_code == 404

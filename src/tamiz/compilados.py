@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tamiz.almacen import Almacen, Ficha
+from tamiz.almacen import Almacen, Ficha, Uso
 from tamiz.comparativa import MAYOR, MENOR, bitrate_de, comparar
 from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.medios import VIDEO
@@ -127,14 +127,12 @@ def elegir(candidatas: Sequence[Fuente]) -> list[Fuente]:
 
 
 def completar(almacen: Almacen, fichas: Sequence[Ficha]) -> None:
-    """Pone a cada compilado su sugerencia, y la estrella a las copias que necesita alguno."""
+    """Pone a cada compilado su sugerencia, y señala las copias que necesita alguno."""
     dedicados = almacen.grupos_de_compilados()
     propios = [f for f in fichas if f.grupo in dedicados]
     if not propios:
         return
     todas = _reunir_fuentes(almacen, propios, fichas, dedicados)
-    razones: dict[int, list[str]] = defaultdict(list)
-    por_id = {f.archivo.id: f for f in fichas}
     vistos: dict[str, Ficha] = {}
     for ficha in propios:
         ficha.representante = False
@@ -157,13 +155,9 @@ def completar(almacen: Almacen, fichas: Sequence[Ficha]) -> None:
         nombre = Path(ficha.archivo.ruta).name
         for candidatas in _por_grupo(todas[ficha.archivo.id]):
             for i, fuente in enumerate(elegir(candidatas)):
-                que = "la que más cubre" if not i else "cubre lo que a las demás les falta"
-                razones[fuente.ficha.archivo.id].append(f"{que} del compilado {nombre}")
-    for n, motivos in razones.items():
-        # Los grupos fijos no compiten: ahí no hay estrellas.
-        if por_id[n].grupo > 0:
-            mas = f" y de otros {len(motivos) - 1}" if len(motivos) > 1 else ""
-            por_id[n].esencial = motivos[0] + mas
+                papel = "la que más cubre" if not i else "cubre lo que a las demás les falta"
+                inicio = fuente.tramos[0].inicio
+                fuente.ficha.usos.append(Uso(ficha.archivo.id, ficha.grupo, nombre, inicio, papel))
 
 
 def cubrir(

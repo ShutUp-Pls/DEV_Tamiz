@@ -1,10 +1,13 @@
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { abrirCompilados, cerrarCompilados } from "./compilados.js";
-import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, estrella, intentar, mb, ocultarGlobo,
-  ordenar, pedir, reflejable, reflejar } from "./comun.js";
-import { abrirAlguno, bautizar, cargarLista, ensenar, existe, iniciarPanel, marcarAbierto } from "./panel.js";
+import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
+import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias, intentar, mb, ocultarGlobo,
+  ordenar, pedir, recolocar, reflejable, reflejar } from "./comun.js";
+import { abrirAlguno, bautizar, cargarLista, ensenar, existe, iniciarPanel, marcarAbierto,
+  nombreDe } from "./panel.js";
 import { abrirPistas, cerrarPistas } from "./pistas.js";
+import { ofrecerDestinos } from "./recortes.js";
+import { anunciar, conservarElegidos, elegible, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, reordenarVisor } from "./visor.js";
 import "./barras.js";
 
@@ -40,12 +43,15 @@ async function abrir(numero, mantener = false) {
   const tarjetas = deImagen ? mostrados.map(tarjeta) : [];
   $("rejilla").replaceChildren(...tarjetas);
   $("tarjetas").scrollTop = altura;
-  if (deVideo) abrirPistas(numero, pistas, mostrados, { decidir, trasladar, abrirFuera }, mantener);
+  if (!mantener) vaciar();
+  const acciones = { decidir, trasladar, abrirFuera, irA, irAUso, crearClips };
+  if (deVideo) abrirPistas(numero, pistas, mostrados, acciones, mantener);
   else cerrarPistas();
-  if (deCompilados) abrirCompilados(compilados, mostrados, { decidir, trasladar, abrirFuera, irA }, mantener);
+  if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
   else cerrarCompilados();
   if (deImagen) abrirVisor(mostrados, tarjetas, abrirFuera);
   else cerrarVisor();
+  conservarElegidos(mostrados);
 }
 
 function invitacion() {
@@ -65,10 +71,36 @@ const irA = (numero) => intentar(async () => {
   ensenar(numero);
 });
 
+/* Y al revés: desde un video, a la parte del compilado que cubre. */
+const irAUso = (uso, fuente) => intentar(async () => {
+  if (abierto !== uso.grupo) {
+    await abrir(uso.grupo);
+    ensenar(uso.grupo);
+  }
+  enfocarUso(uso, fuente);
+});
+
+/* Un clip por intervalo. Devuelve si se han creado. */
+function crearClips(archivo, intervalos, destino) {
+  const varios = intervalos.length > 1;
+  avisar(varios ? `Creando ${intervalos.length} clips…` : "Creando el clip…", true);
+  return intentar(async () => {
+    const { grupo, rutas } = await pedir("/api/clips", {
+      archivo: archivo.id, intervalos, grupo: destino === "nuevo" ? null : Number(destino),
+    });
+    if (destino === "nuevo") await bautizar(grupo);
+    else await cargarLista();
+    const donde = nombreDe(grupo);
+    avisar(varios ? `${rutas.length} clips creados en «${donde}».` : `Clip creado en «${donde}»: ${rutas[0]}`);
+    // Puede ser justo lo que le faltaba al compilado que se está viendo.
+    await abrir(abierto, true);
+  });
+}
+
 function tarjeta(a) {
   const nodo = reflejable(crear("article", { tabIndex: -1 },
     crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
-    ...estrella(a),
+    insignias(a, irAUso),
     crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
@@ -77,26 +109,24 @@ function tarjeta(a) {
   nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
   alDobleClic(nodo, () => abrirFuera(a));
   arrastrable(nodo, a, trasladar, {
-    vecino: (debajo) => {
+    orden: () => mostrados,
+    vecino: (debajo, ids) => {
       const otra = debajo?.closest("#rejilla article") ?? null;
-      return otra === nodo ? null : otra;
+      return otra && !ids.includes(Number(otra.dataset.refleja)) ? otra : null;
     },
-    intercambiar: (otra) => intercambiar(nodo, otra),
+    intercambiar: (otra, ids) => colocarJuntoA(ids, Number(otra.dataset.refleja)),
   });
-  return nodo;
+  return elegible(nodo, a);
 }
 
-/* Las dos tarjetas cambian de sitio y las demás no se mueven: lo ya colocado no se descoloca. */
-function intercambiar(una, otra) {
-  const nodos = [...$("rejilla").children];
-  const [i, j] = [nodos.indexOf(una), nodos.indexOf(otra)];
-  const hueco = crear("span");
-  una.replaceWith(hueco);
-  otra.replaceWith(una);
-  hueco.replaceWith(otra);
-  [mostrados[i], mostrados[j]] = [mostrados[j], mostrados[i]];
+function colocarJuntoA(ids, destino) {
+  const nodos = new Map([...$("rejilla").children].map((nodo) => [Number(nodo.dataset.refleja), nodo]));
+  mostrados = recolocar(mostrados, ids, destino);
+  const altura = $("tarjetas").scrollTop;
+  $("rejilla").replaceChildren(...mostrados.map((a) => nodos.get(a.id)));
+  $("tarjetas").scrollTop = altura;
   colocados.set(abierto, mostrados.map((a) => a.id));
-  reordenarVisor(mostrados, mostrados[j]);
+  reordenarVisor(mostrados, mostrados.find((a) => a.id === ids[0]));
 }
 
 function abrirFuera(archivo) {
@@ -125,14 +155,13 @@ function prepararLimpieza() {
   $("limpiar").disabled = $("desmarcar").disabled = !elegidos.length;
   $("limpiar").textContent = elegidos.length
     ? `Mover ${elegidos.length} a la papelera · ${mb(octetos)}` : "Mover a la papelera";
-  // Sin ninguna sugerida, «todos menos ★» sería todos.
+  // Sin ninguna sugerida, marcaría todo el grupo.
   const coincide = mostrados.every((a) => a.descartado !== a.sugerido);
   $("marcar").disabled = !fiable || coincide || !mostrados.some((a) => a.sugerido);
-  $("marcar").textContent = deCompilados ? "Marcar los que sobran" : "Marcar todos menos ★";
   if (deCompilados) $("marcar").disabled = coincide || mostrados.every((a) => a.sugerido);
   $("marcar").title = deCompilados ? "Marca los que ya están enteros en otros videos"
-    : fiable ? "Marca todo el grupo y deja solo lo que se sugiere conservar"
-    : "Ya no está alguna copia con ★ por la que sobraban otras. Actualiza el grupo con ↻ o vuelve a analizar.";
+    : fiable ? "Marca todo el grupo menos lo que lleva algún símbolo, que es lo que se sugiere conservar"
+    : "Ya no está alguna copia señalada por la que sobraban otras. Actualiza el grupo con ↻ o vuelve a analizar.";
 }
 
 $("marcar").onclick = () => intentar(() => decidir(
@@ -168,13 +197,14 @@ async function reabrir() {
   if (!mostrados.length && !existe(abierto)) await abrirAlguno();
 }
 
-function trasladar(archivo, destino) {
+function trasladar(archivos, destino) {
   return intentar(async () => {
     const { grupo } = await pedir("/api/mover", {
-      id: archivo.id, grupo: destino === "nuevo" ? null : Number(destino),
+      archivos: archivos.map((a) => a.id), grupo: destino === "nuevo" ? null : Number(destino),
     });
     if (destino === "nuevo") await bautizar(grupo);
     else await cargarLista();
+    if (archivos.length > 1) avisar(`${contar(archivos.length, tipo)} en «${nombreDe(grupo)}».`);
     if (abierto !== null) await abrir(abierto, true);
   });
 }
@@ -207,8 +237,12 @@ $("edicion").onsubmit = (e) => {
     titular((await pedir(`/api/grupos/${numero}`)).nombre, $("cuenta").textContent);
   });
 };
+iniciarSeleccion({ todos: () => mostrados, aviso: anunciar });
+recuadro($("tarjetas"), $("tarjetas"), () => mostrados);
+recuadro($("pistas"), $("recorrido"), () => mostrados);
+recuadro($("montajes"), $("montajes"), () => mostrados);
 iniciarPanel({
-  abrir,
+  abrir, alCambiar: ofrecerDestinos,
   elegir: (numero) => intentar(async () => {
     await abrir(numero);
     enfocarTarjeta();

@@ -1,0 +1,375 @@
+/* Recortar clips de un compilado: la última pista de su línea de tiempo.
+
+   Muestra todas las secciones, cubiertas o no, y encima los intervalos elegidos. Pulsar una sección la
+   elige, arrastrar en un hueco traza un intervalo libre y sus asas lo ajustan; cerca de un borde se
+   pegan solas. Dentro de la pista, el intervalo se mueve; si se saca de ella, viaja como cualquier
+   archivo y al soltarlo en un grupo se crea el clip. Todo se puede hacer también desde los campos y
+   los botones de abajo, sin ratón. */
+
+import { iniciarViaje, seguirPuntero } from "./arrastre.js";
+import { $, crear } from "./comun.js";
+import { destinosDeVideo } from "./panel.js";
+import { limitar, minutos } from "./tiempo.js";
+
+const MINIMO_S = 0.3;
+const IMAN_PX = 9;
+const FUERA_PX = 22;
+const PASO_S = 0.1;
+
+let c = null;
+let h = {};
+/* { inicio, fin, nodo }. El actual es el que se ajusta con los campos; se crean clips de todos. */
+let intervalos = [];
+let actual = null;
+let creando = false;
+let via = null;
+let linea = null;
+let cabecera = null;
+
+/* `herramientas` son las de la línea de tiempo: { ubicar, colorear, ventana, posicion, irA, reproducir,
+   describir(seccion), crearClips(archivo, intervalos, destino) }. Si es el mismo compilado tras un
+   cambio, siguen los intervalos. */
+export function pistaDeRecorte(compilado, herramientas) {
+  const previos = c?.id === compilado.id ? intervalos : [];
+  c = compilado;
+  h = herramientas;
+  linea = crear("div", { className: "linea-iman", hidden: true });
+  via = crear("div", { className: "via", title: "Pulsa una sección o arrastra para elegir un intervalo" },
+    ...c.secciones.map((s) => h.ubicar(h.colorear(crear("div", {
+      className: `trozo ${h.clase(s)}`, title: h.describir(s),
+    }, h.letra(s)), s.fuente), s.inicio, s.fin)), linea);
+  via.onpointerdown = pulsarVia;
+  via.ondblclick = () => { if (actual) reproducir(); };
+  cabecera = crear("small");
+  const nodo = crear("div", { className: "carril recorte" },
+    crear("div", { className: "cabeza" },
+      crear("span", { className: "nombre", textContent: "Recortar clips" }), cabecera), via);
+  intervalos = [];
+  actual = null;
+  for (const { inicio, fin } of previos) anadir(inicio, fin);
+  refrescar();
+  ofrecerDestinos();
+  return nodo;
+}
+
+export function cerrarRecortes() {
+  c = null;
+  intervalos = [];
+  actual = null;
+}
+
+/* Los intervalos */
+
+function anadir(inicio, fin) {
+  const x = { inicio, fin };
+  const asa = (lado, nombre) => {
+    const nodo = crear("div", { className: `asa ${lado}`, role: "slider", tabIndex: 0, ariaLabel: nombre });
+    nodo.onpointerdown = (e) => agarrar(e, x, lado);
+    nodo.onkeydown = (e) => teclear(e, x, lado);
+    nodo.onfocus = () => activar(x);
+    return nodo;
+  };
+  x.asas = { inicio: asa("inicio", "Inicio del intervalo"), fin: asa("fin", "Fin del intervalo") };
+  x.nodo = crear("div", { className: "intervalo", tabIndex: 0, role: "group" },
+    x.asas.inicio, crear("span", {}), x.asas.fin);
+  x.nodo.onpointerdown = (e) => mover(e, x);
+  x.nodo.onkeydown = (e) => { if (e.target === x.nodo) teclear(e, x, null); };
+  x.nodo.onfocus = () => activar(x);
+  intervalos.push(x);
+  actual = x;
+  via.append(x.nodo);
+  return x;
+}
+
+function quitar(x) {
+  x.nodo.remove();
+  intervalos = intervalos.filter((otro) => otro !== x);
+  if (actual === x) actual = intervalos.at(-1) ?? null;
+  refrescar();
+}
+
+function dejarSolo(x) {
+  for (const otro of intervalos) if (otro !== x) otro.nodo.remove();
+  intervalos = x ? [x] : [];
+  actual = x;
+}
+
+function activar(x) {
+  if (actual === x) return;
+  actual = x;
+  refrescar();
+}
+
+const enOrden = () => [...intervalos].sort((a, b) => a.inicio - b.inicio);
+const comoTexto = (x) => `${minutos(x.inicio)} – ${minutos(x.fin)}`;
+
+/* Pone la pista y los campos de acuerdo con los intervalos. */
+function refrescar() {
+  for (const x of intervalos) {
+    h.ubicar(x.nodo, x.inicio, x.fin);
+    x.nodo.classList.toggle("actual", x === actual);
+    x.nodo.children[1].textContent = `${(x.fin - x.inicio).toFixed(1)} s`;
+    x.nodo.title = `${comoTexto(x)}\nArrástralo a un grupo para crear el clip`;
+    x.nodo.ariaLabel = `Intervalo de ${minutos(x.inicio)} a ${minutos(x.fin)}`;
+    for (const [lado, asa] of Object.entries(x.asas)) {
+      asa.dataset.tiempo = minutos(x[lado]);
+      asa.ariaValueMin = "0";
+      asa.ariaValueMax = c.total.toFixed(1);
+      asa.ariaValueNow = x[lado].toFixed(1);
+      asa.ariaValueText = minutos(x[lado]);
+    }
+  }
+  const n = intervalos.length;
+  cabecera.textContent = !n ? "pulsa una sección o arrastra" : n === 1 ? `${comoTexto(actual)}` : `${n} intervalos`;
+  for (const id of ["recorte-inicio", "recorte-fin"]) {
+    const lado = id.slice(8);
+    if (document.activeElement !== $(id)) $(id).value = actual ? minutos(actual[lado]) : "";
+  }
+  $("recorte-duracion").textContent = actual ? `${(actual.fin - actual.inicio).toFixed(1)} s` : "";
+  $("recorte-reproducir").disabled = $("recorte-quitar").disabled = !n;
+  $("recorte-crear").disabled = !n || creando;
+  $("recorte-crear").textContent = creando ? "Creando…" : n > 1 ? `Crear ${n} clips` : "Crear clip";
+}
+
+/* Cambia los bordes sin que se crucen ni se salgan. */
+function ajustar(x, lado, t) {
+  if (lado === "inicio") x.inicio = limitar(t, 0, x.fin - MINIMO_S);
+  else x.fin = limitar(t, x.inicio + MINIMO_S, c.total);
+  refrescar();
+}
+
+/* Se enseña lo que queda dentro: el final es el último fotograma, no el siguiente. */
+const mirar = (x, lado) => h.irA(lado === "fin" ? x.fin - 0.05 : x.inicio);
+
+/* Imán */
+
+function bordes(menos) {
+  const de = (z) => [z.inicio, z.fin];
+  return [0, c.total, ...c.secciones.flatMap(de), ...c.fuentes.flatMap((f) => f.tramos.flatMap(de)),
+    ...intervalos.filter((x) => x !== menos).flatMap(de)];
+}
+
+/* El borde más cercano a `t`, si está a unos píxeles. Con Alt no se pega. */
+function imantar(t, e, menos, cursor = true) {
+  linea.hidden = true;
+  if (!$("iman").checked || e.altKey) return t;
+  const margen = (IMAN_PX * h.ventana().largo) / via.clientWidth;
+  const candidatos = cursor ? [...bordes(menos), h.posicion()] : bordes(menos);
+  const cerca = candidatos.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
+  if (Math.abs(cerca - t) > margen) return t;
+  h.ubicar(linea, cerca, cerca);
+  linea.hidden = false;
+  return cerca;
+}
+
+function instanteBajo(e) {
+  const caja = via.getBoundingClientRect();
+  const { origen, largo } = h.ventana();
+  return limitar(origen + ((e.clientX - caja.left) / caja.width) * largo, 0, c.total);
+}
+
+/* Con el ratón */
+
+function pulsarVia(e) {
+  if (e.button || e.target.closest(".intervalo")) return;
+  e.preventDefault();
+  const partida = instanteBajo(e);
+  const sumar = e.ctrlKey || e.metaKey;
+  let trazado = null;
+  let origen = partida;
+  seguirPuntero(e, {
+    umbral: 4,
+    mover(ahora) {
+      if (!trazado) {
+        origen = imantar(partida, ahora);
+        if (!sumar) dejarSolo(null);
+        trazado = anadir(origen, origen);
+      }
+      const t = imantar(instanteBajo(ahora), ahora, trazado, false);
+      [trazado.inicio, trazado.fin] = [Math.min(origen, t), Math.max(origen, t)];
+      refrescar();
+      h.irA(t > origen ? t - 0.05 : t);
+    },
+    soltar(ahora, movido, cancelado) {
+      linea.hidden = true;
+      if (trazado && (cancelado || trazado.fin - trazado.inicio < MINIMO_S)) quitar(trazado);
+      if (!movido && !cancelado) elegirSeccion(c.secciones.find((s) => partida < s.fin) ?? c.secciones.at(-1), e);
+      actual?.nodo.focus({ preventScroll: true });
+    },
+  });
+}
+
+/* Clic, solo esa; Ctrl, además; Mayús, el intervalo se estira hasta ella. */
+function elegirSeccion(s, e) {
+  if (e.shiftKey && actual) {
+    actual.inicio = Math.min(actual.inicio, s.inicio);
+    actual.fin = Math.max(actual.fin, s.fin);
+  } else {
+    if (!(e.ctrlKey || e.metaKey)) dejarSolo(null);
+    anadir(s.inicio, s.fin);
+  }
+  refrescar();
+  mirar(actual, "inicio");
+}
+
+function agarrar(e, x, lado) {
+  if (e.button) return;
+  e.stopPropagation();
+  activar(x);
+  x.asas[lado].dataset.agarrada = "si";
+  const desfase = instanteBajo(e) - x[lado];
+  seguirPuntero(e, {
+    umbral: 2,
+    mover(ahora) {
+      // El cursor de reproducción va detrás del asa: pegarse a él sería no moverse.
+      ajustar(x, lado, imantar(instanteBajo(ahora) - desfase, ahora, x, false));
+      mirar(x, lado);
+    },
+    soltar() {
+      delete x.asas[lado].dataset.agarrada;
+      linea.hidden = true;
+    },
+  });
+}
+
+/* Dentro de la pista cambia de sitio; fuera, viaja hacia un grupo y el intervalo vuelve al suyo. */
+function mover(e, x) {
+  if (e.button || e.target.closest(".asa")) return;
+  e.stopPropagation();
+  const sumar = e.ctrlKey || e.metaKey;
+  const largo = x.fin - x.inicio;
+  const previo = x.inicio;
+  const desfase = instanteBajo(e) - x.inicio;
+  let viaje = null;
+  activar(x);
+  seguirPuntero(e, {
+    mover(ahora) {
+      const caja = via.getBoundingClientRect();
+      const dentro = ahora.clientY > caja.top - FUERA_PX && ahora.clientY < caja.bottom + FUERA_PX
+        && ahora.clientX > caja.left - FUERA_PX;
+      if (dentro && !creando) {
+        viaje?.terminar(false);
+        viaje = null;
+        const libre = instanteBajo(ahora) - desfase;
+        const porInicio = imantar(libre, ahora, x, false);
+        const porFin = porInicio === libre ? imantar(libre + largo, ahora, x, false) - largo : porInicio;
+        x.inicio = limitar(porFin, 0, c.total - largo);
+        x.fin = x.inicio + largo;
+        refrescar();
+        h.irA(x.inicio);
+        return;
+      }
+      linea.hidden = true;
+      if (creando) return;
+      if (!viaje) {
+        [x.inicio, x.fin] = [previo, previo + largo];
+        refrescar();
+        viaje = iniciarViaje({
+          imagen: c.archivo.miniatura, tipo: "video", alAbierto: true,
+          texto: intervalos.length > 1 ? `${intervalos.length} clips` : `Clip de ${largo.toFixed(1)} s`,
+        });
+      }
+      viaje.seguir(ahora);
+    },
+    soltar(_, movido, cancelado) {
+      linea.hidden = true;
+      const destino = viaje?.terminar(!cancelado);
+      if (destino) crearClips(destino.dataset.destino);
+      else if (!movido && sumar && intervalos.length > 1) quitar(x);
+      else if (!movido && !sumar) {
+        dejarSolo(x);
+        refrescar();
+      }
+    },
+  });
+}
+
+/* Con el teclado, sobre lo que tenga el foco: un asa o el intervalo entero */
+
+function teclear(e, x, lado) {
+  const paso = e.shiftKey ? 10 * PASO_S : PASO_S;
+  const deAhora = lado ? x[lado] : x.inicio;
+  const puntos = [...new Set(bordes(x))].sort((a, b) => a - b);
+  const destino = {
+    ArrowLeft: deAhora - paso, ArrowDown: deAhora - paso, ArrowRight: deAhora + paso, ArrowUp: deAhora + paso,
+    PageUp: puntos.findLast((t) => t < deAhora - 0.05) ?? 0,
+    PageDown: puntos.find((t) => t > deAhora + 0.05) ?? c.total, Home: 0, End: c.total,
+  }[e.key];
+  if (destino !== undefined) {
+    if (lado) ajustar(x, lado, destino);
+    else {
+      const largo = x.fin - x.inicio;
+      x.inicio = limitar(destino, 0, c.total - largo);
+      x.fin = x.inicio + largo;
+      refrescar();
+    }
+    mirar(x, lado ?? "inicio");
+  } else if (e.key === "Delete" || e.key === "Backspace") quitar(x);
+  else if (e.key === "Enter" || e.key === " ") reproducir();
+  else return;
+  e.preventDefault();
+}
+
+/* Los campos y botones de abajo */
+
+function leer(texto) {
+  const partes = texto.trim().replace(",", ".").split(":").map(Number);
+  if (!texto.trim() || partes.length > 3 || partes.some((n) => !(n >= 0))) return null;
+  return partes.reduce((suma, n) => 60 * suma + n, 0);
+}
+
+/* Fijar un borde más allá del otro lo empuja: si no, no se podría empezar por cualquiera de los dos. */
+function poner(lado, t) {
+  if (!actual) anadir(...(lado === "inicio" ? [t, c.total] : [0, t]));
+  const x = actual;
+  x[lado] = limitar(t, lado === "inicio" ? 0 : MINIMO_S, lado === "inicio" ? c.total - MINIMO_S : c.total);
+  if (x.fin - x.inicio < MINIMO_S) {
+    if (lado === "inicio") x.fin = c.total;
+    else x.inicio = 0;
+  }
+  refrescar();
+}
+
+for (const lado of ["inicio", "fin"]) {
+  const campo = $(`recorte-${lado}`);
+  campo.onchange = () => {
+    const t = leer(campo.value);
+    if (t !== null) {
+      poner(lado, t);
+      mirar(actual, lado);
+    }
+    campo.value = actual ? minutos(actual[lado]) : "";
+  };
+  $(`recorte-${lado}-aqui`).onclick = () => poner(lado, h.posicion());
+}
+
+const reproducir = () => h.reproducir(actual.inicio, actual.fin);
+$("recorte-reproducir").onclick = reproducir;
+$("recorte-quitar").onclick = () => {
+  dejarSolo(null);
+  refrescar();
+};
+$("recorte-crear").onclick = () => crearClips($("recorte-destino").value);
+
+async function crearClips(destino) {
+  const deQuien = c;
+  creando = true;
+  refrescar();
+  const hecho = await h.crearClips(c.archivo, enOrden().map((x) => [x.inicio, x.fin]), destino);
+  creando = false;
+  // Mientras tanto se puede haber pasado a otro.
+  if (!c) return;
+  if (hecho && c.id === deQuien.id) dejarSolo(null);
+  refrescar();
+}
+
+/* Se conserva el elegido: lo normal es mandar varios clips al mismo grupo. */
+export function ofrecerDestinos() {
+  if (!c) return;
+  const elegido = $("recorte-destino").value;
+  $("recorte-destino").replaceChildren(
+    ...destinosDeVideo().map((g) => crear("option", { value: g.grupo, textContent: g.nombre })),
+    crear("option", { value: "nuevo", textContent: "＋ Nuevo grupo" }));
+  $("recorte-destino").value = elegido || "-1";
+  if (!$("recorte-destino").value) $("recorte-destino").value = "-1";
+}

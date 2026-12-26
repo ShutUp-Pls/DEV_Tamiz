@@ -26,11 +26,14 @@ export async function pedir(ruta, cuerpo) {
   return respuesta.json();
 }
 
+/* Devuelve si ha salido bien. */
 export async function intentar(accion) {
   try {
     await accion();
+    return true;
   } catch (error) {
     avisar(error.message);
+    return false;
   }
 }
 
@@ -39,6 +42,20 @@ export function ordenar(elementos, ids) {
   if (!ids) return elementos;
   const lugar = (x) => (ids.includes(x.id) ? ids.indexOf(x.id) : ids.length);
   return elementos.sort((a, b) => lugar(a) - lugar(b));
+}
+
+/* Lleva los de `ids` al sitio de `destino`. Uno solo se cambia por él, y así los demás no se mueven;
+   varios se colocan juntos a su lado. */
+export function recolocar(elementos, ids, destino) {
+  const lugar = (id) => elementos.findIndex((x) => x.id === id);
+  if (ids.length === 1) {
+    const [i, j] = [lugar(ids[0]), lugar(destino)];
+    return elementos.with(i, elementos[j]).with(j, elementos[i]);
+  }
+  const resto = elementos.filter((x) => !ids.includes(x.id));
+  const despues = lugar(ids[0]) < lugar(destino) ? 1 : 0;
+  const hueco = resto.findIndex((x) => x.id === destino) + despues;
+  return resto.toSpliced(hueco, 0, ...elementos.filter((x) => ids.includes(x.id)));
 }
 
 /* Las que se entienden sin decir qué son. */
@@ -129,11 +146,81 @@ export function reflejar(archivo) {
   }
 }
 
-/* Nada, si no se sugiere conservarlo. */
-export function estrella(archivo) {
-  if (!archivo.sugerido) return [];
-  const nodo = crear("span", { className: "estrella", textContent: "★" });
-  return [explicable(nodo, `Se sugiere conservarlo: ${archivo.motivo}`)];
+/* Un símbolo por cada cosa que se dice de un archivo, para que ninguna tape a otra. */
+const SIMBOLOS = {
+  mejor: { nombre: "La mejor copia", trazo: "M8 1.2l2.1 4.4 4.8.6-3.6 3.3 1 4.8L8 11.9l-4.3 2.4 1-4.8L1.1 6.2l4.8-.6z" },
+  calidad: { nombre: "Más calidad", trazo: "M4.4 2.2h7.2L15 6.2l-7 8.3-7-8.3z" },
+  encuadre: { nombre: "Más encuadre", trazo: "M1.3 6V1.3H6v2.2H3.5V6zM10 1.3h4.7V6h-2.2V3.5H10zM1.3 10h2.2v2.5H6v2.2H1.3zM12.5 10h2.2v4.7H10v-2.2h2.5z" },
+  propio: { nombre: "Contenido propio", trazo: "M6.2 1.6h3.6v4.6h4.6v3.6H9.8v4.6H6.2V9.8H1.6V6.2h4.6z" },
+  duda: { nombre: "Por confirmar", trazo: "M4 5.4C4 3 5.7 1.5 8.1 1.5s4 1.4 4 3.5c0 1.6-.8 2.4-1.9 3.2-.8.6-1 .9-1 1.7v.4H6.8v-.7c0-1.4.6-2.1 1.7-2.9.8-.6 1.1-.9 1.1-1.6 0-.8-.6-1.3-1.5-1.3-1 0-1.6.6-1.7 1.6zM6.7 11.8h2.6v2.6H6.7z" },
+  compilado: { nombre: "Cubre un compilado", trazo: "M1 2.5h14v11H1zM2.8 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM11.6 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM6 4.2v7.6h4V4.2z" },
+};
+
+function dibujar(clase) {
+  const espacio = "http://www.w3.org/2000/svg";
+  const dibujo = document.createElementNS(espacio, "svg");
+  const trazo = document.createElementNS(espacio, "path");
+  dibujo.setAttribute("viewBox", "0 0 16 16");
+  dibujo.ariaHidden = "true";
+  trazo.setAttribute("d", SIMBOLOS[clase].trazo);
+  trazo.setAttribute("fill-rule", "evenodd");
+  dibujo.append(trazo);
+  return dibujo;
+}
+
+export function simbolo(clase, texto, etiqueta = "span", nombre = SIMBOLOS[clase].nombre) {
+  const nodo = crear(etiqueta, { className: `simbolo ${clase}` }, dibujar(clase));
+  return explicable(nodo, texto, nombre);
+}
+
+/* Las razones para conservarlo y, si algún compilado lo necesita, el botón que lleva a esa parte.
+   `irAUso(uso)` la enseña. */
+export function insignias(archivo, irAUso, usos = archivo.usos) {
+  const nodos = archivo.senas.map(({ clase, texto }) => simbolo(clase, `Se sugiere conservarlo: ${texto}.`));
+  if (usos.length) nodos.push(botonDeCompilado(usos, (uso) => irAUso(uso, archivo.id)));
+  return crear("div", { className: "insignias" }, ...nodos);
+}
+
+function botonDeCompilado(usos, irAUso) {
+  const [primero] = usos;
+  const uno = usos.length === 1;
+  const papel = primero.papel[0].toUpperCase() + primero.papel.slice(1);
+  const boton = simbolo("compilado", uno ? `${papel} del compilado ${primero.nombre}. Pulsa para ver esa parte.`
+    : `La necesitan ${usos.length} compilados. Pulsa para elegir cuál ver.`, "button");
+  boton.type = "button";
+  if (!uno) boton.append(String(usos.length));
+  boton.onclick = () => {
+    ocultarGlobo();
+    if (uno) irAUso(primero);
+    else abrirMenu(boton, usos.map((u) => ({ texto: u.nombre, detalle: u.papel, alElegir: () => irAUso(u) })));
+  };
+  return boton;
+}
+
+/* Una lista corta junto al botón que la pide. Se cierra sola al pulsar fuera. */
+function abrirMenu(boton, opciones) {
+  const menu = $("menu");
+  menu.replaceChildren(...opciones.map(({ texto, detalle, alElegir }) => crear("button", {
+    type: "button", onclick: () => { menu.hidePopover(); alElegir(); },
+  }, texto, crear("small", { textContent: detalle }))));
+  menu.showPopover();
+  const caja = boton.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(caja.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(caja.bottom + 4, innerHeight - menu.offsetHeight - 8))}px`;
+  menu.firstElementChild.focus();
+}
+
+/* Avisa de que lo que se ve no es el archivo tal cual. Oculto hasta que ocurre. */
+export function rotuloDeConversion() {
+  const nodo = crear("span", { className: "convertido", hidden: true, textContent: "convertido" });
+  return {
+    nodo,
+    mostrar(codec) {
+      nodo.hidden = false;
+      explicable(nodo, `El navegador no sabe leer este formato (${codec}), así que se ve una copia que se convierte `
+        + "sobre la marcha. El archivo no cambia, y sus medidas son las del original.");
+    },
+  };
 }
 
 /* Dos pulsaciones seguidas en la equis o en la información no cuentan. */
@@ -146,17 +233,18 @@ export function alDobleClic(nodo, accion) {
 }
 
 let relevo = 0;
-export function avisar(texto) {
+/* Con `fijo` se queda hasta el siguiente aviso. */
+export function avisar(texto, fijo = false) {
   $("aviso").textContent = texto;
   $("aviso").hidden = false;
   clearTimeout(relevo);
-  relevo = setTimeout(() => { $("aviso").hidden = true; }, 5000);
+  if (!fijo) relevo = setTimeout(() => { $("aviso").hidden = true; }, 5000);
 }
 
 /* Explicación inmediata al pasar el ratón. Va suelta en la página para que nada la recorte. */
-export function explicable(nodo, texto) {
+export function explicable(nodo, texto, nombre = nodo.textContent) {
   nodo.title = ""; // Vacío a propósito: tapa el del contenedor.
-  nodo.ariaLabel = `${nodo.textContent}: ${texto}`;
+  nodo.ariaLabel = texto.startsWith(nombre) ? texto : `${nombre}: ${texto}`;
   nodo.onpointerenter = () => {
     const globo = $("globo");
     globo.textContent = texto;

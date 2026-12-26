@@ -43,7 +43,8 @@
     <button id="renombrar" hidden>Renombrar</button>
     <button id="limpiar" hidden title="Mueve a la papelera del sistema lo que has marcado en este grupo">Mover a la papelera</button>
     <span class="hueco-flexible"></span>
-    <button id="marcar" hidden>Marcar todos menos ★</button>
+    <span id="elegidos" class="datos" role="status"></span>
+    <button id="marcar" hidden>Marcar los que sobran</button>
     <button id="desmarcar" hidden>Desmarcar todos</button>
     <form id="edicion" hidden>
       <input id="nombre-grupo" maxlength="80" autocomplete="off" aria-label="Nombre del grupo">
@@ -92,14 +93,36 @@
         <button id="hueco-siguiente" title="Reproducir la siguiente parte sin cubrir">Hueco ›</button>
         <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún video</span>
         <span class="leyenda">Cifras: <b class="mayor">más</b> <b class="menor">menos</b> que el otro</span>
+        <span id="aumento">
+          <button id="alejar" title="Alejar la línea de tiempo (Ctrl y rueda)" aria-label="Alejar">−</button>
+          <button id="acercar" title="Acercar la línea de tiempo (Ctrl y rueda)" aria-label="Acercar">＋</button>
+          <button id="ajustar" title="Ver el compilado entero">Ver entero</button>
+        </span>
       </div>
       <div id="linea-compilado">
         <div id="lienzo">
           <div id="regla-compilado" role="slider" tabindex="0" aria-label="Posición en el compilado"
             aria-valuemin="0"></div>
           <div id="capas"></div>
+          <div id="pie-compilado"></div>
           <div id="guia"><div id="cursor-compilado"></div></div>
         </div>
+      </div>
+      <div id="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
+      <div id="recorte" role="group" aria-label="Recortar un clip">
+        <label>Inicio <input id="recorte-inicio" size="7" placeholder="0:00.0" autocomplete="off"></label>
+        <button id="recorte-inicio-aqui" title="Empezar en el instante que se está viendo">Aquí</button>
+        <label>Fin <input id="recorte-fin" size="7" placeholder="0:00.0" autocomplete="off"></label>
+        <button id="recorte-fin-aqui" title="Terminar en el instante que se está viendo">Aquí</button>
+        <span id="recorte-duracion" class="reloj"></span>
+        <button id="recorte-reproducir" title="Reproducir solo el intervalo" aria-label="Reproducir el intervalo">▶</button>
+        <button id="recorte-quitar">Quitar</button>
+        <label title="Los bordes se pegan a los de las secciones. Con Alt pulsado, no"><input
+          id="iman" type="checkbox" checked> Imán</label>
+        <span class="llevar">
+          <label>Llevar a <select id="recorte-destino"></select></label>
+          <button id="recorte-crear" title="También puedes arrastrar el intervalo hasta un grupo">Crear clip</button>
+        </span>
       </div>
     </div>
   </section>
@@ -120,6 +143,7 @@
   </section>
 </main>
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
+<div id="menu" popover></div>
 <div id="globo" role="tooltip" popover="manual"></div>
 <div id="aviso" role="status" hidden></div>
 </body>

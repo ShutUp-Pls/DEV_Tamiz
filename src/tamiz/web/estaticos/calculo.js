@@ -61,7 +61,7 @@ function comparacion(cuadro, sugerido) {
       crear("b", { className: "mayor", textContent: "mayor" }),
       crear("b", { className: "menor", textContent: "menor" }),
       crear("b", { className: "especial", textContent: "caso especial" })),
-    crear("span", { textContent: sugerido ? "★ conservar" : "se puede descartar" })];
+    crear("span", { textContent: sugerido ? "conviene conservarlo" : "se puede descartar" })];
   return crear("section", { className: "comparacion" },
     crear("h4", {}, ...titulo),
     crear("dl", {}, ...cuadro.map((c) => crear("div", {},

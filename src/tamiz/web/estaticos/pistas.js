@@ -5,10 +5,11 @@
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, describir, enLinea, equis, estrella, ocultarGlobo, ordenar,
-  reflejable } from "./comun.js";
-import { crearVideo, deslizador, limitar, marcasDeRegla, minutos, ritmo, situar as situarEn,
-  soltarVideo } from "./tiempo.js";
+import { $, alDobleClic, crear, describir, enLinea, equis, insignias, ocultarGlobo, ordenar, recolocar,
+  reflejable, rotuloDeConversion } from "./comun.js";
+import { crearVideo, soltarVideo } from "./reproductor.js";
+import { elegible } from "./seleccion.js";
+import { deslizador, limitar, marcasDeRegla, minutos, ritmo, situar as situarEn } from "./tiempo.js";
 
 const TELEVISORES_DE_ENTRADA = 12;
 const SEPARACION = 8;
@@ -86,19 +87,20 @@ function carril(p) {
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,
       crear("small", { textContent: rasgos.join(" · ") })),
     crear("div", { className: "controles" },
-      ...estrella(p.archivo), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
+      insignias(p.archivo, acciones.irAUso), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
     crear("small", { className: "cifras" }, ...cifras));
   cabeza.onpointerenter = () => {
     cabeza.title = [ruta, rasgos.join(" · "), describir(p.archivo), p.archivo.motivo].join("\n");
   };
-  arrastrable(cabeza, p.archivo, acciones.trasladar, haciaOtroTelevisor(p.id));
+  arrastrable(cabeza, p.archivo, acciones.trasladar, {
+    ...HACIA_OTRO_TELEVISOR, orden: () => pistas.map((x) => x.archivo),
+  });
   const clips = p.tramos.map((x) => situar(crear("div", { className: "clip" },
     ...p.coincide.filter(([a, b]) => b > x.inicio && a < x.fin).map(([a, b]) => situar(
       crear("div", { className: "coincide" }),
       Math.max(a, x.inicio), Math.min(b, x.fin), x.inicio, x.fin - x.inicio))), x.inicio, x.fin));
-  return reflejable(
-    crear("div", { className: "carril" }, cabeza, crear("div", { className: "via" }, ...clips)), p.archivo,
-  );
+  const nodo = crear("div", { className: "carril" }, cabeza, crear("div", { className: "via" }, ...clips));
+  return elegible(reflejable(nodo, p.archivo), p.archivo);
 }
 
 function pintarCursor() {
@@ -138,22 +140,19 @@ function encenderPagina() {
 }
 
 /* Al soltar una pista o un televisor sobre otro, los dos videos se cambian el sitio, aunque uno
-   de ellos esté en otra página. */
-function haciaOtroTelevisor(id) {
-  const deQuien = (figura) => Number(figura.dataset.refleja);
-  return {
-    vecino: (nodo) => {
-      const figura = nodo?.closest("#monitores figure") ?? null;
-      return figura && deQuien(figura) !== id ? figura : null;
-    },
-    intercambiar: (figura) => {
-      const [i, j] = [id, deQuien(figura)].map((x) => enTeles.findIndex((p) => p.id === x));
-      [enTeles[i], enTeles[j]] = [enTeles[j], enTeles[i]];
-      colocados.set(grupo, enTeles.map((p) => p.id));
-      encenderPagina();
-    },
-  };
-}
+   de ellos esté en otra página. Si son varios, van juntos a su lado. */
+const deQuien = (figura) => Number(figura.dataset.refleja);
+const HACIA_OTRO_TELEVISOR = {
+  vecino: (nodo, ids) => {
+    const figura = nodo?.closest("#monitores figure") ?? null;
+    return figura && !ids.includes(deQuien(figura)) ? figura : null;
+  },
+  intercambiar: (figura, ids) => {
+    enTeles = recolocar(enTeles, ids, deQuien(figura));
+    colocados.set(grupo, enTeles.map((p) => p.id));
+    encenderPagina();
+  },
+};
 
 function encender(elegidas) {
   const antes = new Map(monitores.map((m) => [m.pista.id, m]));
@@ -195,31 +194,38 @@ function encajar() {
 }
 
 function crearMonitor(pista) {
-  const video = crearVideo(pista.id, () => { m.fallo = true; });
+  const conversion = rotuloDeConversion();
+  const simbolos = crear("div");
+  const video = crearVideo(pista.id, () => { m.fallo = true; }, conversion.mostrar);
   const aviso = crear("span", { className: "aviso" });
   const numero = crear("span");
   const situacion = crear("small");
   const figura = crear("figure", {},
     crear("div", { className: "pantalla", title: "Doble clic para abrirlo en tu reproductor" }, video, aviso,
-      ...estrella(pista.archivo),
+      simbolos, conversion.nodo,
       crear("div", { className: "controles" },
         botonCalculo(pista.archivo), equis(pista.archivo, acciones.decidir))),
     crear("figcaption", { title: pista.archivo.ruta }, numero, " · ", situacion));
-  reflejable(figura, pista.archivo);
+  elegible(reflejable(figura, pista.archivo), pista.archivo);
   alDobleClic(figura, () => acciones.abrirFuera(pista.archivo));
-  arrastrable(figura, pista.archivo, acciones.trasladar, haciaOtroTelevisor(pista.id));
+  arrastrable(figura, pista.archivo, acciones.trasladar, {
+    ...HACIA_OTRO_TELEVISOR, orden: () => enTeles.map((p) => p.archivo),
+  });
   const m = {
-    pista, video, aviso, numero, situacion, figura,
+    pista, video, aviso, numero, situacion, figura, simbolos,
     fallo: false, pedido: null, espera: 0, rezagado: false,
   };
   return m;
 }
 
-/* Al actualizar el grupo, el mismo video puede cambiar de número, de sitio o de orientación. */
+/* Al actualizar el grupo, el mismo video puede cambiar de número, de sitio, de orientación o de símbolos. */
 function sintonizar(m, pista) {
   m.pista = pista;
   m.pedido = null;
   m.numero.textContent = pista.numero;
+  const nuevos = insignias(pista.archivo, acciones.irAUso);
+  m.simbolos.replaceWith(nuevos);
+  m.simbolos = nuevos;
   m.video.classList.toggle("espejo", pista.espejo);
   return m;
 }
@@ -234,7 +240,7 @@ function anunciar(m, texto, clase) {
 function colocar(m) {
   const { tramos, coincide } = m.pista;
   if (m.fallo) {
-    anunciar(m, "el navegador no puede reproducirlo", "apagado");
+    anunciar(m, "no se ha podido leer este video", "apagado");
     return null;
   }
   const ahora = Math.min(posicion, total - 0.001);

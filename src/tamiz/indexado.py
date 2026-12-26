@@ -17,7 +17,7 @@ from tamiz.almacen import Almacen, Archivo
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Extraccion
 from tamiz.errores import ErrorMedio
 from tamiz.huellas import VERSION, Firma, calcular_firma
-from tamiz.medios import IMAGEN, Metadatos, detectar_tipo, miniaturas_imagen, miniaturas_video
+from tamiz.medios import IMAGEN, VIDEO, Metadatos, detectar_tipo, miniaturas_imagen, miniaturas_video
 
 LOTE_GUARDADO = 64
 _log = registro.obtener("indexado")
@@ -49,6 +49,21 @@ def firmar(ruta: Path, tipo: str, ajustes: Extraccion) -> tuple[Firma, Metadatos
         ruta, ajustes.fps, ajustes.max_muestras, ajustes.hwaccel
     )
     return calcular_firma(fotogramas, fps, metadatos), metadatos
+
+
+def indexar_uno(almacen: Almacen, ruta: Path, ajustes: Extraccion) -> Archivo:
+    """Da de alta un archivo que acaba de crearse, sin recorrer el dataset."""
+    firma, metadatos = firmar(ruta, VIDEO, ajustes)
+    estado = ruta.stat()
+    archivo = Archivo(
+        0, ruta.relative_to(almacen.raiz).as_posix(), VIDEO, estado.st_size, estado.st_mtime_ns,
+        huella_de_contenido(ruta), metadatos,
+    )
+    almacen.guardar_firma(archivo.contenido, receta(ajustes), firma)
+    almacen.guardar_archivos([archivo])
+    guardado = almacen.archivo_por_ruta(archivo.ruta)
+    assert guardado is not None
+    return guardado
 
 
 def recorrer(raiz: Path) -> list[Path]:

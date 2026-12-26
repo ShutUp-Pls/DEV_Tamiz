@@ -6,7 +6,7 @@ import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from tamiz.alineacion import Relacion, Segmento
@@ -195,13 +195,28 @@ class Archivo:
 
 
 @dataclass
+class Uso:
+    """Un compilado que necesita a un archivo, y el segundo en el que empieza la parte que le cubre."""
+
+    compilado: int
+    grupo: int
+    nombre: str
+    inicio: float
+    papel: str
+
+    @property
+    def texto(self) -> str:
+        return f"{self.papel} del compilado {self.nombre}"
+
+
+@dataclass
 class Ficha:
     """Un archivo con lo que se sugiere sobre él y lo que alguien decidió.
 
     `sugerencia` y `motivo` son del análisis y no mueven nada. Solo `descartado`, que marca una
     persona, lo hace. `presente` es falso si ya no está en su sitio, por ejemplo por haber ido
-    a la papelera: si se restaura, vuelve a contar. `esencial` dice por qué lo necesita un compilado,
-    y no se guarda: cambia con lo que haya en cada momento.
+    a la papelera: si se restaura, vuelve a contar. `usos` son los compilados que lo necesitan, y no se
+    guardan: cambian con lo que haya en cada momento.
     """
 
     archivo: Archivo
@@ -212,11 +227,18 @@ class Ficha:
     descartado: bool
     medicion: Medicion
     presente: bool = True
-    esencial: str = ""
+    usos: list[Uso] = field(default_factory=list)
+
+    @property
+    def esencial(self) -> str:
+        """Por qué lo necesita un compilado. En los grupos fijos no se compite: ahí no es una razón."""
+        if not self.usos or self.grupo < 0:
+            return ""
+        return self.usos[0].texto + (f" y de otros {len(self.usos) - 1}" if len(self.usos) > 1 else "")
 
     @property
     def conviene(self) -> bool:
-        """Lo que se señala con la estrella."""
+        """Lo que se sugiere conservar."""
         return self.sugerencia == CONSERVAR or bool(self.esencial)
 
     @property
@@ -252,6 +274,13 @@ def _a_relacion(fila: sqlite3.Row) -> Relacion:
         fila["a"], fila["b"], fila["tipo"], fila["cobertura_a"], fila["cobertura_b"],
         fila["distancia"], bool(fila["espejo"]),
         [Segmento(*s) for s in json.loads(fila["segmentos"])],
+    )
+
+
+def _de_relacion(r: Relacion) -> tuple:
+    return (
+        r.a, r.b, r.tipo, r.cobertura_a, r.cobertura_b, r.distancia, int(r.espejo),
+        json.dumps([list(asdict(s).values()) for s in r.segmentos]),
     )
 
 
@@ -330,11 +359,7 @@ class Almacen:
         with self._conexion() as c:
             c.execute("DELETE FROM relaciones")
             c.execute("DELETE FROM veredictos")
-            c.executemany(Consultas.GUARDAR_RELACION, [
-                (r.a, r.b, r.tipo, r.cobertura_a, r.cobertura_b, r.distancia, int(r.espejo),
-                 json.dumps([list(asdict(s).values()) for s in r.segmentos]))
-                for r in relaciones
-            ])
+            c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
             c.executemany(Consultas.GUARDAR_VEREDICTO, [
                 (archivo, grupo, estado, motivo, int(representante), json.dumps(asdict(medicion)))
                 for archivo, grupo, estado, motivo, representante, medicion in fichas
@@ -357,6 +382,16 @@ class Almacen:
             )
             for f in self._leer(Consultas.FICHAS)
         ]
+
+    def agregar(
+        self, archivo: int, grupo: int, motivo: str, medicion: Medicion, relaciones: Iterable[Relacion]
+    ) -> None:
+        """Da de alta en un grupo un archivo ya guardado, sin esperar al siguiente análisis."""
+        with self._conexion() as c:
+            c.execute(Consultas.GUARDAR_VEREDICTO,
+                      (archivo, grupo, CONSERVAR, motivo, 0, json.dumps(asdict(medicion))))
+            c.execute(Consultas.FIJAR_MIEMBRO, (grupo, archivo))
+            c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
 
     def decidir(self, descartar: Iterable[int] = (), conservar: Iterable[int] = ()) -> None:
         with self._conexion() as c:

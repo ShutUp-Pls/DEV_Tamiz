@@ -3,64 +3,20 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-import numpy as np
 import pytest
-from conftest import FPS, escena, guardar_video
+from conftest import cobertura, escena, fichas, guardar_video
 
-from tamiz import cli, compilados, grupos
+from tamiz import cli, grupos
 from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, Ficha
 from tamiz.calidad import Medicion
 from tamiz.compilados import CUBIERTA, HUECO, VACIA, Fuente, elegir
 from tamiz.configuracion import Calidad
+from tamiz.decision import desglosar_motivo
 from tamiz.errores import ErrorOperacion
 from tamiz.pistas import Tramo
 from tamiz.web.servidor import crear_app
 
 BASE = "http://127.0.0.1:8051"
-
-
-def cortar(fotogramas, desde, hasta):
-    return fotogramas[int(desde * FPS) : int(hasta * FPS)]
-
-
-@pytest.fixture(scope="session")
-def con_compilados_analizado(tmp_path_factory) -> Path:
-    """`suma` monta A y B, un fundido a negro y un trozo de C, cuyo original no está."""
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("hace falta ffmpeg")
-    raiz = tmp_path_factory.mktemp("compilados")
-    a, b, c = escena(1), escena(2), escena(3)
-    negro = np.zeros_like(cortar(a, 0, 2))
-    suma = np.concatenate([cortar(a, 1, 6), cortar(b, 2, 7), negro, cortar(c, 0, 4)])
-    guardar_video(raiz / "suma.mp4", suma, 22)
-    guardar_video(raiz / "a.mp4", a, 18)
-    guardar_video(raiz / "a_baja.mp4", a, 30, "scale=400:-2")
-    guardar_video(raiz / "a_trozo.mp4", cortar(a, 3, 8), 18)
-    guardar_video(raiz / "b.mp4", b, 18)
-    assert cli.principal(["analizar", str(raiz)]) == 0
-    return raiz
-
-
-@pytest.fixture
-def raiz(con_compilados_analizado: Path, tmp_path: Path) -> Path:
-    destino = tmp_path / "dataset"
-    shutil.copytree(con_compilados_analizado, destino)
-    return destino
-
-
-@pytest.fixture
-def indice(raiz: Path) -> Almacen:
-    return Almacen(raiz)
-
-
-def fichas(almacen: Almacen) -> dict[str, Ficha]:
-    return {f.archivo.ruta: f for g in grupos.todos(almacen).values() for f in g.fichas}
-
-
-def cobertura(almacen: Almacen, ruta: str = "suma.mp4") -> compilados.Cobertura:
-    todas = fichas(almacen)
-    (unica,) = compilados.cubrir(almacen, [todas[ruta]], list(todas.values())).values()
-    return unica
 
 
 def test_se_ve_que_seccion_esta_en_cada_grupo_y_cual_en_ninguno(indice: Almacen):
@@ -219,3 +175,16 @@ def test_se_elige_la_que_mas_cubre_y_solo_lo_que_anade():
     assert numeros(larga, casi) == [3], "una diferencia menor que el error de medida no cuenta"
     assert numeros(larga, fuente(4, (8, 14))) == [2, 4], "dos trozos que se completan van los dos"
     assert numeros(larga, fuente(5, (0, 10), nota=0.8)) == [5]
+
+
+def test_cada_razon_lleva_su_simbolo():
+    def clases(motivo):
+        return [clase for clase, _ in desglosar_motivo(motivo)]
+
+    assert clases("mejor copia del grupo") == ["mejor"]
+    assert clases("aporta 3.0 s que no están en otra copia; muestra un encuadre más amplio; "
+                  "tiene mejor calidad (en Grupo 2)") == ["calidad", "encuadre", "propio"]
+    assert desglosar_motivo("tiene mejor calidad (en Grupo 2)") == [
+        ("calidad", "tiene mejor calidad (en Grupo 2)")]
+    assert clases("parece una copia, pero la geometría no lo confirma") == ["duda"]
+    assert clases("recortado de a; b (en c).mp4, de 0:01.0 a 0:02.0") == ["duda"]

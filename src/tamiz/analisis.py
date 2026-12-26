@@ -9,7 +9,7 @@ import threading
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -120,6 +120,8 @@ class Analizador:
         self._verificadas: dict[tuple[int, int], bool] = {}
         self._tomas: OrderedDict[tuple[int, float], Toma] = OrderedDict()
         self._cerrojo = threading.Lock()
+        self._centros: dict[int, float] = {}
+        """Dónde medir los fps de cada archivo, si no es en su mitad."""
 
     def ejecutar(self, neuronal: bool = False) -> Resumen:
         cv2.setNumThreads(1)
@@ -365,7 +367,10 @@ class Analizador:
     def _medir(self, numero: int, tomas: Sequence[Toma]) -> Medicion:
         archivo = self.archivos[numero]
         es_video = archivo.tipo == VIDEO
-        tasa = fps_reales(self.ruta(numero), archivo.metadatos) if es_video else 0.0
+        tasa = 0.0
+        if es_video:
+            centro = self._centros.get(numero)
+            tasa = fps_reales(self.ruta(numero), archivo.metadatos, centro=centro)
         pruebas = [t.prueba for t in tomas] or [self._prueba_suelta(numero)]
         return calidad.medir(
             archivo.tipo, archivo.metadatos, archivo.tamano, self.firmas[numero].caja,
@@ -454,6 +459,48 @@ class Analizador:
             if referencia.relleno and medicion.encuadre > 0.9:
                 medicion.relleno = True
         return medicion
+
+
+def medir_par(
+    almacen: Almacen, configuracion: Configuracion, relacion: Relacion
+) -> tuple[Medicion, Medicion, bool]:
+    """Mide dos archivos solo en lo que tienen en común, con la nota de uno frente al otro.
+
+    Es lo mismo que se hace en un grupo de copias. El último valor dice si se han podido superponer.
+    """
+    par = Analizador(almacen, configuracion)
+    for i, n in enumerate((relacion.a, relacion.b)):
+        archivo = almacen.archivo(n)
+        firma = almacen.firma(archivo.contenido) if archivo else None
+        if archivo is None or firma is None:
+            raise ErrorMedio("falta su huella: vuelve a analizar el dataset")
+        par.archivos.append(archivo)
+        par.firmas.append(firma)
+        mayor = max(relacion.segmentos, key=lambda s: s.duracion)
+        par._centros[i] = (mayor.b0 + mayor.b1) / 2 if i else (mayor.a0 + mayor.a1) / 2
+    par.relaciones[0, 1] = replace(relacion, a=0, b=1)
+    par._verificadas[0, 1] = True
+    comparacion = par._comparar(0, 1)
+    if not comparacion.propios:
+        raise ErrorMedio("no se pudo leer algún fotograma")
+    propia = par._medir_referencia(0, [comparacion])
+    ajena = par._medir_miembro(1, comparacion, propia)
+    calidad.puntuar([propia, ajena], configuracion.calidad)
+    return propia, ajena, comparacion.encaje is not None
+
+
+def medir_solo(almacen: Almacen, configuracion: Configuracion, archivo: Archivo) -> Medicion:
+    """Lo que un archivo mide por sí mismo, sin copias con las que compararlo."""
+    solo = Analizador(almacen, configuracion)
+    firma = almacen.firma(archivo.contenido)
+    if firma is None:
+        return Medicion()
+    solo.archivos, solo.firmas = [archivo], [firma]
+    try:
+        tomas = solo.tomas(0, [archivo.metadatos.duracion * x for x in (0.25, 0.5, 0.75)])
+    except ErrorMedio:
+        tomas = []
+    return solo._medir(0, tomas)
 
 
 @dataclass

@@ -20,6 +20,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from tamiz import calidad, compilados, operaciones
+from tamiz.alineacion import Relacion
 from tamiz.almacen import (
     COMPILADOS,
     IMAGENES_EN_ESPERA,
@@ -28,6 +29,7 @@ from tamiz.almacen import (
     Edicion,
     Ficha,
 )
+from tamiz.calidad import Medicion
 from tamiz.comparativa import Cifra, comparar
 from tamiz.compilados import COMPILADO
 from tamiz.configuracion import Calidad
@@ -171,31 +173,63 @@ def eliminar(almacen: Almacen, numero: int) -> None:
 
 
 def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
-    """Traslada el archivo, a un grupo nuevo si no hay destino, y marca ambos como desactualizados.
+    return mover_varios(almacen, [archivo], destino)
+
+
+def mover_varios(almacen: Almacen, archivos: Collection[int], destino: int | None) -> int:
+    """Traslada los archivos, a un grupo nuevo si no hay destino. Los grupos quedan desactualizados.
+
+    O van todos o no va ninguno: se comprueba antes de tocar nada.
 
     Un video que entra en un grupo de compilados pasa a serlo, y al revés: así se corrige lo que
     el análisis no supo ver.
     """
-    grupos = todos(almacen)
-    origen, ficha = next(
-        ((g, f) for g in grupos.values() for f in g.fichas if f.archivo.id == archivo), (None, None)
-    )
-    if origen is None or ficha is None:
+    pedidos = set(archivos)
+    traslados = [
+        (g, f) for g in todos(almacen).values() for f in g.fichas if f.archivo.id in pedidos
+    ]
+    if not pedidos or len(traslados) != len(pedidos):
         raise ErrorOperacion("El archivo no está en ningún grupo.")
+    tipos = {g.tipo == IMAGEN for g, _ in traslados}
     if destino is not None:
         receptor = obtener(almacen, destino)
-        if receptor.tipo and (receptor.tipo == IMAGEN) != (origen.tipo == IMAGEN):
-            raise ErrorOperacion("Solo se puede mover entre grupos del mismo tipo.")
-        if destino == origen.numero:
-            return destino
-    if origen.compite:
-        _congelar(almacen, origen)
+        tipos |= {receptor.tipo == IMAGEN} if receptor.tipo else set()
+    if len(tipos) > 1:
+        raise ErrorOperacion("Solo se puede mover entre grupos del mismo tipo.")
+    traslados = [(g, f) for g, f in traslados if g.numero != destino]
+    if not traslados:
+        return destino
+    for origen in {g.numero: g for g, _ in traslados}.values():
+        if origen.compite:
+            _congelar(almacen, origen)
+    receptor = _preparar_receptor(almacen, destino, traslados[0][0].de_compilados)
+    for origen, ficha in traslados:
+        _trasladar(almacen, origen, ficha, receptor)
+    return receptor.numero
+
+
+def agregar(
+    almacen: Almacen, archivo: int, destino: int | None, motivo: str, medicion: Medicion,
+    relaciones: Collection[Relacion],
+) -> int:
+    """Mete en un grupo un video que acaba de crearse. Sin destino, en uno nuevo."""
+    receptor = _preparar_receptor(almacen, destino, dedicado=False)
+    almacen.agregar(archivo, receptor.numero, motivo, medicion, relaciones)
+    return receptor.numero
+
+
+def _preparar_receptor(almacen: Almacen, destino: int | None, dedicado: bool) -> Grupo:
+    """`dedicado` decide si es de compilados un grupo que aún está vacío."""
     receptor = obtener(almacen, crear(almacen) if destino is None else destino)
     if receptor.tipo is None:
-        receptor.dedicado = origen.de_compilados
-        almacen.dedicar_a_compilados(receptor.numero, receptor.dedicado)
+        receptor.dedicado = dedicado
+        almacen.dedicar_a_compilados(receptor.numero, dedicado)
     if not receptor.dedicado and receptor.compite:
         _congelar(almacen, receptor)
+    return receptor
+
+
+def _trasladar(almacen: Almacen, origen: Grupo, ficha: Ficha, receptor: Grupo) -> None:
     if origen.de_compilados:
         motivo = f"estaba en {origen.nombre}"
     else:
@@ -203,9 +237,8 @@ def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
         motivo = ficha.motivo if " (en " in ficha.motivo else f"{ficha.motivo} (en {origen.nombre})"
     if receptor.en_espera or receptor.dedicado != origen.de_compilados:
         # Se marcó para descartar por razones que aquí ya no valen.
-        almacen.decidir(conservar=[archivo])
-    almacen.trasladar(archivo, receptor.numero, motivo)
-    return receptor.numero
+        almacen.decidir(conservar=[ficha.archivo.id])
+    almacen.trasladar(ficha.archivo.id, receptor.numero, motivo)
 
 
 def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool = False) -> Limpieza:

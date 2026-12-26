@@ -63,6 +63,14 @@ Para ver un grupo de videos coordinado, se parte del más largo y los demás se 
 
 En el navegador manda un reloj propio y cada video lo sigue, porque cualquiera puede empezar tarde o acabar antes. El servidor entrega los videos en trozos de 1 MB: los navegadores solo abren seis conexiones a la vez, y con respuestas largas el séptimo video no arrancaría. Además los pide por el otro nombre local (`localhost` si la página está en `127.0.0.1`, y al revés), que tiene sus propias seis conexiones; si compartieran cola, guardar una decisión mientras se reproduce podría tardar varios segundos.
 
+#### Lo que el navegador no lee (`reproduccion`)
+
+Un navegador que entiende el sonido de un archivo pero no su imagen (HEVC con AAC, lo habitual en TikTok) no da ningún error: se queda en negro. Por eso se comprueba, además de los fallos, que haya imagen. En ambos casos el servidor convierte el video a H.264 por trozos de 4 segundos, y la página los encadena con Media Source Extensions.
+
+Se eligió esto y no convertir el archivo entero para no hacer esperar: solo se convierte lo que se va a ver, así que un compilado de una hora empieza igual de rápido que un clip y se puede saltar a cualquier punto. Para el resto del código sigue siendo un `<video>` normal, y la coordinación entre pistas no cambia.
+
+TS y MPEG no llevan índice y un salto cae entre dos fotogramas clave, donde aún no hay imagen. `medios.saltar` entra con margen y descarta lo que sobra.
+
 ### 9. Comparativa (`comparativa`)
 
 Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate en los videos, resolución y peso en las imágenes, y en ambos el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
@@ -71,7 +79,7 @@ Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bit
 
 El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
 
-Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe «todos menos ★».
+Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
 
 Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
 
@@ -84,6 +92,14 @@ La cobertura sale de las relaciones ya guardadas. De cada grupo se toma la copia
 A diferencia de las estadísticas de un grupo, esto no se guarda ni se congela: se rehace en cada consulta. Una fuente que se mueve, se marca o va a la papelera deja de cubrir al instante, y el servidor lo vuelve a comprobar antes de disolver nada. Un compilado tampoco sirve de respaldo para descartar un video: dejaría a cada uno dependiendo del otro.
 
 En el navegador manda el video del compilado y la fuente lo sigue. La de la sección siguiente ya está cargada y en su sitio, para que el cambio no se note.
+
+#### Con cuál quedarse (`cotejo`)
+
+Para cada pareja se repite, solo en los segundos comunes, lo que se hace con un grupo de copias: superponer fotogramas, medir el detalle, los rótulos y el encuadre, y puntuar. La fuente basta con la misma tolerancia que en `decision`; si no llega, vale más la parte del compilado. Se calcula al verla, tarda medio segundo y no se guarda en el índice.
+
+#### Clips (`clips`)
+
+Un clip entra en el índice al crearse, con su huella y sus medidas. Sus relaciones no se buscan: se sabe de qué parte del compilado sale, y de ahí se deduce lo que comparte con todo lo que ya se parecía a él. Solo se comparan huellas con los demás videos del grupo de destino. El análisis siguiente las rehace desde cero, como las demás.
 
 ### 12. Explicación (`explicacion`)
 
