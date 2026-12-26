@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Trabajo de Tamiz: índice, miniaturas y cuarentena
+.tamiz/
+
+# Datasets y pesos: nunca van al repositorio
+/datos/
+/pesos/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.parcial
+
+# Editores y secretos
+.vscode/
+.idea/
+.env
+.DS_Store

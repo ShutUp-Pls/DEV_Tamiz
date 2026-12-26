@@ -1,0 +1,54 @@
+# Copia este archivo a <dataset>/tamiz.toml y deja solo lo que quieras cambiar.
+# Los valores mostrados son los predeterminados. Una opción mal escrita es un error.
+
+[extraccion]
+fps = 4.0                  # muestras por segundo; 2.0 indexa más ligero y alinea peor
+max_muestras = 7200        # tope por video (30 min a 4 fps); más allá se baja el ritmo
+hwaccel = ""               # "cuda" o "vaapi"; si falla con un archivo, se decodifica en CPU
+plantillas = ""            # carpeta con intros o pantallas finales que no cuentan como contenido
+# procesos = 8             # por defecto, la mitad de los núcleos
+
+[busqueda]
+distancia_candidato = 8    # bits distintos (de 64) para proponer una pareja
+votos_minimos = 3
+max_cubeta = 400           # de una huella muy repetida se toma una muestra de este tamaño
+espejo = true
+cruzar_tipos = false       # true: relaciona una imagen con el video del que salió
+
+[alineacion]
+distancia_fotograma = 14
+distancia_imagen = 10
+distancia_imagen_segura = 4
+segmento_minimo_s = 1.5
+hueco_maximo_s = 1.0
+cobertura_completa = 0.9
+cobertura_minima = 0.3
+solape_minimo_s = 4.0
+velocidad_minima = 0.5
+velocidad_maxima = 2.0
+
+[geometria]
+inliers_minimos = 14
+proporcion_inliers = 0.25
+lado = 640
+fotogramas = 5             # instantes que se comparan por pareja
+parecido_minimo = 0.65     # más alto, menos falsos positivos y menos rescates
+
+[calidad]                  # pesos relativos de la nota
+peso_detalle = 0.45
+peso_limpieza = 0.25
+peso_compresion = 0.15
+peso_fluidez = 0.15
+superposicion_maxima = 0.10
+
+[decision]
+cobertura_descarte = 0.95  # cuánto de un archivo debe estar en los conservados para sobrar
+tolerancia_calidad = 0.10  # se conserva también una copia parcial si es mejor por más de esto
+encuadre_minimo = 0.85     # se conserva también una copia que muestre bastante más escena
+
+[semantica]                # solo con el extra "ia"
+modelo_texto = "openai/clip-vit-base-patch32"
+modelo_copia = "https://dl.fbaipublicfiles.com/sscd-copy-detection/sscd_disc_mixup.torchscript.pt"
+similitud_copia = 0.5
+fotogramas = 12
+lote = 32

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tamiz · Revisión</title>
+<link rel="stylesheet" href="/estaticos/revision.css">
+<script type="module" src="/estaticos/revision.js"></script>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Tamiz</h1>
+    <p id="totales"></p>
+    <select id="filtro" aria-label="Filtrar grupos">
+      <option value="todos">Todos los grupos</option>
+      <option value="por_revisar">Con archivos por revisar</option>
+      <option value="intactos">Sin decisiones mías</option>
+    </select>
+  </header>
+  <nav id="lista" aria-label="Grupos"></nav>
+</aside>
+<main>
+  <header id="cabecera">
+    <h2 id="titulo">Elige un grupo</h2>
+    <p class="ayuda"><kbd>J</kbd>/<kbd>K</kbd> grupo · clic selecciona · <kbd>C</kbd> conservar ·
+      <kbd>D</kbd> descartar · <kbd>R</kbd> revisar · <kbd>A</kbd> automático · <kbd>V</kbd> comparar</p>
+  </header>
+  <section id="tarjetas"></section>
+</main>
+<dialog id="comparador">
+  <div id="panes"></div>
+  <p id="nota"></p>
+  <footer>
+    <button id="reproducir">Reproducir</button>
+    <input id="posicion" type="range" min="0" max="1000" value="0" aria-label="Posición en el tramo común">
+    <button id="cerrar">Cerrar</button>
+  </footer>
+</dialog>
+</body>
+</html>
