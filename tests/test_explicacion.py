@@ -35,12 +35,13 @@ def apartados(almacen, ruta):
 
 def test_el_cuadro_y_las_explicaciones_comparten_colores(almacen: Almacen):
     r = calcular(almacen, "foto_baja.jpg")
+    otra = ficha(almacen, "foto.jpg").archivo.id
     cuadro = {c["clave"]: c for c in r["cuadro"]}
     assert list(cuadro) == [
         "nota", "resolucion", "detalle", "efectivos", "peso", "limpieza", "encuadre"
     ]
     # La otra tiene más píxeles, pero está borrosa: menos detalle de verdad que esta.
-    assert cuadro["resolucion"]["rango"] == [["400×240", None], ["800×480", "especial"]]
+    assert cuadro["resolucion"]["rango"] == [["400×240", None, None], ["800×480", "especial", otra]]
     assert (cuadro["detalle"]["marca"], cuadro["nota"]["marca"]) == ("mayor", "menor")
     partes = {a["titulo"]: a for a in r["apartados"]}
     assert partes["Resolución"]["resultado"] == [["400×240", None]]
@@ -75,7 +76,7 @@ def test_los_pasos_guardados_dan_la_cifra_que_se_ensena(almacen: Almacen):
 def test_explica_un_video_que_sobra(almacen: Almacen):
     partes, avisos = apartados(almacen, "tiktok/video.mp4")
     assert avisos == [] and list(partes) == [
-        "Sugerencia", "Nota", "Detalle real", "Resolución", "Fotogramas", "Bitrate y compresión",
+        "Sugerencia", "Nota", "Detalle real", "Resolución", "Fotogramas", "Bitrate",
         "Limpieza y encuadre", "Duración",
     ]
     assert partes["Sugerencia"]["resultado"] == "se puede descartar"
@@ -87,7 +88,7 @@ def test_explica_un_video_que_sobra(almacen: Almacen):
 def test_explica_imagenes_y_archivos_sin_copias(almacen: Almacen):
     partes, _ = apartados(almacen, "foto_baja.jpg")
     assert "Fotogramas" not in partes and "Duración" not in partes
-    assert "imágenes" in partes["Nota"]["tabla"][4][1]
+    assert "imágenes" in partes["Nota"]["tabla"][3][1]
     partes, avisos = apartados(almacen, "x/unico.mp4")
     assert list(partes) == ["Sugerencia"] and "tienen copias" in avisos[0]
 

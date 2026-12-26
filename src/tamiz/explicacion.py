@@ -15,11 +15,12 @@ from dataclasses import dataclass, field
 
 from tamiz import calidad, grupos
 from tamiz.almacen import Almacen, Ficha
-from tamiz.calidad import BITS_POR_PIXEL_BUENO, EFICIENCIA_CODEC, Medicion, Nota
+from tamiz.calidad import EFICIENCIA_CODEC, Medicion, Nota
 from tamiz.comparativa import (
     FPS_DISTINTOS,
     FPS_EQUIVALENTES,
     VENTAJA_CLARA,
+    bitrate_de,
     texto_bitrate,
     texto_mp,
     texto_pct,
@@ -72,11 +73,11 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
         ]
         if es_video:
             apartados.append(_fotogramas(ficha, cifras))
-        apartados += [_compresion(ficha, cifras), _limpieza(ficha, ajustes, cifras)]
+        apartados += [_gasto(ficha, cifras), _limpieza(ficha, ajustes, cifras)]
         if es_video:
             apartados.append(_duracion(ficha, cifras))
     return {
-        "ruta": ficha.archivo.ruta, "sugerido": ficha.conviene,
+        "id": archivo, "ruta": ficha.archivo.ruta, "sugerido": ficha.conviene, "frente": _frente(grupo),
         "avisos": _avisos(grupo, ficha), "cuadro": [cifras[c] for c in CUADRO if c in cifras],
         "apartados": _presentar(apartados),
     }
@@ -88,16 +89,24 @@ def _sin_comparar(almacen: Almacen, grupo: Grupo, ficha: Ficha, cifras: Cifras) 
               if grupo.de_compilados else "En este grupo no se compara nada: son sus propias medidas."]
     apartados = []
     if ficha.medicion.pixeles:
-        apartados = [_detalle(almacen, ficha, cifras), _compresion(ficha, cifras)]
+        apartados = [_detalle(almacen, ficha, cifras), _gasto(ficha, cifras)]
         if ficha.archivo.tipo == VIDEO:
             apartados.insert(1, _fotogramas(ficha, cifras))
     else:
         avisos += _avisos(grupo, ficha)
     return {
-        "ruta": ficha.archivo.ruta, "sugerido": None, "avisos": avisos,
+        "id": ficha.archivo.id, "ruta": ficha.archivo.ruta, "sugerido": None, "avisos": avisos,
         "cuadro": [cifras[c] for c in CUADRO if c in cifras and c != "nota"],
         "apartados": _presentar(apartados),
     }
+
+
+def _frente(grupo: Grupo) -> str:
+    """Con quién se compara: lo marcado para descartar queda fuera."""
+    quedan = sum(not f.descartado for f in grupo.fichas)
+    if quedan == len(grupo.fichas) or grupo.desactualizado:
+        return "Frente al grupo"
+    return f"Frente a {'los' if quedan != 1 else 'el'} {quedan} sin marcar"
 
 
 def _presentar(apartados: list[Apartado]) -> list[dict]:
@@ -133,6 +142,9 @@ def _trocear(texto: str) -> list[list[str | None]]:
 
 def _avisos(grupo: Grupo, ficha: Ficha) -> list[str]:
     avisos = []
+    if ficha.descartado:
+        avisos.append("Lo has marcado para descartar, así que no entra en la comparación. Desmárcalo "
+                      "para sumarlo.")
     if not ficha.medicion.pixeles:
         avisos.append("Solo se miden los archivos que tienen copias, y este no las tenía al analizar.")
     elif ficha.medicion.prueba is None:
@@ -169,7 +181,7 @@ def _conclusion(cifras: Cifras, clave: str) -> list[str]:
     if clave not in cifras or not cifras[clave]["rango"]:
         return []  # No hay con qué compararla.
     if not cifras[clave]["marca"]:
-        return ["No destaca: ni es la mayor ni la menor del grupo, o todas son iguales."]
+        return ["No destaca: ni es la mayor ni la menor de las que se comparan, o todas son iguales."]
     nota = cifras[clave]["nota"].replace("engaña: ", "engaña, porque ")
     return [f"{_tinte('Conclusión:', cifras, clave)} {nota}."]
 
@@ -256,12 +268,11 @@ def _nota(grupo: Grupo, ficha: Ficha, ajustes: Configuracion, cifras: Cifras) ->
                     f"{nominal:.2f} × √({texto_mp(n.nominal)} / {texto_mp(n.mejor_nominal)})",
          n.detalle),
         ("Limpieza", "lleva fondo de relleno" if m.relleno else "ver «Limpieza y encuadre»", n.limpieza),
-        ("Compresión", f"√{m.compresion:.2f}, ver «{_titulo_compresion(ficha)}»", n.compresion),
         ("Fluidez", f"{m.fps:.1f} / {n.tope_fps:.1f} fps distintos, como mucho 1"
          if n.tope_fps else "no se aplica a imágenes", n.fluidez),
     ]
     apartado.lineas.append(
-        "Suma ponderada de cuatro valores de 0 a 1. En el detalle, cada archivo se divide entre el "
+        "Suma ponderada de tres valores de 0 a 1. En el detalle, cada archivo se divide entre el "
         "mejor del grupo: primero en píxeles efectivos y luego en declarados."
     )
     if abs(m.encuadre - 1) >= 0.005:
@@ -346,7 +357,7 @@ def _resolucion(grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]) -> 
     apartado = Apartado("Resolución", _tinte(_medidas(ficha), cifras, "resolucion"), [
         f"Declara {declara} y muestra {efectivos} efectivos.",
     ])
-    otras = [f for f in grupo.fichas if f is not ficha and f.medicion.pixeles]
+    otras = [f for f in grupo.fichas if f is not ficha and f.medicion.pixeles and not f.descartado]
     mejor = max(otras, key=lambda f: f.medicion.pixeles_efectivos, default=None)
     if mejor:
         suyas = del_grupo[mejor.archivo.id]
@@ -379,34 +390,24 @@ def _fotogramas(ficha: Ficha, cifras: Cifras) -> Apartado:
     ])
 
 
-def _titulo_compresion(ficha: Ficha) -> str:
-    return "Bitrate y compresión" if ficha.archivo.tipo == VIDEO else "Peso y compresión"
-
-
-def _compresion(ficha: Ficha, cifras: Cifras) -> Apartado:
-    a, m = ficha.archivo, ficha.medicion
-    meta, bueno = a.metadatos, BITS_POR_PIXEL_BUENO[a.tipo]
-    eficiencia = EFICIENCIA_CODEC.get(meta.codec, 1.0)
-    bits = calidad.bits_por_pixel(a.tipo, meta, a.tamano, m.fps)
+def _gasto(ficha: Ficha, cifras: Cifras) -> Apartado:
+    a, codec = ficha.archivo, ficha.archivo.metadatos.codec
+    eficiencia = EFICIENCIA_CODEC.get(codec, 1.0)
     if a.tipo == VIDEO:
-        bitrate = meta.bitrate or a.tamano * 8 / max(meta.duracion, 0.1)
-        gasto, resultado = "bitrate", _tinte(texto_bitrate(bitrate), cifras, "bitrate")
-        cuenta = f"{resultado} / ({_medidas(ficha)} × {max(m.fps, 1.0):.1f} fps distintos)"
-        equivale = [f"El códec {meta.codec} cuenta ×{eficiencia:g} respecto a h264: "
-                    f"rinde como {texto_bitrate(bitrate * eficiencia)}."]
-        regla = [f"Engaña si otra copia con menos bitrate tiene más de {VENTAJA_CLARA} veces su detalle "
-                 "real, o rinde esas veces más por usar un códec mejor."]
+        clave, titulo, bitrate = "bitrate", "Bitrate", bitrate_de(ficha)
+        resultado = _tinte(texto_bitrate(bitrate), cifras, clave)
+        lineas = [f"El códec {codec} cuenta ×{eficiencia:g} respecto a h264: "
+                  f"rinde como {texto_bitrate(bitrate * eficiencia)}.",
+                  f"Engaña si otra copia con menos bitrate tiene más de {VENTAJA_CLARA} veces su "
+                  "detalle real, o rinde esas veces más por usar un códec mejor."]
     else:
-        gasto, resultado = "peso", f"{_tinte(texto_peso(a.tamano), cifras, 'peso')} en {meta.codec}"
-        cuenta = f"{a.tamano * 8 / 1e6:.2f} Mbit / {_medidas(ficha)}"
-        equivale = [f"El formato {meta.codec} cuenta ×{eficiencia:g} respecto a jpg."]
-        regla = [f"Un peso engaña si otra copia más ligera tiene más de {VENTAJA_CLARA} veces su "
-                 "detalle real, o rinde esas veces más por usar un formato mejor."]
-    return Apartado(_titulo_compresion(ficha), resultado, [
-        *equivale,
-        f"Bits por píxel: {cuenta} × {eficiencia:g} = {bits:.3f}.",
-        f"Desde {bueno:g} se da por bueno, así que el valor es {min(1.0, bits / bueno):.2f} de 1.",
-        *regla, *_conclusion(cifras, gasto),
+        clave, titulo = "peso", "Peso"
+        resultado = f"{_tinte(texto_peso(a.tamano), cifras, clave)} en {codec}"
+        lineas = [f"El formato {codec} cuenta ×{eficiencia:g} respecto a jpg.",
+                  f"Un peso engaña si otra copia más ligera tiene más de {VENTAJA_CLARA} veces su "
+                  "detalle real, o rinde esas veces más por usar un formato mejor."]
+    return Apartado(titulo, resultado, [
+        "Solo informa: no cuenta en la nota.", *lineas, *_conclusion(cifras, clave),
     ])
 
 

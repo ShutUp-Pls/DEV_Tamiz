@@ -4,6 +4,9 @@ Lo mayor y lo menor saltan a la vista, pero una cifra alta no siempre es mejor: 
 puede ser un 480p inflado, y 60 fps, 30 repetidos. Esos casos se marcan como especiales.
 
 Todas se eligen para que más sea mejor: así el color dice lo mismo en cualquiera.
+
+Lo marcado para descartar no entra en la comparación: ya se ha decidido, y lo que interesa es cuál
+de los que quedan es mejor.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ APARTE = ", sin contar los casos especiales"
 
 Sospecha = Callable[[int], str | None]
 Marcas = dict[int, tuple[str, str]]
+Extremo = list[str | int | None]
+"""Su texto, su marca y el archivo que lo tiene, o None si es el mismo que se está mirando."""
 
 
 @dataclass
@@ -38,8 +43,8 @@ class Cifra:
     texto: str
     marca: str | None = None
     nota: str = ""
-    rango: list[list[str | None]] = field(default_factory=list)
-    """La menor y la mayor del grupo, con su marca; una sola si todas son iguales."""
+    rango: list[Extremo] = field(default_factory=list)
+    """La menor y la mayor de las que se comparan; una sola si todas son iguales."""
 
 
 @dataclass
@@ -55,19 +60,20 @@ class _Columna:
 
     def cifra(self, n: int) -> Cifra:
         nombre = f"{self.nombre} · {self.codecs[n]}" if self.codecs else self.nombre
-        return Cifra(self.clave, nombre, self.textos[n], *self.marcas.get(n, (None, "")), self._rango())
+        return Cifra(self.clave, nombre, self.textos[n], *self.marcas.get(n, (None, "")), self.rango(n))
 
-    def _rango(self) -> list[list[str | None]]:
+    def rango(self, n: int) -> list[Extremo]:
+        """Los extremos vistos desde el archivo `n`, que puede no estar entre los comparados."""
         if len(self.valores) < 2:
             return []
         extremos = dict.fromkeys((min(self.valores.values()), max(self.valores.values())))
-        return [self._extremo(v) for v in extremos]
+        return [self._extremo(v, n) for v in extremos]
 
-    def _extremo(self, valor: float) -> list[str | None]:
+    def _extremo(self, valor: float, visto_desde: int) -> Extremo:
         iguales = [n for n, v in self.valores.items() if v == valor]
         marcas = {self.marcas[n][0] for n in iguales if n in self.marcas}
         marca = next((m for m in (MAYOR, MENOR, ESPECIAL) if m in marcas), None)
-        return [self.textos[iguales[0]], marca]
+        return [self.textos[iguales[0]], marca, None if visto_desde in iguales else iguales[0]]
 
 
 def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int, list[Cifra]]:
@@ -76,11 +82,23 @@ def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int,
     if any(f.archivo.tipo == VIDEO for f in fichas):
         escalas = {p.archivo: p.tramos[0].escala for p in pistas}
         grupo = {n: f for n, f in grupo.items() if n in escalas}
-        columnas = _de_video(grupo, escalas)
     else:
-        columnas = _de_imagen(grupo)
-    columnas += _de_calidad(grupo)
-    return {n: [c.cifra(n) for c in columnas if n in c.valores] for n in grupo}
+        escalas = {}
+    columnas = _comparadas({n: f for n, f in grupo.items() if not f.descartado}, escalas)
+    cifras = {}
+    for n, ficha in grupo.items():
+        if ficha.descartado:
+            cifras[n] = [c.cifra(n) for c in _comparadas({n: ficha}, escalas) if n in c.valores]
+            rangos = {c.clave: c.rango(n) for c in columnas}
+            for cifra in cifras[n]:
+                cifra.rango = rangos[cifra.clave]
+        else:
+            cifras[n] = [c.cifra(n) for c in columnas if n in c.valores]
+    return cifras
+
+
+def _comparadas(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:
+    return (_de_video(grupo, escalas) if escalas else _de_imagen(grupo)) + _de_calidad(grupo)
 
 
 def _de_video(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:

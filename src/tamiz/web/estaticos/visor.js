@@ -4,7 +4,7 @@
    se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
    la proporción y el encuadre. */
 
-import { $, cifrasDeImagen, crear } from "./comun.js";
+import { $, cifrasDeImagen, crear, insignias } from "./comun.js";
 
 const CARGAS_A_LA_VEZ = 3;
 const PRECARGA_MAXIMA = 40;
@@ -91,7 +91,22 @@ function mostrar(capa) {
     c.tarjeta.classList.toggle("a-la-vista", c === capa);
   }
   cargar(capa);
+  // Los compilados solo necesitan videos: aquí ningún símbolo lleva a otra parte.
+  $("simbolos").replaceChildren(insignias(capa.archivo, () => {}));
   rotular();
+}
+
+/* Para llegar a una desde fuera de la rejilla. */
+export function mostrarImagen(id) {
+  const capa = capas.find((c) => c.archivo.id === id);
+  if (!capa) return;
+  mostrar(capa);
+  capa.tarjeta.scrollIntoView({ block: "nearest" });
+}
+
+/* Sus cifras han cambiado, pero la imagen es la misma. */
+export function refrescarVisor() {
+  if (vista) rotular();
 }
 
 function rotular() {

@@ -1,14 +1,16 @@
 import { arrastrable } from "./arrastre.js";
-import { botonCalculo } from "./calculo.js";
+import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
 import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias, intentar, mb, ocultarGlobo,
-  ordenar, pedir, recolocar, reflejable, reflejar } from "./comun.js";
+  ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar } from "./comun.js";
+import { bloquear } from "./espera.js";
 import { abrirAlguno, bautizar, cargarLista, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
-import { abrirPistas, cerrarPistas } from "./pistas.js";
+import { abrirPistas, cerrarPistas, mostrarPista, refrescarCifras } from "./pistas.js";
 import { ofrecerDestinos } from "./recortes.js";
-import { anunciar, conservarElegidos, elegible, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
-import { abrirVisor, cerrarVisor, enfocarTarjeta, reordenarVisor } from "./visor.js";
+import { anunciar, conservarElegidos, elegible, elegirSolo, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
+import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
+  reordenarVisor } from "./visor.js";
 import "./barras.js";
 
 let abierto = null;
@@ -83,18 +85,44 @@ const irAUso = (uso, fuente) => intentar(async () => {
 /* Un clip por intervalo. Devuelve si se han creado. */
 function crearClips(archivo, intervalos, destino) {
   const varios = intervalos.length > 1;
-  avisar(varios ? `Creando ${intervalos.length} clips…` : "Creando el clip…", true);
   return intentar(async () => {
-    const { grupo, rutas } = await pedir("/api/clips", {
-      archivo: archivo.id, intervalos, grupo: destino === "nuevo" ? null : Number(destino),
+    const { grupo, rutas } = await bloquear(varios ? "Creando los clips" : "Creando el clip", async (avanzar) => {
+      const cuerpo = { archivo: archivo.id, intervalos, grupo: destino === "nuevo" ? null : Number(destino) };
+      const hecho = await pedirConAvance("/api/clips", cuerpo,
+        ({ parte, van, total }) => avanzar(parte, varios ? `Clip ${van} de ${total}` : "Recortando"));
+      await cargarLista();
+      // Puede ser justo lo que le faltaba al compilado que se está viendo.
+      await abrir(abierto, true);
+      return hecho;
     });
+    // Después del bloqueo, que no deja escribir el nombre.
     if (destino === "nuevo") await bautizar(grupo);
-    else await cargarLista();
     const donde = nombreDe(grupo);
     avisar(varios ? `${rutas.length} clips creados en «${donde}».` : `Clip creado en «${donde}»: ${rutas[0]}`);
-    // Puede ser justo lo que le faltaba al compilado que se está viendo.
-    await abrir(abierto, true);
   });
+}
+
+/* Rehace los símbolos y las notas de los grupos que han cambiado, con lo que hay ahora en cada uno. */
+$("reevaluar").onclick = () => intentar(async () => {
+  const { evaluados, fallidos } = await bloquear("Volviendo a evaluar los grupos", async (avanzar) => {
+    const hecho = await pedirConAvance("/api/reevaluar", {},
+      ({ parte, van, total }) => { if (total) avanzar(parte, `${van} de ${total} archivos`); });
+    await cargarLista();
+    if (abierto !== null) await abrir(abierto, true);
+    return hecho;
+  });
+  const cuantos = evaluados === 1 ? "1 grupo evaluado de nuevo." : `${evaluados} grupos evaluados de nuevo.`;
+  if (fallidos.length) avisar(`${cuantos} No se pudo con ${fallidos.join(", ")}: vuelve a analizar el dataset.`);
+  else avisar(evaluados ? cuantos : "Todo estaba al día: ningún grupo ha cambiado desde la última evaluación.");
+});
+
+/* Desde la tarjeta de información de otro archivo: lo elige y lo pone a la vista. */
+function mostrarArchivo(id) {
+  const archivo = mostrados.find((a) => a.id === id);
+  if (!archivo) return; // La tarjeta puede ser de un video de otro grupo, visto desde un compilado.
+  elegirSolo(archivo);
+  mostrarImagen(id);
+  mostrarPista(id);
 }
 
 function tarjeta(a) {
@@ -104,7 +132,7 @@ function tarjeta(a) {
     crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos" }, ...cifrasDeImagen(a)),
+      crear("span", { className: "datos cifras" }, ...cifrasDeImagen(a)),
       crear("span", { className: "datos", textContent: a.motivo }))), a);
   nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
   alDobleClic(nodo, () => abrirFuera(a));
@@ -135,11 +163,39 @@ function abrirFuera(archivo) {
 
 async function decidir(descartar, conservar) {
   const ids = (archivos) => archivos.map((a) => a.id);
-  await pedir("/api/decidir", { descartar: ids(descartar), conservar: ids(conservar) });
+  const { rehechos } = await pedir("/api/decidir", { descartar: ids(descartar), conservar: ids(conservar) });
   for (const a of descartar) a.descartado = true;
   for (const a of conservar) a.descartado = false;
   [...descartar, ...conservar].forEach(reflejar);
   prepararLimpieza();
+  // Sin esperar: mientras se comparan de nuevo se puede seguir marcando.
+  intentar(() => compararDeNuevo(rehechos));
+}
+
+let comparacion = 0;
+/* Lo marcado no compite: al cambiar, cambia también quién es el mayor y el menor de los que quedan. */
+async function compararDeNuevo(rehechos) {
+  if (rehechos.length) {
+    // Estaba desactualizado: además de los colores, han cambiado las pistas y la nota.
+    await cargarLista();
+    await abrir(abierto, true);
+    return;
+  }
+  if (tipo === "compilado") return;
+  comparacion += 1;
+  const [numero, turno] = [abierto, comparacion];
+  const nuevo = await pedir(`/api/grupos/${numero}`);
+  // Se ha abierto otro o se ha vuelto a marcar: esta respuesta ya es vieja.
+  if (abierto !== numero || turno !== comparacion) return;
+  const cifras = new Map(nuevo.archivos.map((a) => [a.id, a.cifras]));
+  ocultarGlobo();
+  for (const a of mostrados) a.cifras = cifras.get(a.id) ?? a.cifras;
+  for (const nodo of $("rejilla").children) {
+    const archivo = mostrados.find((a) => a.id === Number(nodo.dataset.refleja));
+    nodo.querySelector(".cifras").replaceChildren(...cifrasDeImagen(archivo));
+  }
+  refrescarCifras();
+  refrescarVisor();
 }
 
 /* Limpieza del grupo abierto */
@@ -237,6 +293,7 @@ $("edicion").onsubmit = (e) => {
     titular((await pedir(`/api/grupos/${numero}`)).nombre, $("cuenta").textContent);
   });
 };
+iniciarCalculo(mostrarArchivo);
 iniciarSeleccion({ todos: () => mostrados, aviso: anunciar });
 recuadro($("tarjetas"), $("tarjetas"), () => mostrados);
 recuadro($("pistas"), $("recorrido"), () => mostrados);

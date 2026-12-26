@@ -47,7 +47,7 @@ Es la parte del proyecto que cambia, en minúsculas. Se omite si el cambio afect
 | `indexado` | Lectura de archivos, huellas e índice |
 | `analisis` | Búsqueda de copias, alineación, geometría y agrupación |
 | `calidad` | Nota, detalle real, comparativa, sugerencias y su explicación |
-| `grupos` | Edición de grupos, pistas, compilados y clips |
+| `grupos` | Edición y evaluación de grupos, pistas, compilados y clips |
 | `operaciones` | Papelera, cuarentena y deshacer |
 | `exportacion` | El manifiesto del dataset limpio |
 | `semantica` | Lo que usa redes neuronales |

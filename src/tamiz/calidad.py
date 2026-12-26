@@ -6,7 +6,7 @@ mismo: entre contenidos distintos, la nitidez habla de la escena y no del archiv
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 import cv2
@@ -14,14 +14,13 @@ import numpy as np
 
 from tamiz.configuracion import Calidad
 from tamiz.huellas import Caja
-from tamiz.medios import VIDEO, Metadatos
+from tamiz.medios import Metadatos
 
 EFICIENCIA_CODEC = {
     "av1": 2.0, "hevc": 1.6, "vp9": 1.5, "h264": 1.0, "vp8": 0.8, "mpeg4": 0.6,
     "mpeg2video": 0.4, "webp": 1.5, "heic": 1.8, "avif": 2.2, "jpg": 1.0, "jpeg": 1.0,
     "png": 0.25, "bmp": 0.05, "gif": 0.2,
 }
-BITS_POR_PIXEL_BUENO = {"video": 0.10, "imagen": 2.0}
 ESCALAS = (0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35, 0.3, 0.25)
 ERROR_RELATIVO = 0.035
 PENALIZACION_BANDAS = 0.1
@@ -50,13 +49,12 @@ class Nota:
     tope_fps: float
     detalle: float
     limpieza: float
-    compresion: float
     fluidez: float
     pesos: list[float]
 
     @property
     def total(self) -> float:
-        valores = (self.detalle, self.limpieza, self.compresion, self.fluidez)
+        valores = (self.detalle, self.limpieza, self.fluidez)
         return sum(v * p for v, p in zip(valores, self.pesos, strict=True))
 
 
@@ -83,7 +81,6 @@ class Medicion:
 
     pixeles: float = 0.0
     detalle: float = 1.0
-    compresion: float = 0.0
     fps: float = 0.0
     superposicion: float = 0.0
     encuadre: float = 1.0
@@ -104,8 +101,24 @@ class Medicion:
 
     @classmethod
     def desde_dict(cls, datos: dict[str, Any]) -> Medicion:
+        if "compresion" in datos:
+            datos = _sin_compresion(datos)
         partes = {"prueba": Prueba, "nota": Nota, "puesto": Puesto}
         return cls(**datos | {k: t(**datos[k]) for k, t in partes.items() if datos.get(k)})
+
+
+def _sin_compresion(datos: dict[str, Any]) -> dict[str, Any]:
+    """Los índices anteriores la contaban en la nota. Sus otras partes están guardadas: se rehace."""
+    datos = {k: v for k, v in datos.items() if k != "compresion"}
+    if datos.get("nota"):
+        nota = {k: v for k, v in datos["nota"].items() if k in {f.name for f in fields(Nota)}}
+        detalle, limpieza, _, fluidez = nota["pesos"]
+        total = detalle + limpieza + fluidez
+        nota["pesos"] = [p / total for p in (detalle, limpieza, fluidez)]
+        # El puesto se decidió con la nota de antes: ya no la explica.
+        datos |= {"nota": nota, "puesto": None}
+        datos["puntaje"] = Nota(**nota).total - PENALIZACION_ALTERADA * bool(datos.get("alterada"))
+    return datos
 
 
 def probar_detalle(fotograma: np.ndarray) -> Prueba:
@@ -141,28 +154,13 @@ def probar_detalle(fotograma: np.ndarray) -> Prueba:
     return Prueba(ESCALAS[-1], limite, errores)
 
 
-def bits_por_pixel(tipo: str, metadatos: Metadatos, tamano: int, fps_reales: float) -> float:
-    """Bits que recibe cada píxel, contando que unos códecs les sacan más partido que otros."""
-    pixeles = max(1, metadatos.ancho * metadatos.alto)
-    if tipo == VIDEO:
-        bits = metadatos.bitrate or tamano * 8 / max(metadatos.duracion, 0.1)
-        pixeles *= max(fps_reales, 1.0)
-    else:
-        bits = tamano * 8
-    return bits / pixeles * EFICIENCIA_CODEC.get(metadatos.codec, 1.0)
-
-
-def medir(
-    tipo: str, metadatos: Metadatos, tamano: int, caja: Caja, pruebas: list[Prueba], fps_reales: float
-) -> Medicion:
+def medir(metadatos: Metadatos, caja: Caja, pruebas: list[Prueba], fps_reales: float) -> Medicion:
     util = (caja[2] - caja[0]) * (caja[3] - caja[1])
-    bits = bits_por_pixel(tipo, metadatos, tamano, fps_reales)
     detalle = float(np.median([p.escala for p in pruebas]))
     return Medicion(
         superposicion=PENALIZACION_BANDAS * (1 - util),
         pixeles=metadatos.ancho * metadatos.alto * util,
         detalle=detalle,
-        compresion=min(1.0, bits / BITS_POR_PIXEL_BUENO[tipo]),
         fps=fps_reales,
         util=util,
         detalles=[p.escala for p in pruebas],
@@ -195,9 +193,7 @@ def desglosar(mediciones: list[Medicion], ajustes: Calidad) -> list[Nota]:
     mejor_nominal = max(nominales, default=1.0) or 1.0
     mejor_fps = max((m.fps for m in mediciones), default=0.0)
     tope_fps = min(mejor_fps, 30.0)
-    pesos = [
-        ajustes.peso_detalle, ajustes.peso_limpieza, ajustes.peso_compresion, ajustes.peso_fluidez
-    ]
+    pesos = [ajustes.peso_detalle, ajustes.peso_limpieza, ajustes.peso_fluidez]
     pesos = [p / sum(pesos) for p in pesos]
     notas = []
     for medicion, densidad, nominal in zip(mediciones, densidades, nominales, strict=True):
@@ -208,7 +204,7 @@ def desglosar(mediciones: list[Medicion], ajustes: Calidad) -> list[Nota]:
         limpieza = 0.0 if medicion.relleno else limpieza
         notas.append(Nota(
             densidad, mejor_densidad, nominal, mejor_nominal, tope_fps,
-            detalle, limpieza, medicion.compresion**0.5, fluidez, pesos,
+            detalle, limpieza, fluidez, pesos,
         ))
     return notas
 

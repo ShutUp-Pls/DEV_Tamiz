@@ -10,7 +10,11 @@
 <body>
 <aside>
   <header>
-    <h1>Tamiz</h1>
+    <div id="marca">
+      <h1>Tamiz</h1>
+      <button id="reevaluar" class="accion" aria-label="Volver a evaluar los grupos"
+        title="Volver a evaluar los grupos tal como están ahora: rehace los símbolos y las notas de los que han cambiado">↻</button>
+    </div>
     <p id="totales"></p>
     <div id="ajustes">
       <label>Ver <select id="filtro">
@@ -135,13 +139,19 @@
       </div>
       <div id="borde-visor" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
       <div id="visor" aria-label="Vista previa">
-        <p id="nombre"></p>
+        <div id="rotulo"><p id="nombre"></p><div id="simbolos"></div></div>
         <p id="detalles" class="datos"></p>
         <div id="marco"><div id="escenario"></div></div>
       </div>
     </div>
   </section>
 </main>
+<dialog id="espera" aria-labelledby="espera-titulo" closedby="none">
+  <div class="girando" aria-hidden="true"></div>
+  <h2 id="espera-titulo"></h2>
+  <progress id="espera-barra" max="1" aria-labelledby="espera-titulo"></progress>
+  <p id="espera-texto" class="datos" role="status"></p>
+</dialog>
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
 <div id="menu" popover></div>
 <div id="globo" role="tooltip" popover="manual"></div>

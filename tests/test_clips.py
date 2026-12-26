@@ -1,4 +1,5 @@
 import contextlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -102,15 +103,23 @@ def test_la_web_recorta_y_coteja(indice: Almacen):
     cuerpo = {"archivo": suma, "grupo": None, "intervalos": [[0, 2], [5, 7]]}
     assert cliente.post("/api/clips", json=cuerpo, base_url=BASE).status_code == 403
     r = cliente.post("/api/clips", json=cuerpo, base_url=BASE, headers={"Origin": BASE})
-    assert r.status_code == 200 and len(r.json["rutas"]) == 2
-    grupo = cliente.get(f"/api/grupos/{r.json['grupo']}", base_url=BASE).json
+    *pasos, ultimo = map(json.loads, r.text.splitlines())
+    partes = [p["parte"] for p in pasos]
+    assert partes == sorted(partes) and 0 <= partes[0] < partes[-1] < 1
+    assert {(p["van"], p["total"]) for p in pasos} == {(1, 2), (2, 2)}
+    hecho = ultimo["hecho"]
+    assert len(hecho["rutas"]) == 2
+    grupo = cliente.get(f"/api/grupos/{hecho['grupo']}", base_url=BASE).json
     assert [x["senas"][0]["clase"] for x in grupo["archivos"]] == ["duda", "duda"]
     assert all(x["usos"][0]["compilado"] == suma for x in grupo["archivos"])
+    cuerpo["intervalos"] = [[5, 5.1]]
+    r = cliente.post("/api/clips", json=cuerpo, base_url=BASE, headers={"Origin": BASE})
+    assert "al menos" in json.loads(r.text.splitlines()[-1])["error"]
 
 
 def test_con_cual_se_quedaria():
     def medicion(nota, pixeles=1e6, **mas):
-        return Medicion(pixeles=pixeles, puntaje=nota, fps=30, compresion=1, **mas)
+        return Medicion(pixeles=pixeles, puntaje=nota, fps=30, **mas)
 
     def juzgar(compilado, fuente):
         return cotejo.juzgar(compilado, fuente, True, AJUSTES)

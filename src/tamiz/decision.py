@@ -17,6 +17,9 @@ from tamiz.huellas import Firma
 CONSERVAR = "conservar"
 DESCARTAR = "descartar"
 
+SIN_COPIAS = "sin copias"
+"""El motivo de quien está solo: no hay con qué compararlo."""
+
 DISTANCIA_INEQUIVOCA = 3.0
 
 MEJOR, CALIDAD, ENCUADRE, PROPIO, DUDA = "mejor", "calidad", "encuadre", "propio", "duda"
@@ -36,7 +39,6 @@ class Miembro:
     archivo: int
     firma: Firma
     medicion: Medicion
-    tamano: int
     encaje_confirmado: bool = False
 
 
@@ -89,10 +91,7 @@ def decidir(
     puestos = valorar(miembros)
     for miembro, puesto in zip(miembros, puestos, strict=True):
         miembro.medicion.puesto = puesto
-    # Redondear deja que a igual calidad gane el archivo más ligero.
-    orden = sorted(
-        zip(miembros, puestos, strict=True), key=lambda x: (-round(x[1].valor, 2), x[0].tamano)
-    )
+    orden = sorted(zip(miembros, puestos, strict=True), key=lambda x: -x[1].valor)
     ordenados = [m for m, _ in orden]
     primero = ordenados[0]
     veredictos = [Veredicto(primero.archivo, CONSERVAR, "mejor copia del grupo", True)]

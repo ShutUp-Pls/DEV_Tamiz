@@ -7,7 +7,7 @@ import multiprocessing
 import os
 import threading
 from collections import Counter, OrderedDict, defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -23,7 +23,7 @@ from tamiz.almacen import COMPILADOS, Almacen, Archivo
 from tamiz.calidad import Medicion, Prueba
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR, DESCARTAR, Miembro, Veredicto, decidir
+from tamiz.decision import CONSERVAR, DESCARTAR, SIN_COPIAS, Miembro, Veredicto, decidir
 from tamiz.errores import ErrorConfiguracion, ErrorMedio
 from tamiz.huellas import COMPLETO, REGIONES, Firma, distancia
 from tamiz.indexado import firmar, receta, recorrer
@@ -87,7 +87,7 @@ def relacionar_todos(
         return [r for parte in avance for r in parte]
 
 
-def _firmas_de_plantillas(almacen: Almacen, configuracion: Configuracion) -> np.ndarray:
+def firmas_de_plantillas(almacen: Almacen, configuracion: Configuracion) -> np.ndarray:
     """Hashes de cortinillas y pantallas finales que no deben contar como contenido."""
     if not configuracion.extraccion.plantillas:
         return np.empty(0, np.uint64)
@@ -120,6 +120,8 @@ class Analizador:
         self._verificadas: dict[tuple[int, int], bool] = {}
         self._tomas: OrderedDict[tuple[int, float], Toma] = OrderedDict()
         self._cerrojo = threading.Lock()
+        self.al_medir: Callable[[], None] = lambda: None
+        """Se llama con cada archivo medido, para contar el avance."""
         self._centros: dict[int, float] = {}
         """Dónde medir los fps de cada archivo, si no es en su mitad."""
 
@@ -144,7 +146,7 @@ class Analizador:
 
     def _cargar(self) -> None:
         firmas = self.almacen.firmas(receta(self.configuracion.extraccion))
-        plantillas = _firmas_de_plantillas(self.almacen, self.configuracion)
+        plantillas = firmas_de_plantillas(self.almacen, self.configuracion)
         por_contenido: dict[str, list[Archivo]] = defaultdict(list)
         for archivo in self.almacen.archivos():
             if archivo.contenido in firmas and not archivo.error:
@@ -263,7 +265,7 @@ class Analizador:
             if len(grupo) == 1:
                 # Tampoco se juzga aquí un compilado: cuánto está cubierto cambia con cada archivo
                 # que entra o sale, y se calcula al consultarlo.
-                propia = Veredicto(grupo[0], CONSERVAR, "sin copias", True)
+                propia = Veredicto(grupo[0], CONSERVAR, SIN_COPIAS, True)
                 resultado = [(propia, Medicion())]
             else:
                 resultado = veredictos[tuple(grupo)]
@@ -274,12 +276,28 @@ class Analizador:
         )
         grupos.actualizar_editados(self.almacen, self.configuracion.calidad)
         finales = grupos.todos(self.almacen).values()
+        self._sellar(agrupacion, finales)
         resumen.archivos = sum(len(g.fichas) for g in finales)
         resumen.compilaciones = sum(len(g.fichas) for g in finales if g.de_compilados)
         resumen.estados = Counter(
             CONSERVAR if f.conviene else DESCARTAR for g in finales for f in g.fichas
         )
         return resumen
+
+    def _sellar(self, agrupacion: Agrupacion, finales: Collection[grupos.Grupo]) -> None:
+        """Da por evaluados los grupos que han quedado como se juzgaron: los editados pueden no serlo."""
+        juzgados = {
+            grupos.sello(
+                (self.archivos[n].contenido for n in grupo for _ in (n, *self.copias[n])),
+                self.configuracion,
+            )
+            for grupo in agrupacion.grupos
+        }
+        sellos = [
+            (g.numero, grupos.sello_de(g, self.configuracion)) for g in finales
+            if g.compite and len(g.fichas) > 1
+        ]
+        self.almacen.sellar([(n, sello) for n, sello in sellos if sello in juzgados])
 
     def _relaciones_firmes(self, agrupacion: Agrupacion) -> list[Relacion]:
         """Descarta las rechazadas y las dudosas que nadie comprobó entre grupos distintos."""
@@ -353,7 +371,7 @@ class Analizador:
         if confirmados:
             confirmados.add(referencia)
         miembros = [
-            Miembro(n, self.firmas[n], mediciones[n], self.archivos[n].tamano, n in confirmados)
+            Miembro(n, self.firmas[n], mediciones[n], n in confirmados)
             for n in grupo
         ]
 
@@ -372,10 +390,9 @@ class Analizador:
             centro = self._centros.get(numero)
             tasa = fps_reales(self.ruta(numero), archivo.metadatos, centro=centro)
         pruebas = [t.prueba for t in tomas] or [self._prueba_suelta(numero)]
-        return calidad.medir(
-            archivo.tipo, archivo.metadatos, archivo.tamano, self.firmas[numero].caja,
-            pruebas, tasa,
-        )
+        medicion = calidad.medir(archivo.metadatos, self.firmas[numero].caja, pruebas, tasa)
+        self.al_medir()
+        return medicion
 
     def _prueba_suelta(self, numero: int) -> Prueba:
         duracion = self.archivos[numero].metadatos.duracion
@@ -459,6 +476,42 @@ class Analizador:
             if referencia.relleno and medicion.encuadre > 0.9:
                 medicion.relleno = True
         return medicion
+
+
+def evaluar_aparte(
+    almacen: Almacen, configuracion: Configuracion, archivos: Sequence[Archivo],
+    relaciones: Mapping[tuple[str, str], Relacion], plantillas: np.ndarray, al_medir: Callable[[], None],
+) -> tuple[dict[str, tuple[Veredicto, Medicion]], list[Relacion]]:
+    """Juzga unos archivos de distinto contenido como si el análisis los hubiera reunido.
+
+    `relaciones` son las conocidas, por los contenidos de sus dos lados. Devuelve cada veredicto por
+    contenido y las relaciones que ha habido que buscar.
+    """
+    aparte = Analizador(almacen, configuracion)
+    aparte.al_medir = al_medir
+    for archivo in archivos:
+        firma = almacen.firma(archivo.contenido)
+        if firma is None:
+            raise ErrorMedio(f"falta la huella de {archivo.ruta}")
+        _ignorar_plantillas(firma, plantillas)
+        aparte.archivos.append(archivo)
+        aparte.firmas.append(firma)
+    for a, b in itertools.combinations(range(len(archivos)), 2):
+        directa = relaciones.get((archivos[a].contenido, archivos[b].contenido))
+        inversa = relaciones.get((archivos[b].contenido, archivos[a].contenido))
+        conocida = directa or (inversa and inversa.invertida())
+        if conocida:
+            aparte.relaciones[a, b] = replace(conocida, a=a, b=b)
+    previas = set(aparte.relaciones)
+    resultado = {
+        archivos[v.archivo].contenido: (v, medicion)
+        for v, medicion in aparte._evaluar(range(len(archivos)))
+    }
+    nuevas = [
+        replace(r, a=archivos[a].id, b=archivos[b].id) for (a, b), r in aparte.relaciones.items()
+        if r and (a, b) not in previas and aparte._verificadas.get((a, b), True)
+    ]
+    return resultado, nuevas
 
 
 def medir_par(

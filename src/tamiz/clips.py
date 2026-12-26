@@ -9,7 +9,8 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
-from collections.abc import Collection, Sequence
+import threading
+from collections.abc import Callable, Collection, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
@@ -29,21 +30,31 @@ COMUN_MINIMO_S = 0.5
 MAXIMO_A_COMPARAR = 60
 """Con más archivos en el grupo, lo demás queda para el siguiente análisis."""
 
+PARTE_DE_CORTAR = 0.8
+"""Lo que se lleva cortar cada clip, de lo que se tarda en total. El resto es indexarlo y medirlo."""
+
 Intervalo = tuple[float, float]
+Avance = Callable[[float, int, int], None]
+"""Recibe la parte hecha, de 0 a 1, qué clip va y cuántos son."""
 
 
 def crear(
     almacen: Almacen, ajustes: Configuracion, archivo: Archivo, intervalos: Sequence[Intervalo],
-    destino: int | None, cerrojo: AbstractContextManager,
+    destino: int | None, cerrojo: AbstractContextManager, avisar: Avance = lambda *_: None,
 ) -> tuple[int, list[str]]:
     """Un clip por intervalo, todos al mismo grupo. Devuelve cuál y las rutas.
 
     Recortar tarda: el cerrojo, que detiene las demás ediciones, solo se toma para darlos de alta.
     """
     _comprobar(almacen, archivo, intervalos, destino)
-    numero, rutas = destino, []
-    for intervalo in intervalos:
-        ruta = _cortar(almacen, archivo, intervalo)
+    numero, rutas, total = destino, [], len(intervalos)
+    for i, intervalo in enumerate(intervalos):
+        def avanzar(parte: float, i: int = i) -> None:
+            avisar((i + parte) / total, i + 1, total)
+
+        avanzar(0.0)
+        ruta = _cortar(almacen, archivo, intervalo, lambda x, f=avanzar: f(PARTE_DE_CORTAR * x))
+        avanzar(PARTE_DE_CORTAR)
         try:
             with cerrojo:
                 numero = _incorporar(almacen, ajustes, archivo, intervalo, ruta, numero)
@@ -70,7 +81,9 @@ def _comprobar(
         raise ErrorOperacion("Un clip no puede ir a un grupo de imágenes.")
 
 
-def _cortar(almacen: Almacen, archivo: Archivo, intervalo: Intervalo) -> Path:
+def _cortar(
+    almacen: Almacen, archivo: Archivo, intervalo: Intervalo, avisar: Callable[[float], None]
+) -> Path:
     """Escribe el clip en su sitio definitivo, sin pisar nada.
 
     Se recodifica, porque sin hacerlo solo se puede cortar en los fotogramas clave, que van cada
@@ -82,20 +95,34 @@ def _cortar(almacen: Almacen, archivo: Archivo, intervalo: Intervalo) -> Path:
     with tempfile.TemporaryDirectory(dir=almacen.directorio) as carpeta:
         provisional = Path(carpeta) / "clip.mp4"
         orden = [
-            "ffmpeg", "-v", "error", "-nostdin", *entrada, "-ss", f"{sobra:.3f}",
+            "ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", *entrada, "-ss", f"{sobra:.3f}",
             "-t", f"{fin - inicio:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
             "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
             "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             f"file:{provisional}",
         ]
-        try:
-            hecho = subprocess.run(orden, capture_output=True, timeout=TIEMPO_LIMITE_S, check=False)
-        except subprocess.TimeoutExpired as error:
-            raise ErrorMedio("se agotó el tiempo al recortar") from error
-        if hecho.returncode or not provisional.is_file():
+        if _seguir(orden, fin - inicio, avisar) or not provisional.is_file():
             raise ErrorMedio("ffmpeg no pudo recortar esa parte")
         return _colocar(provisional, origen, f"{_en_nombre(inicio)}-{_en_nombre(fin)}")
+
+
+def _seguir(orden: Sequence[str], segundos: float, avisar: Callable[[float], None]) -> int:
+    """Ejecuta ffmpeg y va contando por dónde va. Devuelve su código de salida."""
+    with subprocess.Popen(
+        orden, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    ) as proceso:
+        limite = threading.Timer(TIEMPO_LIMITE_S, proceso.kill)
+        limite.start()
+        try:
+            for linea in proceso.stdout or ():
+                clave, _, valor = linea.strip().partition("=")
+                # Al empezar todavía no lo sabe y escribe «N/A».
+                if clave == "out_time_us" and valor.lstrip("-").isdigit():
+                    avisar(min(1.0, max(0.0, int(valor) / 1e6 / segundos)))
+        finally:
+            limite.cancel()
+    return proceso.returncode
 
 
 def _incorporar(

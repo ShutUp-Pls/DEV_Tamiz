@@ -63,10 +63,10 @@ def test_fondo_borroso_es_relleno_y_escena_ampliada_no():
 
 
 def test_la_nota_premia_detalle_limpieza_y_castiga_lo_alterado():
-    buena = Medicion(pixeles=1e6, compresion=1, fps=30)
-    pequena = Medicion(pixeles=1e5, compresion=1, fps=30)
-    marcada = Medicion(pixeles=1e6, compresion=1, fps=30, superposicion=0.05)
-    reflejada = Medicion(pixeles=1e6, compresion=1, fps=30)
+    buena = Medicion(pixeles=1e6, fps=30)
+    pequena = Medicion(pixeles=1e5, fps=30)
+    marcada = Medicion(pixeles=1e6, fps=30, superposicion=0.05)
+    reflejada = Medicion(pixeles=1e6, fps=30)
     grupo = [buena, pequena, marcada, reflejada]
     calidad.marcar_alteradas(grupo, [False, False, False, True], [None] * 4)
     calidad.puntuar(grupo, Calidad())

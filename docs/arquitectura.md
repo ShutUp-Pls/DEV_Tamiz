@@ -45,6 +45,8 @@ Todo se mide contra una referencia del grupo y nunca entre contenidos distintos:
 - **Encuadre**: fracción de la escena visible, sin contar los fondos borrosos de relleno.
 - **Fluidez**: fotogramas únicos por segundo, no los declarados.
 
+La compresión no puntúa. Lo que estropea la imagen ya se nota en el detalle, y lo que no, solo cambia lo que ocupa el archivo. Los índices que la llevaban en la nota se corrigen al leerlos, porque guardan cada parte por separado.
+
 ### 6. Decisión (`decision`)
 
 Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad. Si la geometría no confirma que es copia, se conserva, pero no sirve de respaldo para descartar otras.
@@ -75,11 +77,21 @@ TS y MPEG no llevan índice y un salto cae entre dos fotogramas clave, donde aú
 
 Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate en los videos, resolución y peso en las imágenes, y en ambos el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
 
+Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo y de ella salió la sugerencia. Se calcula en cada consulta, así que al marcar basta con volver a pedir las cifras; solo si el grupo estaba congelado hay que actualizarlo antes.
+
 ### 10. Grupos editados (`grupos`)
 
 El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
 
 Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
+
+#### Volver a evaluar (`reevaluacion`)
+
+Actualizar no rehace las razones: para eso hay que comparar parejas que el análisis nunca puso juntas, y eso exige abrir los archivos. El botón general repite las etapas 5 y 6 con los miembros actuales de cada grupo, sin volver a agrupar. Las relaciones conocidas se aprovechan y las que faltan se buscan y se guardan, con lo que también se alinean las pistas.
+
+Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajustes que influyen. Si coincide, se salta. El sello se rompe al mover algo, aunque luego vuelva a su sitio, porque el motivo guardado ya no es el mismo.
+
+Esto y los clips son lo único lento que se pide desde la web. El servidor responde a la misma petición con una línea JSON por cada paso, sin tareas que consultar aparte.
 
 Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
 

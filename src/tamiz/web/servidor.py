@@ -5,15 +5,28 @@ Nada más toca el dataset.
 
 from __future__ import annotations
 
+import json
 import mimetypes
+import queue
 import threading
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path
 
 import cv2
 from flask import Flask, Response, abort, jsonify, request, send_file
 
-from tamiz import apertura, clips, compilados, cotejo, explicacion, grupos, registro, reproduccion
+from tamiz import (
+    apertura,
+    clips,
+    compilados,
+    cotejo,
+    explicacion,
+    grupos,
+    reevaluacion,
+    registro,
+    reproduccion,
+)
 from tamiz.almacen import Almacen, Archivo, Ficha
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
@@ -114,6 +127,31 @@ def _acotar_rango() -> None:
             request.environ["HTTP_RANGE"] = f"bytes={inicio}-{inicio + MAX_TROZO - 1}"
 
 
+def _contar_avance(tarea: Callable[[Callable[..., None]], dict]) -> Response:
+    """Responde mientras trabaja: una línea JSON por cada paso y, al final, el resultado o el error.
+
+    La tarea va en su propio hilo. Si se cierra la página acaba igual, sin dejar nada a medias.
+    """
+    lineas: queue.SimpleQueue[dict | None] = queue.SimpleQueue()
+
+    def trabajar() -> None:
+        try:
+            lineas.put({"hecho": tarea(lambda **paso: lineas.put(paso))})
+        except (ErrorOperacion, ErrorMedio) as error:
+            lineas.put({"error": str(error)})
+        except Exception:
+            _log.exception("Ha fallado una tarea larga")
+            lineas.put({"error": "Algo ha fallado. El detalle está en el registro de Tamiz."})
+        lineas.put(None)
+
+    def escribir() -> Iterator[str]:
+        while (linea := lineas.get()) is not None:
+            yield json.dumps(linea) + "\n"
+
+    threading.Thread(target=trabajar, daemon=True).start()
+    return Response(escribir(), mimetype="application/x-ndjson")
+
+
 def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = None) -> Flask:
     ajustes = ajustes or Configuracion()
     app = Flask(__name__, static_folder=str(_ESTATICOS), static_url_path="/estaticos")
@@ -126,6 +164,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     )
     turno = threading.Semaphore(4)
     edicion = threading.Lock()
+    reevaluando = threading.Lock()
 
     @app.before_request
     def proteger() -> None:
@@ -240,11 +279,33 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         datos = request.get_json()
         archivo, _ = buscar_archivo(int(datos["archivo"]))
         destino = datos.get("grupo")
+        numero = None if destino is None else int(destino)
         intervalos = [(float(inicio), float(fin)) for inicio, fin in datos["intervalos"]]
-        numero, rutas = clips.crear(
-            almacen, ajustes, archivo, intervalos, None if destino is None else int(destino), edicion
-        )
-        return jsonify(grupo=numero, rutas=rutas)
+
+        def crear_clips(avisar: Callable[..., None]) -> dict:
+            grupo, rutas = clips.crear(
+                almacen, ajustes, archivo, intervalos, numero, edicion,
+                lambda parte, va, total: avisar(parte=parte, van=va, total=total),
+            )
+            return {"grupo": grupo, "rutas": rutas}
+
+        return _contar_avance(crear_clips)
+
+    @app.post("/api/reevaluar")
+    def reevaluar() -> Response:
+        """Rehace las razones de los grupos que han cambiado, con sus miembros de ahora."""
+        def rehacer(avisar: Callable[..., None]) -> dict:
+            if not reevaluando.acquire(blocking=False):
+                raise ErrorOperacion("Ya se están volviendo a evaluar los grupos.")
+            try:
+                return asdict(reevaluacion.reevaluar(
+                    almacen, ajustes, edicion,
+                    lambda van, total: avisar(parte=van / max(total, 1), van=van, total=total),
+                ))
+            finally:
+                reevaluando.release()
+
+        return _contar_avance(rehacer)
 
     @app.get("/api/compilados/<int:compilado>/cotejo/<int:fuente>")
     def comparar_parte(compilado: int, fuente: int) -> Response:
@@ -304,14 +365,19 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
 
     @app.post("/api/decidir")
     def decidir() -> Response:
-        """Nada se descarta por defecto: solo lo que alguien marca, y se puede desmarcar."""
+        """Nada se descarta por defecto: solo lo que alguien marca, y se puede desmarcar.
+
+        Con cada cambio se vuelve a comparar el grupo, sin lo marcado. Si estaba desactualizado, sus
+        cifras estaban congeladas y hay que ponerlo antes al día: `rehechos` dice cuáles.
+        """
         datos = request.get_json()
         descartar, conservar = ([int(i) for i in datos.get(k, [])] for k in (DESCARTAR, CONSERVAR))
         for identificador in (*descartar, *conservar):
             buscar_archivo(identificador)
         with edicion:
             almacen.decidir(descartar, conservar)
-        return jsonify(ok=True)
+            rehechos = grupos.actualizar_los_de(almacen, [*descartar, *conservar], ajustes.calidad)
+        return jsonify(rehechos=rehechos)
 
     return app
 

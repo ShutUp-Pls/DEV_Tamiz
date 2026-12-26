@@ -30,7 +30,7 @@ def de_imagenes(clave, *imagenes):
         metadatos = Metadatos(ancho, alto, 0.0, 0.0, 0.0, v.get("codec", "jpg"))
         medicion = Medicion(ancho * alto if v.get("medida_real", True) else 0.0, v.get("detalle", 1.0))
         archivo = Archivo(n, f"{n}.jpg", "imagen", v.get("peso", 1_000_000), 0, str(n), metadatos)
-        fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, False, medicion))
+        fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, v.get("marcada", False), medicion))
     cifras = [{c.clave: c for c in propias}.get(clave) for propias in comparar(fichas).values()]
     return [c and c.marca for c in cifras], cifras
 
@@ -40,7 +40,7 @@ def test_las_imagenes_se_marcan_como_los_videos():
     estado, cifras = de_imagenes("resolucion", inflada, {}, pequena)
     assert estado == ["especial", "mayor", "menor"]
     assert "800×800" in cifras[0].nota and "sin contar" in cifras[1].nota
-    assert cifras[1].rango == [["500×500", "menor"], ["2000×2000", "especial"]]
+    assert cifras[1].rango == [["500×500", "menor", 2], ["2000×2000", "especial", 0]]
     assert de_imagenes("peso", {"peso": 3_000_000}, {}, {"peso": 200_000})[0] == ["mayor", None, "menor"]
     png = {"peso": 3_000_000, "codec": "png"}
     estado, cifras = de_imagenes("peso", png, {})
@@ -55,6 +55,24 @@ def test_el_porcentaje_de_detalle_engana_segun_el_tamano():
     assert "1.96 MP" in cifras[0].nota and "0.25 MP" in cifras[1].nota
     assert de_imagenes("efectivos", grande, pequena)[0] == ["mayor", "menor"]
     assert de_imagenes("detalle", {}, {"detalle": 0.7})[0] == ["mayor", "menor"]
+
+
+def test_lo_marcado_para_descartar_no_compite():
+    grande, media, pequena = {"medida": (2000, 2000)}, {}, {"medida": (500, 500)}
+    assert de_imagenes("resolucion", grande, media, pequena)[0] == ["mayor", None, "menor"]
+    estado, cifras = de_imagenes("resolucion", grande | {"marcada": True}, media, pequena)
+    assert estado == [None, "mayor", "menor"]
+    # Se ve lo suyo, frente a los que quedan; los demás ya no lo tienen de extremo.
+    assert cifras[0].texto == "2000×2000" and cifras[0].nota == ""
+    assert cifras[0].rango == [["500×500", "menor", 2], ["1000×1000", "mayor", 1]]
+    assert cifras[1].rango == [["500×500", "menor", 2], ["1000×1000", "mayor", None]]
+    # Tampoco sirve para decir que otra engaña.
+    inflada = {"medida": (2000, 2000), "detalle": 0.4}
+    assert de_imagenes("resolucion", inflada, media, pequena)[0] == ["especial", "mayor", "menor"]
+    estado = de_imagenes("resolucion", inflada, media | {"marcada": True}, pequena)[0]
+    assert estado == ["mayor", None, "menor"]
+    todas = de_imagenes("nota", *[x | {"marcada": True} for x in (grande, media)])[1]
+    assert all(x.marca is None and x.rango == [] for x in todas)
 
 
 def test_iguales_solas_o_sin_medir():

@@ -53,11 +53,17 @@ Lo que conviene **conservar** lleva un símbolo por cada razón, y puede llevar 
 | ? | Se queda por prudencia: falta una prueba o llegó al grupo sin compararse |
 | Película | La necesita un compilado. Es un botón: lleva a la parte que cubre, y si son varios deja elegir |
 
+Se ven en los televisores, en las pistas, en las tarjetas y en la vista previa de imágenes.
+
 Lo que no lleva ninguno se puede descartar, porque todo lo que muestra ya está en las señaladas, con calidad igual o mejor. Puede haber varias en un grupo: si la copia más nítida está recortada y otra peor muestra la escena entera, se quedan las dos. Lo mismo ocurre con dos fragmentos que se complementan.
 
-La nota de calidad no se fía de la resolución declarada: mide el detalle que hay de verdad (un 480p inflado a 1080p no engaña), los rótulos superpuestos, la compresión y los fotogramas únicos por segundo.
+La nota de calidad no se fía de la resolución declarada: mide el detalle que hay de verdad (un 480p inflado a 1080p no engaña), los rótulos superpuestos y los fotogramas únicos por segundo. Lo que ocupa o lo comprimido que esté un archivo se enseña, pero no cuenta.
 
 El botón **!** de cada archivo empieza con un cuadro para decidir de un vistazo: sus cifras y, debajo de cada una, la menor y la mayor del grupo. En todas, más es mejor, así que el color siempre dice lo mismo: verde la mayor, rojo la menor y azul las que engañan o parecen peores de lo que son. Después viene el cálculo completo, donde las mismas cifras llevan el mismo color: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps, un bitrate o un peso engañan.
+
+La menor y la mayor de cada cifra se pueden pulsar: la tarjeta pasa al archivo que la tiene y lo selecciona. La flecha ← vuelve al archivo del que partiste.
+
+Lo que marcas para descartar deja de compararse en ese momento: pierde los colores, y la mayor y la menor pasan a ser las de los que quedan. Si dudas, desmárcalo y vuelve a entrar en la comparación. La nota y los símbolos no cambian al marcar: siguen contando con todo el grupo.
 
 ## Revisar y limpiar
 
@@ -74,7 +80,9 @@ La lista de grupos se puede limitar a un tipo y ordenar por número, nombre, arc
 
 También puedes crear grupos, renombrarlos y mover archivos entre los del mismo tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados. Seleccionar no marca nada para descartar.
 
-Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻. Los grupos que edites o fijes se respetan en los análisis siguientes.
+Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻ o marques algo en ellos. Los grupos que edites o fijes se respetan en los análisis siguientes.
+
+Los símbolos hablan de los compañeros que tenía cada archivo al analizar. El botón **↻ junto a «Tamiz»** los rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada ni tocar lo marcado. Como tiene que abrirlos, puede tardar; mientras tanto la página queda bloqueada y una barra dice por dónde va.
 
 Hay tres grupos que existen siempre. **Videos en espera** e **Imágenes en espera** sirven para apartar archivos mientras decides: se ven sus medidas, pero no compiten, no llevan sugerencias y no se limpian. El tercero es **Compilados**.
 
@@ -114,7 +122,7 @@ La última pista, «Recortar clips», muestra todas las secciones, cubiertas o n
 - Ajusta los bordes con las asas, que se pegan a los de las secciones (Alt o la casilla «Imán» lo evitan), escribiendo los tiempos o con «Aquí», que usa el instante que se está viendo.
 - Con el teclado, sobre un asa o el intervalo: flechas para 0,1 s, con Mayús 1 s; AvPág y RePág van al borde siguiente y anterior; Intro lo reproduce y Supr lo quita.
 
-Después saca el intervalo de la pista y suéltalo en un grupo: «Videos en espera», cualquiera de videos, uno de compilados o «Nuevo grupo». También puedes elegirlo abajo y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno.
+Después saca el intervalo de la pista y suéltalo en un grupo: «Videos en espera», cualquiera de videos, uno de compilados o «Nuevo grupo». También puedes elegirlo abajo y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
 
 El clip es un MP4 nuevo junto al compilado, que no cambia, y lleva en el nombre los tiempos de los que sale. Se recodifica con una calidad muy alta, porque es la única forma de cortar en el fotograma exacto. Cuenta desde ese momento: si era lo que le faltaba al compilado, ya se puede disolver.
 

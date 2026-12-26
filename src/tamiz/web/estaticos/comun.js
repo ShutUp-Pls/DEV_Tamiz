@@ -26,6 +26,28 @@ export async function pedir(ruta, cuerpo) {
   return respuesta.json();
 }
 
+/* Como `pedir`, para lo que tarda: el servidor manda una línea por cada paso, que recibe `alAvanzar`, y
+   la última trae el resultado o el error. */
+export async function pedirConAvance(ruta, cuerpo, alAvanzar) {
+  const respuesta = await fetch(ruta, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
+  });
+  if (!respuesta.ok) throw new Error(`${ruta}: ${respuesta.status}`);
+  const lector = respuesta.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pendiente = "";
+  for (;;) {
+    const { done: acabado, value: texto } = await lector.read();
+    if (acabado) throw new Error("Se ha cortado la conexión con Tamiz antes de terminar.");
+    const lineas = (pendiente + texto).split("\n");
+    pendiente = lineas.pop();
+    for (const paso of lineas.map((linea) => JSON.parse(linea))) {
+      if (paso.error) throw new Error(paso.error);
+      if (paso.hecho) return paso.hecho;
+      alAvanzar(paso);
+    }
+  }
+}
+
 /* Devuelve si ha salido bien. */
 export async function intentar(accion) {
   try {

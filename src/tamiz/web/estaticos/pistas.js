@@ -70,6 +70,24 @@ export function cerrarPistas() {
   $("pistas").hidden = true;
 }
 
+/* Para llegar a una desde fuera: a la vista su pista y también su televisor. */
+export function mostrarPista(id) {
+  const lugar = enTeles.findIndex((p) => p.id === id);
+  if (lugar < 0) return;
+  const suPagina = Math.floor(lugar / porPagina);
+  if (suPagina !== pagina) irAPagina(suPagina);
+  $("carriles").querySelector(`[data-refleja="${id}"]`).scrollIntoView({ block: "nearest" });
+}
+
+/* Solo han cambiado las cifras: ni los videos ni las pistas se tocan. */
+export function refrescarCifras() {
+  for (const p of pistas) {
+    p.cifras = p.archivo.cifras;
+    $("carriles").querySelector(`[data-refleja="${p.id}"] .cifras`).replaceChildren(...cifrasDe(p));
+  }
+}
+
+const cifrasDe = (p) => enLinea(p.cifras.filter((c) => EN_LA_PISTA.includes(c.clave)));
 const situar = (nodo, inicio, fin, origen = 0, largo = total) => situarEn(nodo, inicio, fin, origen, largo);
 const soltar = (m) => soltarVideo(m.video);
 
@@ -82,13 +100,12 @@ function carril(p) {
   if (p.espejo) rasgos.push("espejo");
   if (!p.alineada) rasgos.push("sin alinear");
   if (corte) rasgos.push(ruta.slice(0, corte - 1));
-  const cifras = enLinea(p.cifras.filter((c) => EN_LA_PISTA.includes(c.clave)));
   const cabeza = crear("div", { className: "cabeza" },
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,
       crear("small", { textContent: rasgos.join(" · ") })),
     crear("div", { className: "controles" },
       insignias(p.archivo, acciones.irAUso), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
-    crear("small", { className: "cifras" }, ...cifras));
+    crear("small", { className: "cifras" }, ...cifrasDe(p)));
   cabeza.onpointerenter = () => {
     cabeza.title = [ruta, rasgos.join(" · "), describir(p.archivo), p.archivo.motivo].join("\n");
   };
@@ -343,9 +360,11 @@ new ResizeObserver(encajar).observe($("monitores"));
 
 deslizador($("zona"), { total: () => total, posicion: () => posicion, irA });
 // En una pestaña oculta el reloj se detiene, pero los videos no.
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) return;
+document.addEventListener("visibilitychange", () => { if (document.hidden) detener(); });
+document.addEventListener("detener", detener);
+
+function detener() {
   tocando = false;
   for (const m of monitores) m.video.pause();
   if (monitores.length) pintarCursor();
-});
+}

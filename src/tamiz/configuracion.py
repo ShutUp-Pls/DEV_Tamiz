@@ -12,6 +12,8 @@ from tamiz.errores import ErrorConfiguracion
 
 DIRECTORIO_TRABAJO = ".tamiz"
 ARCHIVO_CONFIGURACION = "tamiz.toml"
+RETIRADAS = {"calidad.peso_compresion"}
+"""Las que ya no hacen nada. Se aceptan para no romper un tamiz.toml que aún las lleve."""
 
 
 @dataclass
@@ -59,7 +61,6 @@ class Geometria:
 class Calidad:
     peso_detalle: float = 0.45
     peso_limpieza: float = 0.25
-    peso_compresion: float = 0.15
     peso_fluidez: float = 0.15
     superposicion_maxima: float = 0.10
 
@@ -97,6 +98,8 @@ def _aplicar(destino: Any, valores: dict[str, Any], prefijo: str = "") -> None:
     conocidos = {f.name for f in fields(destino)}
     for clave, valor in valores.items():
         nombre = f"{prefijo}{clave}"
+        if nombre in RETIRADAS:
+            continue
         if clave not in conocidos:
             raise ErrorConfiguracion(f"Opción desconocida: {nombre}")
         actual = getattr(destino, clave)

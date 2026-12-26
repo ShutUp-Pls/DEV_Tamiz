@@ -22,6 +22,13 @@ def pistas(almacen, numero):
     return {p["id"]: p for p in grupos.trazar(almacen, grupos.obtener(almacen, numero))}
 
 
+def sin_los_que_se_fueron(trazado):
+    """Las mismas cifras, pero un extremo que ya no está en el grupo no lleva a ninguna parte."""
+    for cifra in (c for p in trazado.values() for c in p["cifras"]):
+        cifra["rango"] = [[*e[:2], e[2] if e[2] in trazado else None] for e in cifra["rango"]]
+    return trazado
+
+
 def test_mover_congela_las_estadisticas_hasta_que_se_actualiza(almacen: Almacen):
     video, fragmento, b = (ficha(almacen, r) for r in ("ig/video.mp4", "x/fragmento.mp4", "x/b.mp4"))
     antes = pistas(almacen, video.grupo)
@@ -31,6 +38,8 @@ def test_mover_congela_las_estadisticas_hasta_que_se_actualiza(almacen: Almacen)
     # Lo que queda sigue como estaba; el recién llegado aún no se compara con nadie.
     despues = pistas(almacen, video.grupo)
     assert despues.keys() == antes.keys() - {fragmento.archivo.id}
+    del antes[fragmento.archivo.id]
+    antes = sin_los_que_se_fueron(antes)
     assert all(despues[n]["cifras"] == antes[n]["cifras"] for n in despues)
     llegado = pistas(almacen, b.grupo)[fragmento.archivo.id]
     assert not llegado["alineada"] and all(c["marca"] is None for c in llegado["cifras"])
@@ -49,7 +58,8 @@ def test_las_cifras_de_las_imagenes_tambien_se_congelan(almacen: Almacen):
     baja, foto = ficha(almacen, "foto_baja.jpg"), ficha(almacen, "foto.jpg")
     antes = pistas(almacen, foto.grupo)
     grupos.mover(almacen, baja.archivo.id, None)
-    assert pistas(almacen, foto.grupo) == {n: x for n, x in antes.items() if n != baja.archivo.id}
+    del antes[baja.archivo.id]
+    assert pistas(almacen, foto.grupo) == sin_los_que_se_fueron(antes)
     (sola,) = pistas(almacen, ficha(almacen, "foto_baja.jpg").grupo).values()
     assert all(c["marca"] is None for c in sola["cifras"])
     grupos.actualizar(almacen, foto.grupo, Calidad())

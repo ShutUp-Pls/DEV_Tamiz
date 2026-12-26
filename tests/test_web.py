@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 import pytest
@@ -97,6 +98,48 @@ def test_nada_sale_marcado_y_se_marca_y_desmarca(cliente, almacen: Almacen):
     assert decidir(conservar=list(antes)) == 200
     assert not any(a["descartado"] for a in archivos().values())
     assert decidir(descartar=[99999]) == 404
+
+
+def test_marcar_pone_al_dia_las_cifras_del_grupo(cliente, almacen: Almacen):
+    f = {x.archivo.ruta: x for x in almacen.fichas()}
+    entero, marca = f["ig/video.mp4"], f["tiktok/marca.mp4"]
+    baja = f["tiktok/video.mp4"].archivo.id
+
+    def decidir(**cuerpo):
+        return cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN).json
+
+    def resoluciones():
+        r = cliente.get(f"/api/grupos/{entero.grupo}", base_url=BASE).json
+        return {a["id"]: a["cifras"][1]["marca"] for a in r["archivos"]}
+
+    assert resoluciones()[baja] == "menor"
+    assert decidir(descartar=[baja]) == {"rehechos": []}
+    assert set(resoluciones().values()) == {None}, "las que quedan miden lo mismo"
+    assert entero.grupo not in almacen.ediciones(), "marcar no cuenta como editar el grupo"
+    assert decidir(conservar=[baja]) == {"rehechos": []} and resoluciones()[baja] == "menor"
+    # Tras un traslado las cifras están congeladas: marcar las rehace.
+    cuerpo = {"archivos": [marca.archivo.id], "grupo": None}
+    cliente.post("/api/mover", json=cuerpo, base_url=BASE, headers=ORIGEN)
+    assert decidir(descartar=[baja]) == {"rehechos": [entero.grupo]}
+    assert set(resoluciones().values()) == {None}
+
+
+def test_reevaluar_desde_la_web(cliente, almacen: Almacen):
+    def reevaluar():
+        r = cliente.post("/api/reevaluar", json={}, base_url=BASE, headers=ORIGEN)
+        return [json.loads(x) for x in r.text.splitlines()]
+
+    assert cliente.post("/api/reevaluar", json={}, base_url=BASE).status_code == 403
+    assert reevaluar()[-1] == {"hecho": {"evaluados": 0, "fallidos": []}}
+    foto = next(f for f in almacen.fichas() if f.archivo.ruta == "foto_baja.jpg")
+    cuerpo = {"archivos": [foto.archivo.id], "grupo": None}
+    nuevo = cliente.post("/api/mover", json=cuerpo, base_url=BASE, headers=ORIGEN).json["grupo"]
+    *pasos, ultimo = reevaluar()
+    assert [p["van"] for p in pasos] == sorted(p["van"] for p in pasos)
+    assert (pasos[0]["parte"], pasos[-1]["parte"]) == (0, 1)
+    assert ultimo["hecho"]["evaluados"] == 2
+    (sola,) = cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"]
+    assert sola["motivo"] == "sin copias"
 
 
 def test_limpiar_un_grupo_desde_la_web(cliente, almacen: Almacen, dataset, papelera):

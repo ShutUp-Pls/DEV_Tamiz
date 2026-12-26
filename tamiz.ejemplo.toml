@@ -37,7 +37,6 @@ parecido_minimo = 0.65     # más alto, menos falsos positivos y menos rescates
 [calidad]                  # pesos relativos de la nota
 peso_detalle = 0.45
 peso_limpieza = 0.25
-peso_compresion = 0.15
 peso_fluidez = 0.15
 superposicion_maxima = 0.10
 

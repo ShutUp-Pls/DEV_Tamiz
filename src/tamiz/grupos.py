@@ -5,7 +5,8 @@ con sus miembros y deja de depender de eso: conserva número, nombre y contenido
 
 Mover o quitar un archivo no recalcula nada. Lo que cada archivo mide por sí solo no cambia, y lo que
 depende del grupo (pistas, cifras que destacan, nota) se congela como estaba hasta que se
-pide actualizarlo.
+pide actualizarlo. Las razones para conservar cada uno sí exigen volver a mirar los archivos: de
+eso se encarga `reevaluacion`.
 
 Tres grupos existen siempre. En dos se dejan videos e imágenes en espera, sin que compitan: solo se ve
 lo que mide cada uno. En el tercero caen los compilados, que se rigen por `compilados`.
@@ -16,8 +17,9 @@ from __future__ import annotations
 import itertools
 import json
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, astuple, dataclass
+from hashlib import sha256
 
 from tamiz import calidad, compilados, operaciones
 from tamiz.alineacion import Relacion
@@ -32,7 +34,7 @@ from tamiz.almacen import (
 from tamiz.calidad import Medicion
 from tamiz.comparativa import Cifra, comparar
 from tamiz.compilados import COMPILADO
-from tamiz.configuracion import Calidad
+from tamiz.configuracion import Calidad, Configuracion
 from tamiz.decision import CONSERVAR, tramos_de
 from tamiz.errores import ErrorOperacion
 from tamiz.medios import IMAGEN, VIDEO
@@ -40,6 +42,8 @@ from tamiz.pistas import Pista, Tramo, ordenar_pistas
 
 LARGO_MAXIMO = 80
 COBERTURA_SIN_ANALISIS = 0.9
+REGLAS = 1
+"""Se sube al cambiar cómo se puntúa o se decide: así los grupos ya evaluados se vuelven a evaluar."""
 POR_DEFECTO = {
     VIDEOS_EN_ESPERA: ("Videos en espera", VIDEO),
     IMAGENES_EN_ESPERA: ("Imágenes en espera", IMAGEN),
@@ -295,6 +299,40 @@ def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
     almacen.guardar_edicion(edicion)
 
 
+def actualizar_los_de(almacen: Almacen, archivos: Collection[int], ajustes: Calidad) -> list[int]:
+    """Los grupos desactualizados que contienen alguno. Los demás ya están al día."""
+    pedidos = set(archivos)
+    numeros = [
+        g.numero for g in todos(almacen).values()
+        if g.desactualizado and any(f.archivo.id in pedidos for f in g.fichas)
+    ]
+    for numero in numeros:
+        actualizar(almacen, numero, ajustes)
+    return numeros
+
+
+def sello(contenidos: Iterable[str], ajustes: Configuracion) -> str:
+    """Resume de qué dependen las razones de un grupo: si no cambia, evaluarlo daría lo mismo."""
+    datos = (REGLAS, sorted(contenidos), astuple(ajustes.calidad), astuple(ajustes.decision))
+    return sha256(repr(datos).encode()).hexdigest()
+
+
+def sello_de(grupo: Grupo, ajustes: Configuracion) -> str:
+    return sello((f.archivo.contenido for f in grupo.fichas), ajustes)
+
+
+def asentar(
+    almacen: Almacen, grupo: Grupo, relaciones: Iterable[Relacion], ajustes: Configuracion
+) -> None:
+    """Guarda lo que se acaba de evaluar del grupo, que queda al día."""
+    almacen.agregar_relaciones(relaciones)
+    almacen.guardar_medidas(grupo.fichas)
+    if grupo.edicion:
+        grupo.edicion.desactualizado, grupo.edicion.congelado = False, None
+        almacen.guardar_edicion(grupo.edicion)
+    almacen.sellar([(grupo.numero, sello_de(grupo, ajustes))])
+
+
 def sin_respaldo(almacen: Almacen, grupo: Grupo) -> list[Ficha]:
     """Lo que habría que volver a conservar porque ya no está la copia por la que sobraba.
 
@@ -349,6 +387,9 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
         return [_sin_comparar(f) for f in grupo.fichas]
     if grupo.desactualizado and grupo.edicion and grupo.edicion.congelado is not None:
         previas = [p for p in json.loads(grupo.edicion.congelado) if p["id"] in fichas]
+        for extremo in (e for p in previas for c in p["cifras"] for e in c.get("rango", [])):
+            # El que la tenía puede haberse ido, y antes no se guardaba quién era.
+            extremo[2:] = [extremo[2] if len(extremo) > 2 and extremo[2] in fichas else None]
         llegados = fichas.keys() - {p["id"] for p in previas}
         return [_completar(p, fichas[p["id"]]) for p in previas] + [
             _sin_comparar(f) for n, f in fichas.items() if n in llegados
@@ -408,6 +449,7 @@ def _congelar(almacen: Almacen, grupo: Grupo) -> None:
         edicion.congelado = json.dumps(trazar(almacen, grupo))
     edicion.desactualizado = True
     almacen.guardar_edicion(edicion)
+    almacen.romper_sello(grupo.numero)
 
 
 def _a_dict(archivo: int, cifras: Sequence[Cifra], pista: Pista | None = None) -> dict:

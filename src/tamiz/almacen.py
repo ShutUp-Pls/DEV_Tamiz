@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS miembros (
     grupo INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS fijados (grupo INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS evaluados (grupo INTEGER PRIMARY KEY, sello TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS grupos_de_compilados (grupo INTEGER PRIMARY KEY);
 INSERT OR IGNORE INTO grupos_de_compilados VALUES ({COMPILADOS});
 CREATE TABLE IF NOT EXISTS operaciones (
@@ -151,6 +152,9 @@ class Consultas:
     FIJADOS = "SELECT grupo FROM fijados"
     FIJAR = "INSERT OR IGNORE INTO fijados VALUES (?)"
     SOLTAR = "DELETE FROM fijados WHERE grupo = ?"
+    SELLOS = "SELECT grupo, sello FROM evaluados"
+    SELLAR = "INSERT OR REPLACE INTO evaluados VALUES (?, ?)"
+    ROMPER_SELLO = "DELETE FROM evaluados WHERE grupo = ?"
     GRUPOS_DE_COMPILADOS = "SELECT grupo FROM grupos_de_compilados"
     MARCAR_COMPILADOS = "INSERT OR IGNORE INTO grupos_de_compilados VALUES (?)"
     DESMARCAR_COMPILADOS = "DELETE FROM grupos_de_compilados WHERE grupo = ?"
@@ -168,6 +172,7 @@ class Consultas:
     FIRMA = "SELECT datos FROM firmas WHERE contenido = ?"
     TRASLADAR = "UPDATE veredictos SET grupo = ?, motivo = ? WHERE archivo = ?"
     RENUMERAR = "UPDATE veredictos SET grupo = ? WHERE grupo = ?"
+    RENUMERAR_SELLO = "UPDATE OR REPLACE evaluados SET grupo = ? WHERE grupo = ?"
     GUARDAR_MEDIDA = """
         UPDATE veredictos SET estado = ?, motivo = ?, representante = ?, medicion = ? WHERE archivo = ?
     """
@@ -359,6 +364,7 @@ class Almacen:
         with self._conexion() as c:
             c.execute("DELETE FROM relaciones")
             c.execute("DELETE FROM veredictos")
+            c.execute("DELETE FROM evaluados")
             c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
             c.executemany(Consultas.GUARDAR_VEREDICTO, [
                 (archivo, grupo, estado, motivo, int(representante), json.dumps(asdict(medicion)))
@@ -369,6 +375,9 @@ class Almacen:
         if archivo is None:
             return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES)]
         return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES_DE, archivo, archivo)]
+
+    def agregar_relaciones(self, relaciones: Iterable[Relacion]) -> None:
+        self._escribir(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
 
     def relaciones_de_compilados(self) -> list[Relacion]:
         return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES_DE_COMPILADOS)]
@@ -428,6 +437,16 @@ class Almacen:
     def fijar(self, grupo: int, fijado: bool) -> None:
         self._escribir(Consultas.FIJAR if fijado else Consultas.SOLTAR, [(grupo,)])
 
+    def sellos(self) -> dict[int, str]:
+        """Con qué contenido se evaluó cada grupo por última vez (véase `grupos.sellar`)."""
+        return {f["grupo"]: f["sello"] for f in self._leer(Consultas.SELLOS)}
+
+    def sellar(self, sellos: Iterable[tuple[int, str]]) -> None:
+        self._escribir(Consultas.SELLAR, sellos)
+
+    def romper_sello(self, grupo: int) -> None:
+        self._escribir(Consultas.ROMPER_SELLO, [(grupo,)])
+
     def grupos_de_compilados(self) -> set[int]:
         return {f["grupo"] for f in self._leer(Consultas.GRUPOS_DE_COMPILADOS)}
 
@@ -449,6 +468,7 @@ class Almacen:
 
     def renumerar_grupo(self, viejo: int, nuevo: int) -> None:
         self._escribir(Consultas.RENUMERAR, [(nuevo, viejo)])
+        self._escribir(Consultas.RENUMERAR_SELLO, [(nuevo, viejo)])
 
     def guardar_medidas(self, fichas: Iterable[Ficha]) -> None:
         self._escribir(Consultas.GUARDAR_MEDIDA, [

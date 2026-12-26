@@ -510,9 +510,11 @@ $("linea-compilado").addEventListener("wheel", (e) => {
   else return;
   e.preventDefault();
 }, { passive: false });
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) return;
+document.addEventListener("visibilitychange", () => { if (document.hidden) detener(); });
+document.addEventListener("detener", detener);
+
+function detener() {
   tocando = false;
   guia?.pause();
   for (const { video } of fuentesVivas.values()) video.pause();
-});
+}

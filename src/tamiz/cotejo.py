@@ -19,7 +19,6 @@ from tamiz.pistas import con_segmentos
 COMPILADO, FUENTE = "compilado", "fuente"
 ROTULOS_VISIBLES = 0.01
 DIFERENCIA_DE_ENCUADRE = 0.95
-DIFERENCIA_DE_COMPRESION = 0.1
 
 
 @dataclass
@@ -91,6 +90,4 @@ def _ventajas(uno: Medicion, otro: Medicion) -> list[str]:
         ventajas.append(f"más encuadre (el otro muestra el {texto_pct(otro.encuadre / uno.encuadre)})")
     if otro.fps < FPS_EQUIVALENTES * uno.fps:
         ventajas.append(f"más fluido ({uno.fps:.0f} fps distintos frente a {otro.fps:.0f})")
-    if uno.compresion**0.5 - otro.compresion**0.5 > DIFERENCIA_DE_COMPRESION:
-        ventajas.append("menos comprimido")
     return ventajas
