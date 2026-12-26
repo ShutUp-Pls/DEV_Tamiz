@@ -22,6 +22,7 @@ from itertools import combinations
 from pathlib import Path
 
 from tamiz import configuracion
+from tamiz.almacen import COMPILADOS
 
 MARCA = (
     "drawbox=x=iw*0.04:y=ih*0.05:w=iw*0.26:h=ih*0.11:color=white@0.85:t=fill,"
@@ -178,11 +179,11 @@ def medir(destino: Path, neuronal: bool) -> None:
     descartados = [
         f.archivo.ruta for f in fichas if "original" in f.archivo.ruta and f.sugerencia == "descartar"
     ]
-    hallazgo = sum("compilación" in f.motivo for f in fichas if "compilacion" in f.archivo.ruta)
+    hallazgo = sum(f.grupo == COMPILADOS for f in fichas if "compilacion" in f.archivo.ruta)
     total = sum("compilacion" in f.archivo.ruta for f in fichas)
     sys.stdout.write(
         f"representantes: {dict(sorted(elegidas.items(), key=lambda x: -x[1]))}\n"
-        f"originales descartados: {descartados}\ncompilaciones reconocidas: {hallazgo}/{total}\n"
+        f"originales descartados: {descartados}\ncompilados reconocidos: {hallazgo}/{total}\n"
     )
 
 

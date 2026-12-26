@@ -16,7 +16,12 @@ def cliente(almacen: Almacen):
 
 
 def test_lista_y_detalla_grupos(cliente):
-    grupos = cliente.get("/api/grupos", base_url=BASE).json
+    todos = cliente.get("/api/grupos", base_url=BASE).json
+    assert [(g["grupo"], g["tipo"], g["archivos"]) for g in todos if g["porDefecto"]] == [
+        (-3, "compilado", 0), (-2, "imagen", 0), (-1, "video", 0)
+    ]
+    assert cliente.get("/api/grupos/-1", base_url=BASE).json["archivos"] == []
+    grupos = [g for g in todos if not g["porDefecto"]]
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
     assert sorted(g["tipo"] for g in grupos) == ["imagen", "video", "video"]
     detalle = cliente.get(f"/api/grupos/{grupos[0]['grupo']}", base_url=BASE).json
@@ -43,7 +48,7 @@ def test_la_direccion_de_una_miniatura_es_de_un_solo_contenido(cliente, almacen:
     for g in grupos:
         for a in cliente.get(f"/api/grupos/{g['grupo']}", base_url=BASE).json["archivos"]:
             vistas[a["id"]] = a["miniatura"]
-    assert {g["portada"] for g in grupos} <= set(vistas.values())
+    assert {g["portada"] for g in grupos if g["archivos"]} <= set(vistas.values())
     for numero, direccion in vistas.items():
         assert direccion.endswith(almacen.archivo(numero).contenido)
     uno, otro = list(vistas)[:2]
@@ -119,9 +124,17 @@ def test_lo_que_un_indice_antiguo_dejo_por_revisar_se_conserva(cliente, almacen:
         )
     unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
     assert unico.sugerencia == "conservar"
-    # Una compilación con sus fuentes a salvo sigue a la vista, con su propia pista.
-    assert unico.grupo in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
-    assert len(cliente.get(f"/api/grupos/{unico.grupo}", base_url=BASE).json["pistas"]) == 1
+
+
+def test_los_compilados_de_un_indice_antiguo_se_reunen(cliente, almacen: Almacen):
+    """Antes cada uno tenía su propio grupo, y solo se distinguían por el motivo."""
+    unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
+    with sqlite3.connect(almacen.directorio / "indice.db") as c:
+        c.execute("UPDATE veredictos SET motivo = 'compilación; el 40 % no está en otros archivos' "
+                  "WHERE archivo = ?", (unico.archivo.id,))
+    Almacen(almacen.raiz)
+    grupo = cliente.get("/api/grupos/-3", base_url=BASE).json
+    assert [a["ruta"] for a in grupo["archivos"]] == ["x/unico.mp4"]
 
 
 def test_las_pistas_situan_el_fragmento_y_marcan_el_espejo(cliente, almacen: Almacen):
@@ -161,7 +174,8 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     nuevo = enviar("/api/grupos").json["grupo"]
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
-        "desactualizado": False, "recuperable": 0,
+        "desactualizado": False, "recuperable": 0, "fijado": False, "porDefecto": False,
+        "enEspera": False, "sobran": 0,
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []
     assert enviar(f"/api/grupos/{nuevo}/renombrar", nombre="Fotos").status_code == 200

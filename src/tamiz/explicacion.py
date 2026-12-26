@@ -62,6 +62,8 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
     es_video = ficha.archivo.tipo == VIDEO
     del_grupo = {p["id"]: {c["clave"]: c for c in p["cifras"]} for p in grupos.trazar(almacen, grupo)}
     cifras = del_grupo[archivo]
+    if not grupo.compite:
+        return _sin_comparar(almacen, grupo, ficha, cifras)
     apartados = [_sugerencia(almacen, ficha, ajustes, del_grupo)]
     if ficha.medicion.pixeles:
         apartados += [
@@ -74,17 +76,39 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
         if es_video:
             apartados.append(_duracion(ficha, cifras))
     return {
-        "ruta": ficha.archivo.ruta, "sugerido": ficha.sugerencia == CONSERVAR,
+        "ruta": ficha.archivo.ruta, "sugerido": ficha.conviene,
         "avisos": _avisos(grupo, ficha), "cuadro": [cifras[c] for c in CUADRO if c in cifras],
-        "apartados": [
-            {
-                "titulo": a.titulo, "resultado": _trocear(a.resultado),
-                "lineas": [_trocear(x) for x in a.lineas],
-                "tabla": [[_trocear(x) for x in fila] for fila in a.tabla],
-            }
-            for a in apartados
-        ],
+        "apartados": _presentar(apartados),
     }
+
+
+def _sin_comparar(almacen: Almacen, grupo: Grupo, ficha: Ficha, cifras: Cifras) -> dict:
+    """Lo que se midió del archivo por sí solo, sin nota ni sugerencia."""
+    avisos = ["Es un compilado: lo que cuenta es qué partes suyas están en otros videos."
+              if grupo.de_compilados else "En este grupo no se compara nada: son sus propias medidas."]
+    apartados = []
+    if ficha.medicion.pixeles:
+        apartados = [_detalle(almacen, ficha, cifras), _compresion(ficha, cifras)]
+        if ficha.archivo.tipo == VIDEO:
+            apartados.insert(1, _fotogramas(ficha, cifras))
+    else:
+        avisos += _avisos(grupo, ficha)
+    return {
+        "ruta": ficha.archivo.ruta, "sugerido": None, "avisos": avisos,
+        "cuadro": [cifras[c] for c in CUADRO if c in cifras and c != "nota"],
+        "apartados": _presentar(apartados),
+    }
+
+
+def _presentar(apartados: list[Apartado]) -> list[dict]:
+    return [
+        {
+            "titulo": a.titulo, "resultado": _trocear(a.resultado),
+            "lineas": [_trocear(x) for x in a.lineas],
+            "tabla": [[_trocear(x) for x in fila] for fila in a.tabla],
+        }
+        for a in apartados
+    ]
 
 
 def _tinte(texto: str, cifras: Cifras, clave: str) -> str:
@@ -142,8 +166,8 @@ def _zona_util(ficha: Ficha) -> float:
 
 def _conclusion(cifras: Cifras, clave: str) -> list[str]:
     """La misma nota que se lee al pasar el ratón por la cifra."""
-    if clave not in cifras:
-        return []
+    if clave not in cifras or not cifras[clave]["rango"]:
+        return []  # No hay con qué compararla.
     if not cifras[clave]["marca"]:
         return ["No destaca: ni es la mayor ni la menor del grupo, o todas son iguales."]
     nota = cifras[clave]["nota"].replace("engaña: ", "engaña, porque ")
@@ -155,7 +179,7 @@ def _sugerencia(
 ) -> Apartado:
     limites, m = ajustes.decision, ficha.medicion
     cifras = del_grupo[ficha.archivo.id]
-    lineas = [f"Motivo: {ficha.motivo}."]
+    lineas = [f"Motivo: {ficha.razon}."]
     if m.puesto:
         p = m.puesto
         lineas.append(
@@ -173,7 +197,7 @@ def _sugerencia(
     if tabla:
         lineas.append("Frente a las otras que se sugiere conservar:")
     return Apartado(
-        "Sugerencia", "★ conservar" if ficha.sugerencia == CONSERVAR else "se puede descartar",
+        "Sugerencia", "★ conservar" if ficha.conviene else "se puede descartar",
         lineas, tabla,
     )
 

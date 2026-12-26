@@ -34,7 +34,7 @@ Las relaciones firmes unen directamente. Las dudosas (poco contraste, pocos segu
 
 La confirmación superpone un fotograma sobre otro (SIFT + RANSAC) y compara **lo que se mueve**. Sin ese matiz, dos videos distintos en la misma plantilla pasarían por copias.
 
-Las compilaciones se detectan aparte y no unen grupos. En los prototipos, una sola compilación fundía todas sus fuentes en un grupo.
+Los compilados se detectan aparte y no unen grupos, tampoco los que alguien señaló a mano. En los prototipos, uno solo fundía todas sus fuentes en un grupo.
 
 ### 5. Calidad (`calidad`, `geometria`)
 
@@ -73,7 +73,19 @@ El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambi
 
 Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe «todos menos ★».
 
-### 11. Explicación (`explicacion`)
+Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
+
+### 11. Compilados (`compilados`)
+
+Ser un compilado es propio del grupo, no del archivo: basta con moverlo para corregir al análisis, y un grupo nunca mezcla las dos cosas.
+
+La cobertura sale de las relaciones ya guardadas. De cada grupo se toma la copia que más segundos cubre y, después, solo las que añadan al menos uno. Con todas se parte el compilado en secciones; donde coinciden dos fuentes manda la del tramo más largo. Lo que no cubre nadie es un hueco, salvo que dure menos de un segundo o que las huellas digan que ahí no hay imagen.
+
+A diferencia de las estadísticas de un grupo, esto no se guarda ni se congela: se rehace en cada consulta. Una fuente que se mueve, se marca o va a la papelera deja de cubrir al instante, y el servidor lo vuelve a comprobar antes de disolver nada. Un compilado tampoco sirve de respaldo para descartar un video: dejaría a cada uno dependiendo del otro.
+
+En el navegador manda el video del compilado y la fuente lo sigue. La de la sección siguiente ya está cargada y en su sitio, para que el cambio no se note.
+
+### 12. Explicación (`explicacion`)
 
 El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los de las tarjetas y las pistas: no pueden contradecirse.
 
@@ -87,7 +99,7 @@ Es opcional y nunca decide sola.
 
 ## Exportación sin fugas
 
-Lo que comparte contenido forma una **familia** y cae siempre en la misma partición, incluidas las compilaciones con sus fuentes. El reparto depende del contenido y no del azar: no cambia al reordenar archivos. Si llega un archivo nuevo que conecta dos familias, una de ellas puede cambiar de partición.
+Lo que comparte contenido forma una **familia** y cae siempre en la misma partición, incluidos los compilados con sus fuentes. El reparto depende del contenido y no del azar: no cambia al reordenar archivos. Si llega un archivo nuevo que conecta dos familias, una de ellas puede cambiar de partición.
 
 ## Ideas pendientes
 

@@ -33,15 +33,24 @@ function deslizar(barra, clave, nodo, variable, unidad, medir) {
 
 const limitar = (x, minimo, maximo) => Math.max(minimo, Math.min(maximo, x));
 
-deslizar($("horizonte"), "tamiz.reparto", $("pistas"), "--reparto", "", (_, y) => {
-  const arriba = $("monitores").getBoundingClientRect().top;
-  const alto = $("recorrido").getBoundingClientRect().bottom - arriba;
-  const mandos = $("recorrido").getBoundingClientRect().top - $("horizonte").getBoundingClientRect().top;
-  return limitar(y - arriba, MINIMO_PX, alto - mandos - MINIMO_PX) / alto;
-});
+function repartirAltura(barra, clave, nodo, teles, linea) {
+  deslizar(barra, clave, nodo, "--reparto", "", (_, y) => {
+    const arriba = teles.getBoundingClientRect().top;
+    const alto = linea.getBoundingClientRect().bottom - arriba;
+    const mandos = linea.getBoundingClientRect().top - barra.getBoundingClientRect().top;
+    return limitar(y - arriba, MINIMO_PX, alto - mandos - MINIMO_PX) / alto;
+  });
+}
+repartirAltura($("horizonte"), "tamiz.reparto", $("pistas"), $("monitores"), $("recorrido"));
+repartirAltura(
+  $("horizonte-compilado"), "tamiz.reparto-compilados", $("montaje"), $("cine"), $("linea-compilado"));
 // En proporción a la ventana, para que sigan valiendo si cambia de tamaño.
 deslizar($("borde-panel"), "tamiz.panel", document.body, "--panel-izquierdo", "vw",
   (x) => limitar((100 * x) / innerWidth, 5, 60));
+deslizar($("borde-montajes"), "tamiz.montajes", $("compilados"), "--montajes", "cqw", (x) => {
+  const caja = $("compilados").getBoundingClientRect();
+  return limitar((100 * (x - caja.left)) / caja.width, 5, 60);
+});
 deslizar($("borde-visor"), "tamiz.visor", $("doble"), "--vista-previa", "cqw", (x) => {
   const caja = $("doble").getBoundingClientRect();
   return limitar((100 * (caja.right - x - $("borde-visor").offsetWidth)) / caja.width, 5, 95);

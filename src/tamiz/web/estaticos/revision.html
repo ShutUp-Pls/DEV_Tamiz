@@ -12,15 +12,28 @@
   <header>
     <h1>Tamiz</h1>
     <p id="totales"></p>
-    <select id="filtro" aria-label="Filtrar grupos">
-      <option value="">Todos los grupos</option>
-      <option value="imagen">Solo imágenes</option>
-      <option value="video">Solo videos</option>
-    </select>
+    <div id="ajustes">
+      <label>Ver <select id="filtro">
+        <option value="">Todo</option>
+        <option value="imagen">Imágenes</option>
+        <option value="video">Videos</option>
+        <option value="compilado">Compilados</option>
+      </select></label>
+      <label>Orden <select id="orden">
+        <option value="numero">Por número</option>
+        <option value="nuevos">Nuevos primero</option>
+        <option value="nombre">Por nombre</option>
+        <option value="archivos">Más archivos primero</option>
+        <option value="recuperable">Más espacio recuperable</option>
+      </select></label>
+    </div>
     <button id="nuevo" data-destino="nuevo" data-tipo=""
       title="Pulsa para crear un grupo vacío, o suelta aquí un archivo para crearlo con él">＋ Nuevo grupo</button>
   </header>
-  <nav id="lista" aria-label="Grupos"></nav>
+  <nav aria-label="Grupos">
+    <div id="fijados" hidden></div>
+    <div id="lista"></div>
+  </nav>
 </aside>
 <div id="borde-panel" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
 <main>
@@ -38,13 +51,13 @@
       <button type="button" id="cancelar">Cancelar</button>
     </form>
   </header>
-  <p id="vacio" hidden>Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos o imágenes de otro grupo.</p>
+  <p id="vacio" hidden></p>
   <section id="pistas" aria-label="Pistas del grupo" hidden>
     <div id="monitores"></div>
-    <div id="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
-    <div id="mandos">
+    <div id="horizonte" class="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
+    <div id="mandos" class="mandos">
       <button id="tocar">Reproducir</button>
-      <span id="reloj"></span>
+      <span id="reloj" class="reloj"></span>
       <span class="leyenda"><i class="coincide"></i>coincide con otra pista</span>
       <span class="leyenda"><i></i>solo en esa pista</span>
       <span class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
@@ -58,10 +71,35 @@
     </div>
     <div id="recorrido">
       <div id="linea">
-        <div id="regla"><div id="marcas"></div></div>
+        <div id="regla"><div id="marcas" class="marcas"></div></div>
         <div id="carriles"></div>
         <div id="zona" role="slider" tabindex="0" aria-label="Posición en la línea de tiempo"
           aria-valuemin="0"><div id="cursor"></div></div>
+      </div>
+    </div>
+  </section>
+  <section id="compilados" aria-label="Compilados del grupo" hidden>
+    <div id="montajes"></div>
+    <div id="borde-montajes" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
+    <div id="montaje">
+      <div id="cine"></div>
+      <div id="horizonte-compilado" class="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
+      <div class="mandos">
+        <button id="tocar-compilado">Reproducir</button>
+        <span id="reloj-compilado" class="reloj"></span>
+        <strong id="resumen-compilado"></strong>
+        <button id="hueco-previo" title="Reproducir la parte sin cubrir anterior">‹ Hueco</button>
+        <button id="hueco-siguiente" title="Reproducir la siguiente parte sin cubrir">Hueco ›</button>
+        <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún video</span>
+        <span class="leyenda">Cifras: <b class="mayor">más</b> <b class="menor">menos</b> que el otro</span>
+      </div>
+      <div id="linea-compilado">
+        <div id="lienzo">
+          <div id="regla-compilado" role="slider" tabindex="0" aria-label="Posición en el compilado"
+            aria-valuemin="0"></div>
+          <div id="capas"></div>
+          <div id="guia"><div id="cursor-compilado"></div></div>
+        </div>
       </div>
     </div>
   </section>

@@ -6,6 +6,34 @@ export const crear = (etiqueta, propiedades = {}, ...hijos) => {
   return nodo;
 };
 
+export const TIPOS = {
+  video: { etiqueta: "Video", uno: "video", varios: "videos" },
+  imagen: { etiqueta: "Imágenes", uno: "imagen", varios: "imágenes" },
+  compilado: { etiqueta: "Compilado", uno: "compilado", varios: "compilados" },
+};
+export const contar = (n, tipo) => `${n} ${n === 1 ? TIPOS[tipo].uno : TIPOS[tipo].varios}`;
+export const mb = (octetos) => `${(octetos / 1e6).toFixed(1)} MB`;
+
+export async function pedir(ruta, cuerpo) {
+  const opciones = cuerpo && {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo),
+  };
+  const respuesta = await fetch(ruta, opciones);
+  if (!respuesta.ok) {
+    const { error } = await respuesta.json().catch(() => ({}));
+    throw new Error(error ?? `${ruta}: ${respuesta.status}`);
+  }
+  return respuesta.json();
+}
+
+export async function intentar(accion) {
+  try {
+    await accion();
+  } catch (error) {
+    avisar(error.message);
+  }
+}
+
 /* Pone los elementos en el orden de `ids`; los que han llegado después, al final. */
 export function ordenar(elementos, ids) {
   if (!ids) return elementos;
@@ -62,8 +90,10 @@ export function describir(a) {
 }
 
 /* La equis marca el archivo para descartarlo. Uno puede tener varias (en su pista y en su
-   televisor): `decidir` guarda el cambio y llama a `reflejar`, que las pone todas de acuerdo. */
+   televisor): `decidir` guarda el cambio y llama a `reflejar`, que las pone todas de acuerdo.
+   Lo que está en espera no se descarta: no lleva ninguna. */
 export function equis(archivo, decidir) {
+  if (archivo.enEspera) return new DocumentFragment();
   const entrada = crear("input", {
     type: "checkbox", checked: archivo.descartado, title: "Marcar para descartar",
     ariaLabel: `Marcar para descartar ${archivo.ruta}`,

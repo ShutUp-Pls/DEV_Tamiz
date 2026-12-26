@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 
 from tamiz.alineacion import CONTRASTE_CLARO, SOLAPADO, Relacion
@@ -88,8 +88,10 @@ def es_debil(relacion: Relacion, ajustes: Alineacion) -> bool:
 def agrupar(
     relaciones: Sequence[Relacion], firmas: Sequence[Firma], ajustes: Alineacion,
     verificar: Verificador, separados: set[frozenset[int]] | None = None,
+    sabidas: Collection[int] = (),
 ) -> Agrupacion:
-    relaciones, compilaciones = _separar_compilaciones(relaciones, firmas, ajustes, verificar)
+    """`sabidas` son las compilaciones que alguien señaló, se detecten o no."""
+    relaciones, compilaciones = _separar_compilaciones(relaciones, firmas, ajustes, verificar, sabidas)
     conjuntos = _Conjuntos(len(firmas))
     dudosas = []
     for r in relaciones:
@@ -108,10 +110,10 @@ def agrupar(
 
 def _separar_compilaciones(
     relaciones: Sequence[Relacion], firmas: Sequence[Firma], ajustes: Alineacion,
-    verificar: Verificador,
+    verificar: Verificador, sabidas: Collection[int],
 ) -> tuple[Sequence[Relacion], set[int]]:
     """Compilaciones sostenidas por relaciones firmes, y las relaciones que quedan en pie."""
-    supuestas = detectar_compilaciones(relaciones, firmas)
+    supuestas = detectar_compilaciones(relaciones, firmas) | set(sabidas)
     apoyos = [r for r in relaciones if {r.a, r.b} & supuestas and es_debil(r, ajustes)]
     if not apoyos:
         return relaciones, supuestas
@@ -119,7 +121,7 @@ def _separar_compilaciones(
         (r.a, r.b) for r, cierta in zip(apoyos, verificar(apoyos), strict=True) if not cierta
     }
     relaciones = [r for r in relaciones if (r.a, r.b) not in falsas]
-    return relaciones, detectar_compilaciones(relaciones, firmas)
+    return relaciones, detectar_compilaciones(relaciones, firmas) | set(sabidas)
 
 
 def _puede_unir(r: Relacion, firmas: Sequence[Firma], compilaciones: set[int]) -> bool:

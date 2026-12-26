@@ -9,9 +9,11 @@ const UMBRAL_PX = 6;
 const BORDE_PX = 44;
 const PASO_PX = 12;
 
+/* Un compilado es un video: se pasa de una categoría a la otra arrastrándolo. */
 const grupoBajo = (nodo, archivo) => {
   const grupo = nodo?.closest("[data-destino]");
-  const admite = grupo && !grupo.dataset.abierto && [archivo.tipo, ""].includes(grupo.dataset.tipo);
+  const admite = grupo && !grupo.dataset.abierto
+    && (!grupo.dataset.tipo || (grupo.dataset.tipo === "imagen") === (archivo.tipo === "imagen"));
   return admite ? grupo : null;
 };
 
@@ -40,11 +42,12 @@ export function arrastrable(nodo, archivo, trasladar, { vecino = () => null, int
     // Cerca del borde de la lista o de las tarjetas, se desplazan solas para llegar a lo que no se ve.
     const desplazar = () => {
       if (!fantasma) return;
-      for (const zona of [$("lista"), $("tarjetas")]) {
+      for (const zona of [$("fijados"), $("lista"), $("tarjetas"), $("montajes")]) {
         const caja = zona.getBoundingClientRect();
         if (punto.clientX >= caja.right || punto.clientX <= caja.left) continue;
+        if (punto.clientY >= caja.bottom || punto.clientY <= caja.top) continue;
         if (punto.clientY > caja.bottom - BORDE_PX) zona.scrollTop += PASO_PX;
-        else if (punto.clientY > caja.top && punto.clientY < caja.top + BORDE_PX) zona.scrollTop -= PASO_PX;
+        else if (punto.clientY < caja.top + BORDE_PX) zona.scrollTop -= PASO_PX;
         seguir();
       }
       requestAnimationFrame(desplazar);

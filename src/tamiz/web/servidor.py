@@ -10,8 +10,9 @@ from pathlib import Path
 import cv2
 from flask import Flask, Response, abort, jsonify, request, send_file
 
-from tamiz import apertura, explicacion, grupos, registro
+from tamiz import apertura, compilados, explicacion, grupos, registro
 from tamiz.almacen import Almacen, Archivo, Ficha
+from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.errores import ErrorMedio, ErrorOperacion
@@ -25,12 +26,13 @@ _ESTATICOS = Path(__file__).parent / "estaticos"
 _log = registro.obtener("web")
 
 
-def _miniatura(archivo: Archivo) -> str:
+def _miniatura(archivo: Archivo, segundo: float | None = None) -> str:
     """Dirección propia de cada contenido: el navegador la guarda, y los números se reutilizan.
 
     Al rehacer el índice o abrir otro dataset, un mismo número pasa a ser otro archivo.
     """
-    return f"/miniatura/{archivo.id}/{archivo.contenido}"
+    momento = "" if segundo is None else f"/{round(10 * segundo)}"
+    return f"/miniatura/{archivo.id}/{archivo.contenido}{momento}"
 
 
 def _resumir(grupo: Grupo) -> dict:
@@ -38,23 +40,48 @@ def _resumir(grupo: Grupo) -> dict:
     return {
         "grupo": grupo.numero, "nombre": grupo.nombre, "tipo": grupo.tipo,
         "portada": portada and _miniatura(portada.archivo), "archivos": len(grupo.fichas),
-        "desactualizado": grupo.desactualizado,
-        "recuperable": sum(f.archivo.tamano for f in grupo.fichas if f.sugerencia == DESCARTAR),
+        "desactualizado": grupo.desactualizado, "fijado": grupo.fijado,
+        "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera, "sobran": len(grupo.sobrantes),
+        "recuperable": sum(f.archivo.tamano for f in grupo.sobrantes),
     }
 
 
-def _detallar(ficha: Ficha, cifras: list[dict]) -> dict:
+def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
     a, m = ficha.archivo, ficha.medicion
     return {
-        "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": a.tipo, "tamano": a.tamano,
+        "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": grupo.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
         "duracion": a.metadatos.duracion, "codec": a.metadatos.codec,
-        "sugerido": ficha.sugerencia == CONSERVAR, "motivo": ficha.motivo,
+        "enEspera": grupo.en_espera, "sugerido": ficha.conviene and not grupo.en_espera,
+        "motivo": "" if grupo.en_espera else ficha.razon,
         "descartado": ficha.descartado, "representante": ficha.representante, "cifras": cifras,
         "medicion": {
             "puntaje": m.puntaje, "detalle": m.detalle, "superposicion": m.superposicion,
             "encuadre": m.encuadre, "relleno": m.relleno, "alterada": m.alterada,
         },
+    }
+
+
+def _trazar_compilado(c: Cobertura, todos: dict[int, Grupo]) -> dict:
+    """El compilado como línea de tiempo: sus secciones y, aparte, cada video que cubre alguna."""
+    propio = c.ficha.archivo
+    fuentes = []
+    for f in c.fuentes:
+        a, grupo = f.ficha.archivo, todos[f.ficha.grupo]
+        suyas, ajenas = compilados.enfrentar(c.ficha, f.ficha)
+        fuentes.append({
+            "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "ancho": a.metadatos.ancho,
+            "alto": a.metadatos.alto, "grupo": grupo.numero, "nombre": grupo.nombre,
+            "sugerido": f.ficha.conviene and grupo.compite, "motivo": f.ficha.razon,
+            "espejo": f.espejo, "segundos": f.segundos, "tramos": [asdict(x) for x in f.tramos],
+            "cifras": ajenas, "cifrasDelCompilado": suyas,
+        })
+    return {
+        "id": propio.id, "completo": c.completo, "cubierto": c.cubierto, "falta": c.falta,
+        "huecos": c.huecos, "fuentes": fuentes,
+        "secciones": [
+            asdict(s) | {"miniatura": _miniatura(propio, (s.inicio + s.fin) / 2)} for s in c.secciones
+        ],
     }
 
 
@@ -115,16 +142,23 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     def listar() -> Response:
         return jsonify([_resumir(g) for g in grupos.todos(almacen).values() if g.a_la_vista])
 
-    @app.get("/api/grupos/<int:numero>")
+    @app.get("/api/grupos/<int(signed=True):numero>")
     def detallar(numero: int) -> Response:
-        grupo = grupos.todos(almacen).get(numero)
+        todos = grupos.todos(almacen)
+        grupo = todos.get(numero)
         if grupo is None:
             abort(404)
+        coberturas = {}
+        if grupo.de_compilados:
+            coberturas = compilados.cubrir(
+                almacen, grupo.fichas, [f for g in todos.values() for f in g.fichas]
+            )
         trazado = grupos.trazar(almacen, grupo)
         cifras = {x["id"]: x["cifras"] for x in trazado}
         return jsonify({
-            "grupo": numero, "nombre": grupo.nombre,
-            "archivos": [_detallar(f, cifras[f.archivo.id]) for f in grupo.fichas],
+            "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "enEspera": grupo.en_espera,
+            "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
+            "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
             "pistas": trazado if grupo.tipo == VIDEO else [],
             "fiable": not grupos.sin_respaldo(almacen, grupo),
         })
@@ -134,20 +168,22 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         with edicion:
             return jsonify(grupo=grupos.crear(almacen))
 
-    @app.post("/api/grupos/<int:numero>/<accion>")
+    @app.post("/api/grupos/<int(signed=True):numero>/<accion>")
     def editar(numero: int, accion: str) -> Response:
         with edicion:
             if accion == "renombrar":
                 grupos.renombrar(almacen, numero, str(request.get_json()["nombre"]))
             elif accion == "actualizar":
                 grupos.actualizar(almacen, numero, ajustes.calidad)
+            elif accion == "fijar":
+                grupos.fijar(almacen, numero, request.get_json().get("fijado") is True)
             elif accion == "eliminar":
                 grupos.eliminar(almacen, numero)
             else:
                 abort(404)
         return jsonify(ok=True)
 
-    @app.post("/api/grupos/<int:numero>/limpiar")
+    @app.post("/api/grupos/<int(signed=True):numero>/limpiar")
     def limpiar(numero: int) -> Response:
         datos = request.get_json()
         with edicion:
@@ -186,16 +222,22 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         return send_file(ruta, mimetype=tipo, conditional=True)
 
     @app.get("/miniatura/<int:identificador>/<contenido>")
-    def miniatura(identificador: int, contenido: str) -> Response:
+    @app.get("/miniatura/<int:identificador>/<contenido>/<int:decimas>")
+    def miniatura(identificador: int, contenido: str, decimas: int | None = None) -> Response:
+        """La portada del archivo o, con `decimas` de segundo, lo que un video muestra en ese momento."""
         archivo, ruta = buscar_archivo(identificador)
         if archivo.contenido != contenido:
             abort(404)
-        guardada = almacen.directorio / "miniaturas" / f"{archivo.contenido}.jpg"
+        duracion = archivo.metadatos.duracion
+        if decimas is not None and decimas > 10 * duracion:
+            abort(404)
+        momento, instante = ("", duracion / 3) if decimas is None else (f"-{decimas}", decimas / 10)
+        guardada = almacen.directorio / "miniaturas" / f"{archivo.contenido}{momento}.jpg"
         if not guardada.is_file():
             guardada.parent.mkdir(exist_ok=True)
             try:
                 with turno:
-                    fotograma = leer_fotograma(ruta, archivo.tipo, archivo.metadatos.duracion / 3)
+                    fotograma = leer_fotograma(ruta, archivo.tipo, instante)
             except ErrorMedio:
                 abort(404)
             _, datos = cv2.imencode(".jpg", reducir(fotograma, LADO_MINIATURA))

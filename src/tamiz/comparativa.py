@@ -86,7 +86,7 @@ def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int,
 def _de_video(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:
     metadatos = {n: f.archivo.metadatos for n, f in grupo.items()}
     duraciones = {n: round(m.duracion, 1) for n, m in metadatos.items()}
-    bitrates = {n: _bitrate(f) for n, f in grupo.items()}
+    bitrates = {n: bitrate_de(f) for n, f in grupo.items()}
     return [
         _Columna("duracion", "Duración", duraciones, {n: f"{d:.1f} s" for n, d in duraciones.items()},
                  _marcar_duracion(grupo, escalas)),
@@ -151,7 +151,7 @@ def _porcentaje(clave: str, nombre: str, partes: Mapping[int, float], marcas: Ma
                     {n: texto_pct(x) for n, x in partes.items()}, marcas)
 
 
-def _bitrate(ficha: Ficha) -> float:
+def bitrate_de(ficha: Ficha) -> float:
     m = ficha.archivo.metadatos
     return m.bitrate or ficha.archivo.tamano * 8 / max(m.duracion, 0.1)
 

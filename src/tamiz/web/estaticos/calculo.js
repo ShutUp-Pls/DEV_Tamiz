@@ -55,18 +55,22 @@ function mostrar({ ruta, sugerido, avisos, cuadro, apartados }, boton) {
 
 /* Bajo cada cifra, la menor y la mayor del grupo, también con su color. */
 function comparacion(cuadro, sugerido) {
-  return crear("section", { className: "comparacion" },
-    crear("h4", {}, crear("span", { className: "leyenda" }, "Frente al grupo:",
+  // Donde no se compite no hay sugerencia: solo sus medidas.
+  const titulo = sugerido === null ? [crear("span", { className: "leyenda", textContent: "Sin comparar" })] : [
+    crear("span", { className: "leyenda" }, "Frente al grupo:",
       crear("b", { className: "mayor", textContent: "mayor" }),
       crear("b", { className: "menor", textContent: "menor" }),
       crear("b", { className: "especial", textContent: "caso especial" })),
-    crear("span", { textContent: sugerido ? "★ conservar" : "se puede descartar" })),
+    crear("span", { textContent: sugerido ? "★ conservar" : "se puede descartar" })];
+  return crear("section", { className: "comparacion" },
+    crear("h4", {}, ...titulo),
     crear("dl", {}, ...cuadro.map((c) => crear("div", {},
       crear("dt", { textContent: c.nombre }), crear("dd", {}, valor(c)),
       crear("dd", { className: "rango" }, ...rango(c.rango))))));
 }
 
 function rango(extremos) {
+  if (!extremos.length) return [];
   if (extremos.length === 1) return ["sin diferencias"];
   return extremos.flatMap((extremo, i) => [...(i ? [" – "] : []), ...tenir([extremo])]);
 }

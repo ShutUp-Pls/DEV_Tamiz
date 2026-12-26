@@ -7,6 +7,8 @@ import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
 import { $, alDobleClic, crear, describir, enLinea, equis, estrella, ocultarGlobo, ordenar,
   reflejable } from "./comun.js";
+import { crearVideo, deslizador, limitar, marcasDeRegla, minutos, ritmo, situar as situarEn,
+  soltarVideo } from "./tiempo.js";
 
 const TELEVISORES_DE_ENTRADA = 12;
 const SEPARACION = 8;
@@ -36,15 +38,6 @@ let porPagina = 1;
 let pagina = 0;
 let acciones = {};
 
-const limitar = (x, minimo, maximo) => Math.min(maximo, Math.max(minimo, x));
-const ritmo = (x) => (x.hasta - x.desde) / (x.fin - x.inicio);
-
-function minutos(s, decimales = 1) {
-  const redondo = Number(s.toFixed(decimales));
-  const resto = (redondo % 60).toFixed(decimales).padStart(decimales ? 3 + decimales : 2, "0");
-  return `${Math.floor(redondo / 60)}:${resto}`;
-}
-
 /* Con `mantener` es el mismo grupo tras un cambio: siguen el instante, la página y los videos. */
 export function abrirPistas(numero, nuevas, archivos, nuevasAcciones, mantener) {
   if (!mantener) cerrarPistas();
@@ -59,7 +52,7 @@ export function abrirPistas(numero, nuevas, archivos, nuevasAcciones, mantener) 
   $("carriles").replaceChildren(...pistas.map(carril));
   $("pistas").hidden = false;
   if (!mantener) $("recorrido").scrollTop = 0;
-  pintarRegla();
+  $("marcas").replaceChildren(...marcasDeRegla(total));
   $("zona").ariaValueMax = total.toFixed(1);
   prepararPaginas(mantener ? pagina : 0);
   pintarCursor();
@@ -76,11 +69,8 @@ export function cerrarPistas() {
   $("pistas").hidden = true;
 }
 
-function situar(nodo, inicio, fin, origen = 0, largo = total) {
-  nodo.style.left = `${(100 * (inicio - origen)) / largo}%`;
-  nodo.style.width = `${(100 * (fin - inicio)) / largo}%`;
-  return nodo;
-}
+const situar = (nodo, inicio, fin, origen = 0, largo = total) => situarEn(nodo, inicio, fin, origen, largo);
+const soltar = (m) => soltarVideo(m.video);
 
 function carril(p) {
   const { ruta } = p.archivo;
@@ -109,18 +99,6 @@ function carril(p) {
   return reflejable(
     crear("div", { className: "carril" }, cabeza, crear("div", { className: "via" }, ...clips)), p.archivo,
   );
-}
-
-function pintarRegla() {
-  const pasos = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
-  const paso = pasos.find((x) => total / x <= 10) ?? total / 10;
-  const marcas = [];
-  for (let t = 0; t < total * 0.97; t += paso) {
-    const marca = crear("span", { textContent: minutos(t, paso < 1 ? 1 : 0) });
-    marca.style.left = `${(100 * t) / total}%`;
-    marcas.push(marca);
-  }
-  $("marcas").replaceChildren(...marcas);
 }
 
 function pintarCursor() {
@@ -216,13 +194,8 @@ function encajar() {
   $("monitores").style.setProperty("--filas", mejor.filas);
 }
 
-/* El navegador abre seis conexiones por nombre de servidor, y un video que ya tiene bastante
-   retiene la suya varios segundos. Por eso los videos van por el otro nombre de este mismo
-   equipo: así nunca hacen esperar a las decisiones ni a las miniaturas. */
-const OTRO_NOMBRE = `http://${location.hostname === "localhost" ? "127.0.0.1" : "localhost"}:${location.port}`;
-
 function crearMonitor(pista) {
-  const video = crear("video", { muted: true, preload: "auto", playsInline: true });
+  const video = crearVideo(pista.id, () => { m.fallo = true; });
   const aviso = crear("span", { className: "aviso" });
   const numero = crear("span");
   const situacion = crear("small");
@@ -239,12 +212,6 @@ function crearMonitor(pista) {
     pista, video, aviso, numero, situacion, figura,
     fallo: false, pedido: null, espera: 0, rezagado: false,
   };
-  const ruta = `/medio/${pista.id}`;
-  video.onerror = () => {
-    video.onerror = () => { m.fallo = true; };
-    video.src = ruta;
-  };
-  video.src = OTRO_NOMBRE + ruta;
   return m;
 }
 
@@ -255,14 +222,6 @@ function sintonizar(m, pista) {
   m.numero.textContent = pista.numero;
   m.video.classList.toggle("espejo", pista.espejo);
   return m;
-}
-
-function soltar(m) {
-  // Sin esto el navegador sigue descargando y retiene la conexión.
-  m.video.onerror = null;
-  m.video.pause();
-  m.video.removeAttribute("src");
-  m.video.load();
 }
 
 function anunciar(m, texto, clase) {
@@ -376,21 +335,7 @@ $("por-pagina").onchange = (e) => {
 };
 new ResizeObserver(encajar).observe($("monitores"));
 
-const zona = $("zona");
-const segunRaton = (e) => {
-  const caja = zona.getBoundingClientRect();
-  irA(((e.clientX - caja.left) / caja.width) * total);
-};
-zona.onpointerdown = (e) => { zona.setPointerCapture(e.pointerId); segunRaton(e); };
-zona.onpointermove = (e) => { if (zona.hasPointerCapture(e.pointerId)) segunRaton(e); };
-zona.onkeydown = (e) => {
-  const destino = {
-    ArrowLeft: posicion - 1, ArrowRight: posicion + 1, Home: 0, End: total,
-  }[e.key];
-  if (destino === undefined) return;
-  e.preventDefault();
-  irA(destino);
-};
+deslizador($("zona"), { total: () => total, posicion: () => posicion, irA });
 // En una pestaña oculta el reloj se detiene, pero los videos no.
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;

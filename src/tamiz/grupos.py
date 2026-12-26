@@ -6,6 +6,9 @@ con sus miembros y deja de depender de eso: conserva número, nombre y contenido
 Mover o quitar un archivo no recalcula nada. Lo que cada archivo mide por sí solo no cambia, y lo que
 depende del grupo (pistas, cifras que destacan, nota) se congela como estaba hasta que se
 pide actualizarlo.
+
+Tres grupos existen siempre. En dos se dejan videos e imágenes en espera, sin que compitan: solo se ve
+lo que mide cada uno. En el tercero caen los compilados, que se rigen por `compilados`.
 """
 
 from __future__ import annotations
@@ -16,17 +19,30 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 
-from tamiz import calidad, operaciones
-from tamiz.almacen import Almacen, Edicion, Ficha
+from tamiz import calidad, compilados, operaciones
+from tamiz.almacen import (
+    COMPILADOS,
+    IMAGENES_EN_ESPERA,
+    VIDEOS_EN_ESPERA,
+    Almacen,
+    Edicion,
+    Ficha,
+)
 from tamiz.comparativa import Cifra, comparar
+from tamiz.compilados import COMPILADO
 from tamiz.configuracion import Calidad
 from tamiz.decision import CONSERVAR, tramos_de
 from tamiz.errores import ErrorOperacion
-from tamiz.medios import VIDEO
+from tamiz.medios import IMAGEN, VIDEO
 from tamiz.pistas import Pista, Tramo, ordenar_pistas
 
 LARGO_MAXIMO = 80
 COBERTURA_SIN_ANALISIS = 0.9
+POR_DEFECTO = {
+    VIDEOS_EN_ESPERA: ("Videos en espera", VIDEO),
+    IMAGENES_EN_ESPERA: ("Imágenes en espera", IMAGEN),
+    COMPILADOS: ("Compilados", COMPILADO),
+}
 
 
 @dataclass
@@ -42,31 +58,69 @@ class Grupo:
     fichas: list[Ficha]
     edicion: Edicion | None = None
     ausentes: int = 0
+    dedicado: bool = False
+    """A compilados. Uno vacío lo sigue estando hasta que le llega otra cosa."""
+    fijado: bool = False
+
+    @property
+    def por_defecto(self) -> bool:
+        return self.numero in POR_DEFECTO
+
+    @property
+    def nombre_de_serie(self) -> str:
+        return POR_DEFECTO[self.numero][0] if self.por_defecto else f"Grupo {self.numero}"
 
     @property
     def nombre(self) -> str:
-        return (self.edicion and self.edicion.nombre) or f"Grupo {self.numero}"
+        return (self.edicion and self.edicion.nombre) or self.nombre_de_serie
 
     @property
     def tipo(self) -> str | None:
-        return self.fichas[0].archivo.tipo if self.fichas else None
+        """La categoría: la de sus archivos, salvo que sean compilados."""
+        if self.por_defecto:
+            return POR_DEFECTO[self.numero][1]
+        if not self.fichas:
+            return None
+        return COMPILADO if self.dedicado else self.fichas[0].archivo.tipo
+
+    @property
+    def de_compilados(self) -> bool:
+        return self.tipo == COMPILADO
+
+    @property
+    def en_espera(self) -> bool:
+        return self.por_defecto and not self.de_compilados
+
+    @property
+    def compite(self) -> bool:
+        """¿Se comparan sus archivos entre sí para quedarse con los mejores?"""
+        return not self.por_defecto and not self.de_compilados
 
     @property
     def desactualizado(self) -> bool:
-        return bool(self.fichas and self.edicion and self.edicion.desactualizado)
+        return bool(self.fichas and self.compite and self.edicion and self.edicion.desactualizado)
+
+    @property
+    def sobrantes(self) -> list[Ficha]:
+        """Lo que se puede descartar según la sugerencia."""
+        return [] if self.en_espera else [f for f in self.fichas if not f.conviene]
 
     @property
     def a_la_vista(self) -> bool:
-        if self.edicion or len(self.fichas) > 1:
-            return True
-        # Un archivo que siempre estuvo solo y no representa a nadie es una compilación con
-        # todas sus fuentes a salvo: interesa poder descartarla.
-        return bool(self.fichas) and not self.ausentes and not self.fichas[0].representante
+        return self.por_defecto or self.edicion is not None or len(self.fichas) > 1
 
 
 def todos(almacen: Almacen) -> dict[int, Grupo]:
-    grupos = {n: Grupo(n, [], e) for n, e in almacen.ediciones().items()}
-    for ficha in almacen.fichas():
+    ediciones, dedicados, fijados = (
+        almacen.ediciones(), almacen.grupos_de_compilados(), almacen.fijados()
+    )
+    grupos = {
+        n: Grupo(n, [], ediciones.get(n), dedicado=n in dedicados, fijado=n in fijados)
+        for n in {*POR_DEFECTO, *ediciones}
+    }
+    fichas = almacen.fichas()
+    compilados.completar(almacen, fichas)
+    for ficha in fichas:
         grupo = grupos.setdefault(ficha.grupo, Grupo(ficha.grupo, []))
         if ficha.presente:
             grupo.fichas.append(ficha)
@@ -85,7 +139,7 @@ def obtener(almacen: Almacen, numero: int) -> Grupo:
 def crear(almacen: Almacen) -> int:
     """Sigue la serie de los grupos a la vista, no la de todos los archivos sin copias."""
     grupos = todos(almacen)
-    numero = max((n for n, g in grupos.items() if g.a_la_vista), default=0) + 1
+    numero = max(0, *(n for n, g in grupos.items() if g.a_la_vista)) + 1
     if numero in grupos:
         almacen.renumerar_grupo(numero, max(grupos) + 1)
     almacen.guardar_edicion(Edicion(numero))
@@ -97,18 +151,31 @@ def renombrar(almacen: Almacen, numero: int, nombre: str) -> None:
     grupo = obtener(almacen, numero)
     edicion = _registrar(almacen, grupo)
     nombre = " ".join(nombre.split())[:LARGO_MAXIMO]
-    edicion.nombre = nombre if nombre != f"Grupo {numero}" else ""
+    edicion.nombre = nombre if nombre != grupo.nombre_de_serie else ""
     almacen.guardar_edicion(edicion)
 
 
+def fijar(almacen: Almacen, numero: int, fijado: bool) -> None:
+    """Fijado conserva su número en los análisis siguientes: si no, al volver señalaría a otro."""
+    grupo = obtener(almacen, numero)
+    if fijado and not grupo.por_defecto:
+        _registrar(almacen, grupo)
+    almacen.fijar(numero, fijado)
+
+
 def eliminar(almacen: Almacen, numero: int) -> None:
-    if obtener(almacen, numero).fichas:
-        raise ErrorOperacion("Solo se puede quitar un grupo vacío.")
+    grupo = obtener(almacen, numero)
+    if grupo.fichas or grupo.por_defecto:
+        raise ErrorOperacion("Solo se puede quitar un grupo vacío que hayas creado tú.")
     almacen.borrar_edicion(numero)
 
 
 def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
-    """Traslada el archivo, a un grupo nuevo si no hay destino, y marca ambos como desactualizados."""
+    """Traslada el archivo, a un grupo nuevo si no hay destino, y marca ambos como desactualizados.
+
+    Un video que entra en un grupo de compilados pasa a serlo, y al revés: así se corrige lo que
+    el análisis no supo ver.
+    """
     grupos = todos(almacen)
     origen, ficha = next(
         ((g, f) for g in grupos.values() for f in g.fichas if f.archivo.id == archivo), (None, None)
@@ -117,15 +184,26 @@ def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
         raise ErrorOperacion("El archivo no está en ningún grupo.")
     if destino is not None:
         receptor = obtener(almacen, destino)
-        if receptor.tipo not in (None, ficha.archivo.tipo):
+        if receptor.tipo and (receptor.tipo == IMAGEN) != (origen.tipo == IMAGEN):
             raise ErrorOperacion("Solo se puede mover entre grupos del mismo tipo.")
         if destino == origen.numero:
             return destino
-    _congelar(almacen, origen)
+    if origen.compite:
+        _congelar(almacen, origen)
     receptor = obtener(almacen, crear(almacen) if destino is None else destino)
-    _congelar(almacen, receptor)
-    # El motivo hablaba de sus antiguos compañeros.
-    motivo = ficha.motivo if " (en " in ficha.motivo else f"{ficha.motivo} (en {origen.nombre})"
+    if receptor.tipo is None:
+        receptor.dedicado = origen.de_compilados
+        almacen.dedicar_a_compilados(receptor.numero, receptor.dedicado)
+    if not receptor.dedicado and receptor.compite:
+        _congelar(almacen, receptor)
+    if origen.de_compilados:
+        motivo = f"estaba en {origen.nombre}"
+    else:
+        # El motivo hablaba de sus antiguos compañeros.
+        motivo = ficha.motivo if " (en " in ficha.motivo else f"{ficha.motivo} (en {origen.nombre})"
+    if receptor.en_espera or receptor.dedicado != origen.de_compilados:
+        # Se marcó para descartar por razones que aquí ya no valen.
+        almacen.decidir(conservar=[archivo])
     almacen.trasladar(archivo, receptor.numero, motivo)
     return receptor.numero
 
@@ -133,20 +211,27 @@ def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
 def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool = False) -> Limpieza:
     """Manda a la papelera los descartados del grupo.
 
-    `vistos` son los que tenía delante quien lo pide: si ya no coinciden, no se toca nada.
+    `vistos` son los que tenía delante quien lo pide: si ya no coinciden, no se toca nada. Sin
+    `vaciar` tampoco se pierde contenido: ni la última copia ni un compilado sin cubrir del todo.
     """
     grupo = obtener(almacen, numero)
+    if grupo.en_espera:
+        raise ErrorOperacion("Los archivos en espera no se limpian: muévelos antes a otro grupo.")
     descartados = [f for f in grupo.fichas if f.descartado]
     if {f.archivo.id for f in descartados} != set(vistos):
         raise ErrorOperacion("La selección cambió mientras tanto. Recarga la página y revísala.")
     if not descartados:
         raise ErrorOperacion("No hay nada seleccionado en este grupo.")
     quedan = len(grupo.fichas) - len(descartados)
-    if not quedan and not vaciar:
+    incompletos = [f for f in descartados if grupo.de_compilados and f.conviene]
+    if incompletos and not vaciar:
+        ficha = incompletos[0]
+        raise ErrorOperacion(f"{ficha.archivo.ruta} no se puede disolver aún: {ficha.motivo}.")
+    if not quedan and not vaciar and grupo.compite:
         raise ErrorOperacion("El grupo se quedaría sin ningún archivo.")
     operaciones.comprobar_vigencia(almacen, descartados)
     # Con uno solo ya no hay nada que comparar: no merece quedarse como desactualizado.
-    if grupo.edicion or quedan > 1:
+    if grupo.compite and (grupo.edicion or quedan > 1):
         _congelar(almacen, grupo)
     movidos = operaciones.a_la_papelera(almacen, descartados)
     return Limpieza(len(movidos), sum(f.archivo.tamano for f in movidos), quedan)
@@ -155,6 +240,8 @@ def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool
 def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
     """Rehace lo que depende del grupo con lo ya medido, sin volver a abrir ningún archivo."""
     grupo = obtener(almacen, numero)
+    if not grupo.compite:
+        return
     huerfanos = sin_respaldo(almacen, grupo)
     edicion = _registrar(almacen, grupo)
     calidad.puntuar([f.medicion for f in grupo.fichas if f.medicion.pixeles], ajustes)
@@ -181,16 +268,18 @@ def sin_respaldo(almacen: Almacen, grupo: Grupo) -> list[Ficha]:
     De mejor a peor, y cada uno respalda a los siguientes: si falta el original y quedan tres
     copias iguales, basta con una.
     """
-    if not grupo.desactualizado and not grupo.ausentes:
+    if not grupo.compite or (not grupo.desactualizado and not grupo.ausentes):
         return []  # Tal como lo dejó el análisis, que lo comprueba con más detalle.
     propios = {f.archivo.id for f in grupo.fichas}
+    # Un compilado no respalda a nadie: se quiere poder disolver.
     respaldos = {
-        f.archivo.id: f.archivo.contenido for f in almacen.fichas()
-        if f.presente and f.sugerencia == CONSERVAR and (f.archivo.id in propios or not f.descartado)
+        f.archivo.id: f.archivo.contenido
+        for g in todos(almacen).values() if not g.de_compilados for f in g.fichas
+        if f.conviene and (f.archivo.id in propios or not f.descartado)
     }
     huerfanos = []
     for ficha in sorted(
-        (f for f in grupo.fichas if f.sugerencia != CONSERVAR),
+        (f for f in grupo.fichas if not f.conviene),
         key=lambda f: -f.medicion.puntaje * max(f.archivo.metadatos.duracion, 0.1) ** 0.5,
     ):
         if not _esta_cubierto(almacen, ficha, respaldos):
@@ -223,16 +312,22 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
     Si está desactualizado, es lo congelado.
     """
     fichas = {f.archivo.id: f for f in grupo.fichas}
+    if grupo.de_compilados:
+        return [_sin_comparar(f) for f in grupo.fichas]
     if grupo.desactualizado and grupo.edicion and grupo.edicion.congelado is not None:
         previas = [p for p in json.loads(grupo.edicion.congelado) if p["id"] in fichas]
         llegados = fichas.keys() - {p["id"] for p in previas}
         return [_completar(p, fichas[p["id"]]) for p in previas] + [
             _sin_comparar(f) for n, f in fichas.items() if n in llegados
         ]
+    if grupo.tipo != VIDEO and grupo.en_espera:
+        return [_sin_comparar(f) for f in grupo.fichas]
     if grupo.tipo != VIDEO:
         return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas).items()]
     relaciones = [r for r in almacen.relaciones() if r.a in fichas and r.b in fichas]
     pistas = ordenar_pistas({n: f.archivo.metadatos.duracion for n, f in fichas.items()}, relaciones)
+    if grupo.en_espera:
+        return [_a_dict(p.archivo, comparar([fichas[p.archivo]], [p])[p.archivo], p) for p in pistas]
     cifras = comparar(grupo.fichas, pistas)
     return [_a_dict(p.archivo, cifras[p.archivo], p) for p in pistas]
 
@@ -240,10 +335,11 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
 def respetar(almacen: Almacen, filas: Sequence[tuple]) -> list[tuple]:
     """Aplica los grupos editados al resultado de un análisis, cuyas filas son (id, grupo, …).
 
-    Lo nuevo que se parezca a un grupo editado entra en él; el resto se numera alrededor.
+    Lo nuevo que se parezca a un grupo editado entra en él; el resto se numera alrededor. Los que
+    existen siempre no atraen a nadie: lo que hay dentro no tiene por qué parecerse.
     """
     ediciones, fijos = almacen.ediciones(), almacen.miembros()
-    if not ediciones:
+    if not ediciones and not fijos:
         return list(filas)
     libres = (n for n in itertools.count(1) if n not in ediciones)
     reunidas: dict[int, list[tuple]] = defaultdict(list)
@@ -251,8 +347,11 @@ def respetar(almacen: Almacen, filas: Sequence[tuple]) -> list[tuple]:
         reunidas[fila[1]].append(fila)
     resultado = []
     for grupo in reunidas.values():
-        editados = Counter(fijos[f[0]] for f in grupo if f[0] in fijos)
-        comun = editados.most_common(1)[0][0] if editados else next(libres)
+        editados = Counter(fijos[f[0]] for f in grupo if fijos.get(f[0], 0) > 0)
+        if editados:
+            comun = editados.most_common(1)[0][0]
+        else:
+            comun = COMPILADOS if grupo[0][1] == COMPILADOS else next(libres)
         resultado += [(f[0], fijos.get(f[0], comun), *f[2:]) for f in grupo]
     return resultado
 
@@ -265,7 +364,8 @@ def actualizar_editados(almacen: Almacen, ajustes: Calidad) -> None:
 def _registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
     edicion = grupo.edicion or Edicion(grupo.numero)
     almacen.guardar_edicion(edicion)
-    almacen.fijar_miembros(grupo.numero, [f.archivo.id for f in grupo.fichas])
+    if not grupo.por_defecto:
+        almacen.fijar_miembros(grupo.numero, [f.archivo.id for f in grupo.fichas])
     return edicion
 
 

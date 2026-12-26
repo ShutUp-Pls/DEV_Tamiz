@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import itertools
 import multiprocessing
 import os
 import threading
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -18,18 +19,11 @@ from tqdm import tqdm
 from tamiz import calidad, geometria, grupos, registro
 from tamiz.agrupacion import Agrupacion, agrupar, es_debil
 from tamiz.alineacion import IDENTICO, Relacion, relacionar
-from tamiz.almacen import Almacen, Archivo
+from tamiz.almacen import COMPILADOS, Almacen, Archivo
 from tamiz.calidad import Medicion, Prueba
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
-from tamiz.decision import (
-    CONSERVAR,
-    DESCARTAR,
-    Miembro,
-    Veredicto,
-    decidir,
-    decidir_compilacion,
-)
+from tamiz.decision import CONSERVAR, DESCARTAR, Miembro, Veredicto, decidir
 from tamiz.errores import ErrorConfiguracion, ErrorMedio
 from tamiz.huellas import COMPLETO, REGIONES, Firma, distancia
 from tamiz.indexado import firmar, receta, recorrer
@@ -53,7 +47,7 @@ TODAS_LAS_COMBINACIONES: tuple[Combinacion, ...] = (
 class Resumen:
     archivos: int = 0
     grupos: int = 0
-    estados: dict[str, int] = field(default_factory=dict)
+    estados: Counter[str] = field(default_factory=Counter)
     compilaciones: int = 0
 
 
@@ -142,7 +136,7 @@ class Analizador:
         _log.info("%d pares candidatos, %d relaciones.", len(candidatos), len(encontradas))
         agrupacion = agrupar(
             encontradas, self.firmas, self.configuracion.alineacion, self._verificar_varias,
-            self._separados(),
+            self._separados(), self._compilados_a_mano(),
         )
         return self._resolver(agrupacion)
 
@@ -165,6 +159,13 @@ class Analizador:
         return {
             frozenset(numero[c] for c in par)
             for par in self.almacen.separaciones() if all(c in numero for c in par)
+        }
+
+    def _compilados_a_mano(self) -> set[int]:
+        dedicados, fijos = self.almacen.grupos_de_compilados(), self.almacen.miembros()
+        return {
+            i for i, a in enumerate(self.archivos)
+            if any(fijos.get(x.id) in dedicados for x in (a, *self.copias[i]))
         }
 
     def ruta(self, numero: int) -> Path:
@@ -254,30 +255,28 @@ class Analizador:
                 desc="Evaluando grupos", disable=not multiples,
             ))
         veredictos = dict(zip(map(tuple, multiples), evaluados, strict=True))
-        conservados = {g[0] for g in agrupacion.grupos if len(g) == 1} - agrupacion.compilaciones
-        for resueltos in evaluados:
-            conservados |= {v.archivo for v, _ in resueltos if v.estado == CONSERVAR}
-        relaciones = self._relaciones_firmes(agrupacion)
-        filas, resumen = [], Resumen(len(self.archivos), len(multiples))
-        for numero, grupo in enumerate(agrupacion.grupos, 1):
-            if grupo[0] in agrupacion.compilaciones:
-                propia = decidir_compilacion(
-                    grupo[0], self.firmas[grupo[0]], relaciones, conservados,
-                    self.configuracion.decision,
-                )
+        filas, resumen, numeros = [], Resumen(grupos=len(multiples)), itertools.count(1)
+        for grupo in agrupacion.grupos:
+            compilado = grupo[0] in agrupacion.compilaciones
+            if len(grupo) == 1:
+                # Tampoco se juzga aquí un compilado: cuánto está cubierto cambia con cada archivo
+                # que entra o sale, y se calcula al consultarlo.
+                propia = Veredicto(grupo[0], CONSERVAR, "sin copias", True)
                 resultado = [(propia, Medicion())]
-                resumen.compilaciones += 1
-            elif len(grupo) == 1:
-                resultado = [(Veredicto(grupo[0], CONSERVAR, "sin copias", True), Medicion())]
             else:
                 resultado = veredictos[tuple(grupo)]
-            filas += self._filas(numero, resultado)
-        for fila in filas:
-            resumen.estados[fila[2]] = resumen.estados.get(fila[2], 0) + 1
-        resumen.archivos = len(filas)
+            filas += self._filas(COMPILADOS if compilado else next(numeros), resultado)
         filas = grupos.respetar(self.almacen, filas)
-        self.almacen.guardar_analisis(self._relaciones_finales(relaciones), filas)
+        self.almacen.guardar_analisis(
+            self._relaciones_finales(self._relaciones_firmes(agrupacion)), filas
+        )
         grupos.actualizar_editados(self.almacen, self.configuracion.calidad)
+        finales = grupos.todos(self.almacen).values()
+        resumen.archivos = sum(len(g.fichas) for g in finales)
+        resumen.compilaciones = sum(len(g.fichas) for g in finales if g.de_compilados)
+        resumen.estados = Counter(
+            CONSERVAR if f.conviene else DESCARTAR for g in finales for f in g.fichas
+        )
         return resumen
 
     def _relaciones_firmes(self, agrupacion: Agrupacion) -> list[Relacion]:

@@ -143,23 +143,3 @@ def _descarte(miembro: Miembro, responsables: list[int], peor_distancia: float) 
         miembro.archivo, CONSERVAR, "parece una copia, pero la geometría no lo confirma",
         cubierto_por=responsables,
     )
-
-
-def decidir_compilacion(
-    archivo: int, firma: Firma, relaciones: Sequence[Relacion], conservados: set[int],
-    ajustes: Decision,
-) -> Veredicto:
-    """Un montaje sobra si todas sus piezas se conservan en otros archivos."""
-    tramos: list[tuple[float, float]] = []
-    fuentes: list[int] = []
-    for r in relaciones:
-        otro = r.b if r.a == archivo else r.a
-        if archivo in (r.a, r.b) and otro in conservados:
-            tramos += tramos_de(r, archivo)
-            fuentes.append(otro)
-    cubierto = _fraccion(firma, tramos)
-    if cubierto >= ajustes.cobertura_descarte:
-        motivo = f"compilación cuyas {len(fuentes)} fuentes ya se conservan"
-        return Veredicto(archivo, CONSERVAR, motivo, cubierto_por=fuentes)
-    motivo = f"compilación; el {100 * (1 - cubierto):.0f} % no está en otros archivos"
-    return Veredicto(archivo, CONSERVAR, motivo, True, fuentes)

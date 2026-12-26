@@ -7,7 +7,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from tamiz import compilados
 from tamiz.almacen import Almacen, Ficha
+from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.errores import ErrorOperacion
 
 NOMBRES = ("entrenamiento", "validacion", "prueba")
@@ -40,7 +42,9 @@ def _familias(almacen: Almacen, fichas: list[Ficha]) -> dict[int, str]:
 
     primero: dict[int, int] = {}
     for f in fichas:
-        padre[raiz(f.archivo.id)] = raiz(primero.setdefault(f.grupo, f.archivo.id))
+        # Los grupos que existen siempre reúnen archivos sin nada en común.
+        if f.grupo > 0:
+            padre[raiz(f.archivo.id)] = raiz(primero.setdefault(f.grupo, f.archivo.id))
     for r in almacen.relaciones():
         if r.a in padre and r.b in padre:
             padre[raiz(r.a)] = raiz(r.b)
@@ -55,6 +59,7 @@ def exportar(
     almacen: Almacen, salida: Path, fracciones: tuple[float, ...], enlaces: Path | None = None
 ) -> Counter[str]:
     fichas = almacen.fichas()
+    compilados.completar(almacen, fichas)
     familias = _familias(almacen, fichas)
     cuentas: Counter[str] = Counter()
     salida.parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +74,8 @@ def exportar(
             m = ficha.archivo.metadatos
             fila = {
                 "ruta": ficha.archivo.ruta, "tipo": ficha.archivo.tipo, "particion": particion,
-                "familia": familia, "sugerencia": ficha.sugerencia, "ancho": m.ancho, "alto": m.alto,
+                "familia": familia, "sugerencia": CONSERVAR if ficha.conviene else DESCARTAR,
+                "ancho": m.ancho, "alto": m.alto,
                 "duracion": round(m.duracion, 3), "fps": round(m.fps, 3),
                 "contenido": ficha.archivo.contenido,
             }

@@ -63,7 +63,7 @@ def ordenar_pistas(duraciones: Mapping[int, float], relaciones: Sequence[Relacio
     vinculos: dict[int, dict[int, Relacion]] = {a: {} for a in duraciones}
     for r in relaciones:
         if r.a in duraciones and r.b in duraciones and (r.segmentos or r.tipo == IDENTICO):
-            r = _con_segmentos(r, duraciones)
+            r = con_segmentos(r, duraciones)
             vinculos[r.a][r.b], vinculos[r.b][r.a] = r, r.invertida()
     familias, pendientes = [], set(duraciones)
     while pendientes:
@@ -90,7 +90,8 @@ def ordenar_pistas(duraciones: Mapping[int, float], relaciones: Sequence[Relacio
     return pistas
 
 
-def _con_segmentos(r: Relacion, duraciones: Mapping[int, float]) -> Relacion:
+def con_segmentos(r: Relacion, duraciones: Mapping[int, float]) -> Relacion:
+    """Dos archivos idénticos se guardan sin tramos: es uno solo, de principio a fin."""
     if r.segmentos:
         return r
     fin = min(duraciones[r.a], duraciones[r.b])

@@ -61,15 +61,33 @@ Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al reca
 
 Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
 
-La lista de grupos se puede limitar a los de imágenes o a los de videos.
+La lista de grupos se puede limitar a un tipo y ordenar por número, nombre, archivos o espacio recuperable. La chincheta de cada grupo lo fija arriba, siempre a la vista, sea cual sea el filtro; puedes fijar los que quieras.
 
-También puedes crear grupos, renombrarlos y mover archivos entre los del mismo tipo: arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻. Los grupos que edites se respetan en los análisis siguientes.
+También puedes crear grupos, renombrarlos y mover archivos entre los del mismo tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻. Los grupos que edites o fijes se respetan en los análisis siguientes.
+
+Hay tres grupos que existen siempre. **Videos en espera** e **Imágenes en espera** sirven para apartar archivos mientras decides: se ven sus medidas, pero no compiten, no llevan estrellas y no se limpian. El tercero es **Compilados**.
 
 Los grupos de videos se ven como **pistas**: cada video es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Encima se ven todos los videos, y se reproducen a la vez. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Bajo cada nombre, las cifras que destacan van en color: verde la mayor, rojo la menor y azul las que engañan, como un 1080p con menos detalle real que un 720p. Al pasar el ratón se explica por qué. Si falta el video completo, las partes que se solapan dibujan su recorrido.
 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
 En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su peso, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+
+### Compilados
+
+Un compilado monta trozos de varios videos, así que no compite con ninguno. Lo que importa es otra cosa: qué partes suyas están ya en otros grupos. Cuando están todas, sobra.
+
+Los que reconoce el análisis caen en el grupo «Compilados». Si se le escapa alguno, arrástralo hasta allí; si se equivoca, arrástralo a un grupo de videos. También puedes repartirlos en grupos propios.
+
+Cada compilado es una línea de tiempo partida en secciones:
+
+- Cada sección lleva la letra y el color del grupo que ya la tiene. Lo rayado en rojo no lo tiene nadie, y se dice si también sale en otro compilado.
+- Al pulsar una sección se reproduce junto a la copia que la cubre, las dos en el mismo instante. «Hueco ›» salta a lo que falta.
+- Debajo hay una fila por cada video que aporta algo. Su nombre abre el grupo.
+
+De cada grupo se elige la copia que más cubre, y esa lleva siempre ★, aunque otra tenga mejor nota: con la más completa hacen falta menos piezas para reunir el compilado entero. Si dos cubren lo mismo, gana la de mejor calidad.
+
+Un compilado pierde su ★ solo cuando está **entero** en otros videos. Con un 90 % no basta, y lo que marques para descartar deja de contar como fuente en ese momento. No cuentan como hueco los fundidos ni los cortes de menos de un segundo.
 
 ## Resultados medidos
 
@@ -124,6 +142,8 @@ En cada nivel gana la primera regla que se cumple. CLIP funciona mejor con frase
 - Un filtro de color o un espejo solo se detecta como alteración si la mayoría de las copias no lo lleva.
 - Dos cortes distintos de una misma toma fija, sin nada que se mueva, son indistinguibles.
 - Las pistas se alinean con huellas tomadas cada cuarto de segundo, así que entre dos copias puede quedar un desfase de una o dos décimas.
+- Para reconocer solo un compilado hacen falta al menos dos de sus fuentes en el dataset, y que no tengan nada en común. Los demás hay que arrastrarlos a «Compilados».
+- La presentación o la despedida de un compilado cuentan como contenido: si nadie más las tiene, no se ofrece disolverlo. Puedes marcarlo tú; antes de moverlo se avisa de que se pierde algo.
 - El audio no se compara: dos doblajes del mismo video se consideran copias.
 - El espacio no se libera hasta que vacíes la papelera o, si usas `aplicar`, borres tú `<dataset>/.tamiz/cuarentena`.
 

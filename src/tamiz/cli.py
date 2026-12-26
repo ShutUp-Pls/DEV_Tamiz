@@ -7,7 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from tamiz import __version__, configuracion, registro
+from tamiz import __version__, configuracion, grupos, registro
 from tamiz.almacen import Almacen, Ficha
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR
@@ -32,17 +32,17 @@ def _mb(octetos: float) -> str:
     return f"{octetos / 1e6:,.1f} MB"
 
 
-def _describir(ficha: Ficha) -> str:
+def _describir(ficha: Ficha, en_espera: bool = False) -> str:
     m = ficha.archivo.metadatos
     datos = f"{m.ancho}x{m.alto}"
     if m.duracion:
         datos += f", {m.duracion:.1f} s"
-    marca = "★" if ficha.sugerencia == CONSERVAR else " "
+    marca = "★" if ficha.conviene and not en_espera else " "
     estado = " [descartado por ti]" if ficha.descartado else ""
     nota = f", nota {ficha.medicion.puntaje:.2f}" if ficha.medicion.puntaje else ""
     return (
         f"  {marca} {ficha.archivo.ruta}{estado}  "
-        f"({datos}, {_mb(ficha.archivo.tamano)}{nota}): {ficha.motivo}"
+        f"({datos}, {_mb(ficha.archivo.tamano)}{nota})" + ("" if en_espera else f": {ficha.razon}")
     )
 
 
@@ -65,30 +65,24 @@ def orden_analizar(argumentos: argparse.Namespace) -> None:
         _log.warning("  %s: %s", ruta, motivo)
     resumen = Analizador(almacen, ajustes).ejecutar(argumentos.neuronal)
     _log.info(
-        "%d archivos, %d grupos con copias, %d compilaciones. Sugerencia: conservar %d y descartar %d.",
+        "%d archivos, %d grupos con copias, %d compilados. Sugerencia: conservar %d y descartar %d.",
         resumen.archivos, resumen.grupos, resumen.compilaciones,
-        resumen.estados.get(CONSERVAR, 0), resumen.estados.get(DESCARTAR, 0),
+        resumen.estados[CONSERVAR], resumen.estados[DESCARTAR],
     )
-    ahorro = sum(f.archivo.tamano for f in almacen.fichas() if f.sugerencia == DESCARTAR)
+    ahorro = sum(f.archivo.tamano for g in grupos.todos(almacen).values() for f in g.sobrantes)
     _log.info("Espacio recuperable: %s. No se ha tocado ningún archivo: decides tú.", _mb(ahorro))
     _log.info("Siguiente paso: tamiz revisar %s", argumentos.dataset)
 
 
 def orden_informe(argumentos: argparse.Namespace) -> None:
     almacen, _ = _abrir(argumentos)
-    fichas, ediciones = [f for f in almacen.fichas() if f.presente], almacen.ediciones()
-    tamanos: dict[int, int] = {}
-    for f in fichas:
-        tamanos[f.grupo] = tamanos.get(f.grupo, 0) + 1
-    actual = None
-    for ficha in fichas:
-        if tamanos[ficha.grupo] == 1 and not argumentos.todos:
+    for grupo in grupos.todos(almacen).values():
+        cuantos = len(grupo.fichas)
+        if not cuantos or (cuantos == 1 and grupo.compite and not argumentos.todos):
             continue
-        if ficha.grupo != actual:
-            actual = ficha.grupo
-            nombre = ediciones[actual].nombre if actual in ediciones else ""
-            sys.stdout.write(f"\n{nombre or f'Grupo {actual}'} ({tamanos[actual]} archivos)\n")
-        sys.stdout.write(_describir(ficha) + "\n")
+        sys.stdout.write(f"\n{grupo.nombre} ({cuantos} {'archivo' if cuantos == 1 else 'archivos'})\n")
+        for ficha in grupo.fichas:
+            sys.stdout.write(_describir(ficha, grupo.en_espera) + "\n")
 
 
 def orden_similares(argumentos: argparse.Namespace) -> None:

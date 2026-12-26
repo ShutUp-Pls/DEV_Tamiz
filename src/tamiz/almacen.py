@@ -12,10 +12,14 @@ from pathlib import Path
 from tamiz.alineacion import Relacion, Segmento
 from tamiz.calidad import Medicion
 from tamiz.configuracion import DIRECTORIO_TRABAJO
+from tamiz.decision import CONSERVAR
 from tamiz.huellas import Firma
 from tamiz.medios import Metadatos
 
-ESQUEMA = """
+VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA, COMPILADOS = -1, -2, -3
+"""Los grupos que existen siempre. En negativo no se cruzan con la serie de los demás."""
+
+ESQUEMA = f"""
 CREATE TABLE IF NOT EXISTS archivos (
     id INTEGER PRIMARY KEY,
     ruta TEXT NOT NULL UNIQUE,
@@ -67,6 +71,9 @@ CREATE TABLE IF NOT EXISTS miembros (
     archivo TEXT PRIMARY KEY,
     grupo INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fijados (grupo INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS grupos_de_compilados (grupo INTEGER PRIMARY KEY);
+INSERT OR IGNORE INTO grupos_de_compilados VALUES ({COMPILADOS});
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
     lote TEXT NOT NULL,
@@ -141,6 +148,24 @@ class Consultas:
         SELECT a.id, m.grupo FROM miembros m
         JOIN archivos a ON m.archivo = a.contenido || '|' || a.ruta
     """
+    FIJADOS = "SELECT grupo FROM fijados"
+    FIJAR = "INSERT OR IGNORE INTO fijados VALUES (?)"
+    SOLTAR = "DELETE FROM fijados WHERE grupo = ?"
+    GRUPOS_DE_COMPILADOS = "SELECT grupo FROM grupos_de_compilados"
+    MARCAR_COMPILADOS = "INSERT OR IGNORE INTO grupos_de_compilados VALUES (?)"
+    DESMARCAR_COMPILADOS = "DELETE FROM grupos_de_compilados WHERE grupo = ?"
+    # Los índices anteriores dejaban cada compilado en un grupo propio.
+    REUNIR_COMPILADOS = f"""
+        UPDATE veredictos SET grupo = {COMPILADOS} WHERE grupo IN (
+            SELECT grupo FROM veredictos WHERE motivo LIKE 'compilación%'
+            EXCEPT SELECT grupo FROM ediciones
+        )
+    """
+    RELACIONES_DE_COMPILADOS = """
+        WITH c AS (SELECT archivo FROM veredictos JOIN grupos_de_compilados USING (grupo))
+        SELECT * FROM relaciones WHERE a IN c OR b IN c
+    """
+    FIRMA = "SELECT datos FROM firmas WHERE contenido = ?"
     TRASLADAR = "UPDATE veredictos SET grupo = ?, motivo = ? WHERE archivo = ?"
     RENUMERAR = "UPDATE veredictos SET grupo = ? WHERE grupo = ?"
     GUARDAR_MEDIDA = """
@@ -175,7 +200,8 @@ class Ficha:
 
     `sugerencia` y `motivo` son del análisis y no mueven nada. Solo `descartado`, que marca una
     persona, lo hace. `presente` es falso si ya no está en su sitio, por ejemplo por haber ido
-    a la papelera: si se restaura, vuelve a contar.
+    a la papelera: si se restaura, vuelve a contar. `esencial` dice por qué lo necesita un compilado,
+    y no se guarda: cambia con lo que haya en cada momento.
     """
 
     archivo: Archivo
@@ -186,6 +212,18 @@ class Ficha:
     descartado: bool
     medicion: Medicion
     presente: bool = True
+    esencial: str = ""
+
+    @property
+    def conviene(self) -> bool:
+        """Lo que se señala con la estrella."""
+        return self.sugerencia == CONSERVAR or bool(self.esencial)
+
+    @property
+    def razon(self) -> str:
+        if not self.esencial:
+            return self.motivo
+        return f"{self.motivo}; {self.esencial}" if self.sugerencia == CONSERVAR else self.esencial
 
 
 @dataclass
@@ -226,6 +264,7 @@ class Almacen:
         with self._conexion() as c:
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(ESQUEMA)
+            c.execute(Consultas.REUNIR_COMPILADOS)
 
     @contextmanager
     def _conexion(self) -> Iterator[sqlite3.Connection]:
@@ -281,6 +320,10 @@ class Almacen:
     def contenidos_firmados(self, receta: str) -> set[str]:
         return {f["contenido"] for f in self._leer(Consultas.CONTENIDOS_FIRMADOS, receta)}
 
+    def firma(self, contenido: str) -> Firma | None:
+        filas = self._leer(Consultas.FIRMA, contenido)
+        return Firma.desde_bytes(filas[0]["datos"]) if filas else None
+
     def guardar_analisis(
         self, relaciones: Iterable[Relacion], fichas: Iterable[tuple[int, int, str, str, bool, Medicion]]
     ) -> None:
@@ -301,6 +344,9 @@ class Almacen:
         if archivo is None:
             return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES)]
         return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES_DE, archivo, archivo)]
+
+    def relaciones_de_compilados(self) -> list[Relacion]:
+        return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES_DE_COMPILADOS)]
 
     def fichas(self) -> list[Ficha]:
         return [
@@ -338,6 +384,21 @@ class Almacen:
         with self._conexion() as c:
             c.execute(Consultas.BORRAR_EDICION, (grupo,))
             c.execute(Consultas.OLVIDAR_MIEMBROS, (grupo,))
+            c.execute(Consultas.SOLTAR, (grupo,))
+            c.execute(Consultas.DESMARCAR_COMPILADOS, (grupo,))
+
+    def fijados(self) -> set[int]:
+        return {f["grupo"] for f in self._leer(Consultas.FIJADOS)}
+
+    def fijar(self, grupo: int, fijado: bool) -> None:
+        self._escribir(Consultas.FIJAR if fijado else Consultas.SOLTAR, [(grupo,)])
+
+    def grupos_de_compilados(self) -> set[int]:
+        return {f["grupo"] for f in self._leer(Consultas.GRUPOS_DE_COMPILADOS)}
+
+    def dedicar_a_compilados(self, grupo: int, si: bool) -> None:
+        consulta = Consultas.MARCAR_COMPILADOS if si else Consultas.DESMARCAR_COMPILADOS
+        self._escribir(consulta, [(grupo,)])
 
     def miembros(self) -> dict[int, int]:
         """Archivo y grupo editado al que pertenece."""
