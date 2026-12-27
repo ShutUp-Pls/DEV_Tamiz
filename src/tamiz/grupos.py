@@ -13,8 +13,8 @@ esperan los videos y las imágenes que no son de ningún grupo, sin que compitan
 cada uno. En el tercero caen los compilados, que se rigen por `compilados`: ningún otro grupo sabe de
 ellos.
 
-Un supragrupo es un grupo más, con otros dentro. Lo que se diga de él solo cuenta con los archivos de
-su raíz: de quién está dentro de quién se encarga `supragrupos`.
+Una carpeta es un grupo más, con otros dentro. Lo que se diga de ella solo cuenta con los archivos de su
+raíz: de quién está dentro de quién se encarga `carpetas`.
 
 Quien está solo no se guarda como en espera: se deduce cada vez. Si aparece una copia suya, o se
 restaura la que había, vuelve a tener grupo sin que nadie lo mueva.
@@ -76,9 +76,9 @@ class Grupo:
     edicion: Edicion | None = None
     ausentes: int = 0
     fijado: bool = False
-    supragrupo: bool = False
+    carpeta: bool = False
     padre: int | None = None
-    """El supragrupo en el que está."""
+    """La carpeta en la que está."""
     lugar: int | None = None
     """Su sitio en la lista, si alguien la ha ordenado a mano."""
 
@@ -90,7 +90,7 @@ class Grupo:
     def nombre_de_serie(self) -> str:
         if self.por_defecto:
             return POR_DEFECTO[self.numero][0]
-        return f"{'Supragrupo' if self.supragrupo else 'Grupo'} {self.numero}"
+        return f"{'Carpeta' if self.carpeta else 'Grupo'} {self.numero}"
 
     @property
     def nombre(self) -> str:
@@ -153,10 +153,10 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
             grupo.fichas.append(ficha)
         else:
             grupos[_poner_en_espera(ficha)].fichas.append(ficha)
-    supragrupos, padres, lugares = almacen.supragrupos(), almacen.padres(), almacen.lugares()
+    carpetas, padres, lugares = almacen.carpetas(), almacen.padres(), almacen.lugares()
     for numero, grupo in grupos.items():
-        grupo.supragrupo, grupo.lugar = numero in supragrupos, lugares.get(numero)
-        grupo.padre = padres.get(numero) if padres.get(numero) in supragrupos else None
+        grupo.carpeta, grupo.lugar = numero in carpetas, lugares.get(numero)
+        grupo.padre = padres.get(numero) if padres.get(numero) in carpetas else None
         if len(grupo.fichas) == 1 and grupo.ausentes and grupo.compite and not grupo.desactualizado:
             _sin_compania(grupo.fichas[0])
     for n in (VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA):

@@ -98,26 +98,26 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 .fijar:hover::before { opacity: 1; }
 .fijar[aria-pressed="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
 .fijar[aria-pressed="true"]::before { opacity: 1; }
-/* El interruptor de las carpetas: apagado, solo su contorno. */
-#carpetas { display: grid; place-items: center; }
-#carpetas::before {
+/* El interruptor del disco: apagado, solo su contorno. */
+#disco { display: grid; place-items: center; }
+#disco::before {
   width: 17px; height: 14px; background: currentcolor; opacity: 0.55; content: "";
   clip-path: polygon(evenodd, 0 0, 40% 0, 52% 16%, 100% 16%, 100% 100%, 0 100%, 0 0, 10% 12%, 10% 88%, 90% 88%, 90% 28%, 46% 28%, 35% 12%, 10% 12%);
 }
-#carpetas:hover::before { opacity: 1; }
-#carpetas[aria-checked="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
-#carpetas[aria-checked="true"]::before {
+#disco:hover::before { opacity: 1; }
+#disco[aria-checked="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
+#disco[aria-checked="true"]::before {
   opacity: 1; clip-path: polygon(0 0, 40% 0, 52% 16%, 100% 16%, 100% 100%, 0 100%);
 }
-#carpetas.con-fallos { border-color: var(--pendiente); color: var(--pendiente); }
-#nuevo:not([data-modo="supragrupo"]) #nuevo-supragrupo, #nuevo[data-modo="supragrupo"] #nuevo-grupo { display: none; }
+#disco.con-fallos { border-color: var(--pendiente); color: var(--pendiente); }
+#nuevo:not([data-modo="carpeta"]) #nueva-carpeta, #nuevo[data-modo="carpeta"] #nuevo-grupo { display: none; }
 /* Mientras se arrastra, el botón habla de lo que se lleva, y no de lo elegido en el panel. */
-[data-arrastrando="grupos"] #nuevo #nuevo-supragrupo,
+[data-arrastrando="grupos"] #nuevo #nueva-carpeta,
 [data-arrastrando]:not([data-arrastrando="grupos"]) #nuevo #nuevo-grupo { display: inline; }
 [data-arrastrando="grupos"] #nuevo #nuevo-grupo,
-[data-arrastrando]:not([data-arrastrando="grupos"]) #nuevo #nuevo-supragrupo { display: none; }
-/* Un supragrupo: su nombre en vertical, a lo alto de todos los que contiene y siempre a la vista. */
-.supragrupo { display: grid; grid-template-columns: 24px minmax(0, 1fr); }
+[data-arrastrando]:not([data-arrastrando="grupos"]) #nuevo #nueva-carpeta { display: none; }
+/* Una carpeta: su nombre en vertical, a lo alto de todo lo que contiene y siempre a la vista. */
+.carpeta { display: grid; grid-template-columns: 24px minmax(0, 1fr); }
 .alero { min-width: 0; }
 .bloque {
   display: flex; flex-direction: column; margin: 1px 0 1px 2px; padding: 0; overflow: clip;

@@ -7,7 +7,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from tamiz import __version__, carpetas, configuracion, grupos, registro
+from tamiz import __version__, configuracion, disco, grupos, registro
 from tamiz.almacen import Almacen, Ficha
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR
@@ -25,7 +25,7 @@ def _abrir(argumentos: argparse.Namespace, crear: bool = False) -> tuple[Almacen
         raise ErrorTamiz(f"{raiz} no está analizado. Ejecuta antes: tamiz analizar {raiz}")
     almacen = Almacen(raiz)
     registro.configurar(almacen.directorio, argumentos.detallado)
-    carpetas.reconciliar(almacen)
+    disco.reconciliar(almacen)
     return almacen, configuracion.cargar(raiz, argumentos.config)
 
 

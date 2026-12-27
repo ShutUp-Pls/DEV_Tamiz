@@ -98,25 +98,25 @@ Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra
 
 En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
 
-### Grupos de grupos
+### Carpetas de grupos
 
-Un grupo es un contenido repetido. Cuando ya has decidido con qué te quedas, puedes reunir varios grupos en un **supragrupo**, como en una carpeta, y esos en otros, con la profundidad que quieras.
+Un grupo es un contenido repetido. Cuando ya has decidido con qué te quedas, puedes reunir varios grupos en una **carpeta**, y unas carpetas en otras, con la profundidad que quieras.
 
 - **Elegir**: en el panel izquierdo se seleccionan grupos igual que archivos: Ctrl, Mayús, Mayús y las flechas, Ctrl+A, Esc o rodeándolos desde un hueco. Las teclas actúan donde pulsaste por última vez, el panel o el grupo abierto.
-- **Reunir**: con más de uno elegido, «Nuevo grupo» pasa a ser «Nuevo supragrupo». Cada grupo reunido lleva a su izquierda un bloque con el nombre en vertical.
-- **Ordenar**: arrastra los grupos arriba o abajo para cambiarlos de sitio. El orden pasa a ser «A mano» y se guarda. Los que están seguidos y son del mismo supragrupo comparten bloque; separados, cada uno lleva el suyo. Cambiar de sitio no mete ni saca a nadie.
-- **Meter**: arrastra un grupo, o el bloque de otro supragrupo, hasta el bloque del que lo va a contener.
+- **Reunir**: con más de uno elegido, «Nuevo grupo» pasa a ser «Nueva carpeta». Cada grupo reunido lleva a su izquierda un bloque con el nombre en vertical.
+- **Ordenar**: arrastra los grupos arriba o abajo para cambiarlos de sitio. El orden pasa a ser «A mano» y se guarda. Los que están seguidos y son de la misma carpeta comparten bloque; separados, cada uno lleva el suyo. Cambiar de sitio no mete ni saca a nadie.
+- **Meter**: arrastra un grupo, o el bloque de otra carpeta, hasta el bloque de la que lo va a contener.
 - **Sacar**: arrástralo hasta el botón de arriba, que mientras tanto dice «Sacar de «…»». Sale un nivel.
 
-Al pulsar un bloque se elige todo lo que contiene y se abre el supragrupo. Puede tener también **archivos propios**: arrástralos hasta su bloque. Se ven, se comparan y se limpian como los de cualquier grupo, sin contar con los de los grupos que contiene. Si no tiene ninguno, la vista está vacía.
+Al pulsar un bloque se elige todo lo que contiene y se abre la carpeta. Puede tener también **archivos propios**: arrástralos hasta su bloque. Se ven, se comparan y se limpian como los de cualquier grupo, sin contar con los de los grupos que contiene. Si no tiene ninguno, la vista está vacía.
 
 Los tres grupos por defecto siempre están aparte: ni se agrupan ni se mueven.
 
-#### Convertirlos en carpetas
+#### Crearlas en el disco
 
-Los supragrupos solo existen en Tamiz hasta que activas el interruptor de la carpeta, junto al ↻ de «Tamiz». Desde entonces cada uno es una carpeta del dataset, dentro de la del que lo contiene, con sus archivos y los de sus grupos. Un grupo no tiene carpeta propia, y los que no están en ningún supragrupo se quedan donde estaban.
+Las carpetas solo existen en Tamiz hasta que activas su interruptor, junto al ↻ de «Tamiz». Desde entonces cada una está también en el dataset, dentro de la que la contiene, con sus archivos y los de sus grupos. Un grupo no se convierte en carpeta, y los que no están en ninguna se quedan donde estaban.
 
-Mientras está activado, cada cambio llega al disco: reunir, sacar, renombrar o mover archivos. También se ponen al día al abrir `tamiz revisar`, por si un análisis ha traído copias nuevas. Al desactivarlo, cada archivo vuelve a donde estaba y los supragrupos siguen en Tamiz.
+Mientras está activado, cada cambio llega al disco: reunir, sacar, renombrar o mover archivos. También se ponen al día al abrir `tamiz revisar`, por si un análisis ha traído copias nuevas. Al desactivarlo, cada archivo vuelve a donde estaba y las carpetas siguen en Tamiz.
 
 Nunca se pisa nada: si dos archivos se llaman igual, el segundo se numera. Solo se mueven videos e imágenes; si junto a ellos hay otros archivos, como descripciones en `.txt`, se quedan en su sitio.
 

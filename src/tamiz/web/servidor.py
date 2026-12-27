@@ -1,7 +1,7 @@
 """Revisión visual en el navegador.
 
 Solo tocan el dataset limpiar, que manda archivos a la papelera; recortar y extraer, que los crean, y
-aplicar los supragrupos, que los lleva a carpetas mientras esté activado.
+llevar las carpetas al disco, que los mueve a ellas mientras esté activado.
 """
 
 from __future__ import annotations
@@ -23,13 +23,13 @@ from tamiz import (
     clips,
     compilados,
     cotejo,
+    disco,
     explicacion,
     grupos,
     parecidos,
     reevaluacion,
     registro,
     reproduccion,
-    supragrupos,
 )
 from tamiz.almacen import VIDEOS_EN_ESPERA, Almacen, Archivo, Ficha
 from tamiz.compilados import Cobertura
@@ -63,7 +63,7 @@ def _resumir(grupo: Grupo) -> dict:
         "desactualizado": grupo.desactualizado, "fijado": grupo.fijado,
         "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera, "sobran": len(grupo.sobrantes),
         "recuperable": sum(f.archivo.tamano for f in grupo.sobrantes),
-        "supragrupo": grupo.supragrupo, "padre": grupo.padre, "lugar": grupo.lugar,
+        "carpeta": grupo.carpeta, "padre": grupo.padre, "lugar": grupo.lugar,
         # Para el buscador: se puede recordar un archivo y no el nombre de su grupo.
         "rutas": [f.archivo.ruta for f in grupo.fichas], "ids": [f.archivo.id for f in grupo.fichas],
     }
@@ -176,9 +176,9 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     buscador = parecidos.Buscador(almacen, ajustes)
     fuera_de_sitio: list[str] = []
 
-    def llevar_a_carpetas(avisar: carpetas.Avisar = lambda *_: None) -> carpetas.Resultado:
+    def llevar_al_disco(avisar: disco.Avisar = lambda *_: None) -> disco.Resultado:
         """Tras cada cambio en la jerarquía, con el cerrojo tomado. Lo que falle no deshace el cambio."""
-        hecho = carpetas.sincronizar(almacen, avisar)
+        hecho = disco.sincronizar(almacen, avisar)
         fuera_de_sitio[:] = hecho.fallidos
         return hecho
 
@@ -186,7 +186,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         """Los archivos nuevos también van a su carpeta. Devuelve dónde han quedado."""
         with edicion:
             creados = [almacen.archivo_por_ruta(r) for r in rutas]
-            llevar_a_carpetas()
+            llevar_al_disco()
             return [almacen.archivo(a.id).ruta for a in creados if a]
 
     @app.before_request
@@ -242,7 +242,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         cifras = {x["id"]: x["cifras"] for x in trazado}
         return jsonify({
             "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "enEspera": grupo.en_espera,
-            "supragrupo": grupo.supragrupo, "dentro": sum(g.padre == numero for g in todos.values()),
+            "carpeta": grupo.carpeta, "dentro": sum(g.padre == numero for g in todos.values()),
             "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
             "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
             "pistas": trazado if grupo.tipo in (VIDEO, grupos.MIXTO) else [],
@@ -254,40 +254,40 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         with edicion:
             return jsonify(grupo=grupos.crear(almacen))
 
-    @app.post("/api/supragrupos")
+    @app.post("/api/carpetas")
     def agrupar() -> Response:
         with edicion:
-            numero = supragrupos.crear(almacen, [int(n) for n in request.get_json()["grupos"]])
-            llevar_a_carpetas()
+            numero = carpetas.crear(almacen, [int(n) for n in request.get_json()["grupos"]])
+            llevar_al_disco()
         return jsonify(grupo=numero)
 
     @app.post("/api/colocar")
     def colocar() -> Response:
-        """Mete grupos en un supragrupo, los saca de él o los cambia de sitio en la lista."""
+        """Mete grupos en una carpeta, los saca de ella o los cambia de sitio en la lista."""
         datos = request.get_json()
         movidos = [int(n) for n in datos["grupos"]]
         with edicion:
-            if datos.get("supragrupo") is not None:
-                supragrupos.meter(almacen, movidos, int(datos["supragrupo"]))
+            if datos.get("carpeta") is not None:
+                carpetas.meter(almacen, movidos, int(datos["carpeta"]))
             elif datos.get("sacar") is True:
-                supragrupos.sacar(almacen, movidos)
+                carpetas.sacar(almacen, movidos)
             if datos.get("orden") is not None:
-                supragrupos.ordenar(almacen, movidos, [int(n) for n in datos["orden"]])
-            llevar_a_carpetas()
+                carpetas.ordenar(almacen, movidos, [int(n) for n in datos["orden"]])
+            llevar_al_disco()
         return jsonify(ok=True)
 
-    @app.get("/api/carpetas")
-    def ver_carpetas() -> Response:
-        return jsonify(aplicadas=carpetas.aplicadas(almacen), fallidos=fuera_de_sitio)
+    @app.get("/api/disco")
+    def ver_disco() -> Response:
+        return jsonify(aplicadas=disco.aplicadas(almacen), fallidos=fuera_de_sitio)
 
-    @app.post("/api/carpetas")
-    def aplicar_carpetas() -> Response:
+    @app.post("/api/disco")
+    def aplicar_en_disco() -> Response:
         activar = request.get_json()["aplicar"] is True
 
         def aplicar(avisar: Callable[..., None]) -> dict:
             with edicion:
-                carpetas.activar(almacen, activar)
-                hecho = llevar_a_carpetas(
+                disco.activar(almacen, activar)
+                hecho = llevar_al_disco(
                     lambda van, total: avisar(parte=van / max(total, 1), van=van, total=total)
                 )
             return asdict(hecho)
@@ -308,7 +308,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
             else:
                 abort(404)
             if accion in ("renombrar", "eliminar"):
-                llevar_a_carpetas()
+                llevar_al_disco()
         return jsonify(ok=True)
 
     @app.post("/api/grupos/<int(signed=True):numero>/limpiar")
@@ -356,7 +356,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
             numero = grupos.mover_varios(
                 almacen, [int(i) for i in datos["archivos"]], None if destino is None else int(destino)
             )
-            llevar_a_carpetas()
+            llevar_al_disco()
         return jsonify(grupo=numero)
 
     @app.post("/api/clips")
@@ -502,9 +502,9 @@ def servir(almacen: Almacen, puerto: int, ajustes: Configuracion) -> None:
     _log.info("Revisión en http://127.0.0.1:%d (Ctrl+C para salir)", puerto)
     reproduccion.recortar_guardado(almacen)
     # Un análisis puede haber traído copias nuevas a un grupo que vive en una carpeta.
-    colocados = carpetas.sincronizar(almacen)
+    colocados = disco.sincronizar(almacen)
     if colocados.movidos:
-        _log.info("%d archivos llevados a la carpeta de su supragrupo.", colocados.movidos)
+        _log.info("%d archivos llevados a su carpeta.", colocados.movidos)
     for fallo in colocados.fallidos:
         _log.warning("No se ha podido mover %s", fallo)
     crear_app(almacen, puerto, ajustes).run("127.0.0.1", puerto, debug=False, threaded=True)

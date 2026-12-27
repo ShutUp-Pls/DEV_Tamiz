@@ -73,8 +73,8 @@ CREATE TABLE IF NOT EXISTS miembros (
     grupo INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS fijados (grupo INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS supragrupos (grupo INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS padres (grupo INTEGER PRIMARY KEY, supragrupo INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS carpetas (grupo INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS padres (grupo INTEGER PRIMARY KEY, carpeta INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lugares (grupo INTEGER PRIMARY KEY, lugar INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS origenes (
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS traslados (
     desde TEXT NOT NULL,
     hacia TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS carpetas (ruta TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS creadas (ruta TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS evaluados (grupo INTEGER PRIMARY KEY, sello TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
@@ -165,9 +165,9 @@ class Consultas:
     FIJADOS = "SELECT grupo FROM fijados"
     FIJAR = "INSERT OR IGNORE INTO fijados VALUES (?)"
     SOLTAR = "DELETE FROM fijados WHERE grupo = ?"
-    SUPRAGRUPOS = "SELECT grupo FROM supragrupos"
-    MARCAR_SUPRAGRUPO = "INSERT OR IGNORE INTO supragrupos VALUES (?)"
-    PADRES = "SELECT grupo, supragrupo FROM padres"
+    CARPETAS = "SELECT grupo FROM carpetas"
+    MARCAR_CARPETA = "INSERT OR IGNORE INTO carpetas VALUES (?)"
+    PADRES = "SELECT grupo, carpeta FROM padres"
     METER = "INSERT OR REPLACE INTO padres VALUES (?, ?)"
     SACAR = "DELETE FROM padres WHERE grupo = ?"
     LUGARES = "SELECT grupo, lugar FROM lugares"
@@ -191,9 +191,9 @@ class Consultas:
         WHERE motivo LIKE 'copia exacta de %' OR motivo LIKE 'recortado de %'
     """
     CAMBIAR_MOTIVO = "UPDATE veredictos SET motivo = ? WHERE archivo = ?"
-    CARPETAS = "SELECT ruta FROM carpetas"
-    RECORDAR_CARPETA = "INSERT OR IGNORE INTO carpetas VALUES (?)"
-    OLVIDAR_CARPETA = "DELETE FROM carpetas WHERE ruta = ?"
+    CREADAS = "SELECT ruta FROM creadas"
+    RECORDAR_CREADA = "INSERT OR IGNORE INTO creadas VALUES (?)"
+    OLVIDAR_CREADA = "DELETE FROM creadas WHERE ruta = ?"
     SELLOS = "SELECT grupo, sello FROM evaluados"
     SELLAR = "INSERT OR REPLACE INTO evaluados VALUES (?, ?)"
     ROMPER_SELLO = "DELETE FROM evaluados WHERE grupo = ?"
@@ -340,6 +340,17 @@ def _con_rutas_nuevas(motivo: str, rutas: Mapping[str, str]) -> str:
     return motivo
 
 
+def _convertir_supragrupos(c: sqlite3.Connection) -> None:
+    """Así se llamaban las carpetas, y `carpetas` eran las creadas en el disco. Conserva lo que haya."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name = 'supragrupos'").fetchone():
+        return
+    c.execute("BEGIN")
+    c.execute("ALTER TABLE carpetas RENAME TO creadas")
+    c.execute("ALTER TABLE supragrupos RENAME TO carpetas")
+    c.execute("ALTER TABLE padres RENAME COLUMN supragrupo TO carpeta")
+    c.execute("UPDATE ajustes SET clave = 'disco' WHERE clave = 'carpetas'")
+
+
 class Almacen:
     def __init__(self, raiz: Path) -> None:
         self.raiz = raiz.resolve()
@@ -348,6 +359,7 @@ class Almacen:
         self._ruta = self.directorio / "indice.db"
         with self._conexion() as c:
             c.execute("PRAGMA journal_mode = WAL")
+            _convertir_supragrupos(c)
             c.executescript(ESQUEMA)
             c.execute(Consultas.REUNIR_COMPILADOS)
 
@@ -481,7 +493,7 @@ class Almacen:
             c.execute(Consultas.OLVIDAR_MIEMBROS, (grupo,))
             c.execute(Consultas.SOLTAR, (grupo,))
             c.execute(Consultas.SACAR, (grupo,))
-            c.execute("DELETE FROM supragrupos WHERE grupo = ?", (grupo,))
+            c.execute("DELETE FROM carpetas WHERE grupo = ?", (grupo,))
             c.execute("DELETE FROM lugares WHERE grupo = ?", (grupo,))
 
     def fijados(self) -> set[int]:
@@ -490,15 +502,15 @@ class Almacen:
     def fijar(self, grupo: int, fijado: bool) -> None:
         self._escribir(Consultas.FIJAR if fijado else Consultas.SOLTAR, [(grupo,)])
 
-    def supragrupos(self) -> set[int]:
-        return {f["grupo"] for f in self._leer(Consultas.SUPRAGRUPOS)}
+    def carpetas(self) -> set[int]:
+        return {f["grupo"] for f in self._leer(Consultas.CARPETAS)}
 
-    def marcar_supragrupo(self, grupo: int) -> None:
-        self._escribir(Consultas.MARCAR_SUPRAGRUPO, [(grupo,)])
+    def marcar_carpeta(self, grupo: int) -> None:
+        self._escribir(Consultas.MARCAR_CARPETA, [(grupo,)])
 
     def padres(self) -> dict[int, int]:
-        """De cada grupo que está dentro de un supragrupo, en cuál."""
-        return {f["grupo"]: f["supragrupo"] for f in self._leer(Consultas.PADRES)}
+        """De cada grupo que está dentro de una carpeta, en cuál."""
+        return {f["grupo"]: f["carpeta"] for f in self._leer(Consultas.PADRES)}
 
     def meter(self, padres: Mapping[int, int | None]) -> None:
         with self._conexion() as c:
@@ -522,7 +534,7 @@ class Almacen:
         self._escribir(Consultas.AJUSTAR, [(clave, valor)])
 
     def origenes(self) -> dict[int, str]:
-        """Dónde estaban los archivos que ahora están en la carpeta de un supragrupo."""
+        """Dónde estaban los archivos que ahora están en la carpeta de su grupo."""
         return {f["archivo"]: f["ruta"] for f in self._leer(Consultas.ORIGENES)}
 
     def recordar_origen(self, archivo: int, ruta: str) -> None:
@@ -559,15 +571,15 @@ class Almacen:
             ])
             c.executemany(Consultas.OLVIDAR_TRASLADO, [(a,) for a, _, _ in traslados])
 
-    def carpetas(self) -> set[str]:
-        """Las que ha creado Tamiz: las demás no se quitan aunque se queden vacías."""
-        return {f["ruta"] for f in self._leer(Consultas.CARPETAS)}
+    def creadas(self) -> set[str]:
+        """Las carpetas del disco que ha hecho Tamiz: las demás no se quitan aunque se queden vacías."""
+        return {f["ruta"] for f in self._leer(Consultas.CREADAS)}
 
-    def recordar_carpetas(self, rutas: Iterable[str]) -> None:
-        self._escribir(Consultas.RECORDAR_CARPETA, [(r,) for r in rutas])
+    def recordar_creadas(self, rutas: Iterable[str]) -> None:
+        self._escribir(Consultas.RECORDAR_CREADA, [(r,) for r in rutas])
 
-    def olvidar_carpetas(self, rutas: Iterable[str]) -> None:
-        self._escribir(Consultas.OLVIDAR_CARPETA, [(r,) for r in rutas])
+    def olvidar_creadas(self, rutas: Iterable[str]) -> None:
+        self._escribir(Consultas.OLVIDAR_CREADA, [(r,) for r in rutas])
 
     def sellos(self) -> dict[int, str]:
         """Con qué contenido se evaluó cada grupo por última vez (véase `grupos.sellar`)."""

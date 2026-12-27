@@ -1,10 +1,10 @@
-/* Los supragrupos en el panel: un bloque a la izquierda de los grupos que contienen, con su nombre en
+/* Las carpetas en el panel: un bloque a la izquierda de los grupos que contienen, con su nombre en
    vertical. Los que están seguidos comparten bloque, y uno dentro de otro suma otra columna.
 
    Los grupos se eligen como los archivos: clic, Ctrl, Mayús con clic o con las flechas, Ctrl+A, Esc o
-   rodeándolos. Pulsar un bloque elige todo lo que hay debajo. Con lo elegido se crea un supragrupo, o se
-   arrastra: al bloque de otro, para meterlo en él, o entre dos grupos, para cambiarlo de sitio. Estar
-   juntos en la lista y ser del mismo supragrupo son cosas distintas. */
+   rodeándolos. Pulsar un bloque elige todo lo que hay debajo. Con lo elegido se crea una carpeta, o se
+   arrastra: al bloque de otra, para meterlo en ella, o entre dos grupos, para cambiarlo de sitio. Estar
+   juntos en la lista y ser de la misma carpeta son cosas distintas. */
 
 import { iniciarViaje, seguirPuntero } from "./arrastre.js";
 import { $, avisar, crear, hayDialogo, intentar, pedir } from "./comun.js";
@@ -15,7 +15,7 @@ const FILAS = "nav .grupo[data-agrupable]";
 
 /* Por su número. */
 let grupos = new Map();
-/* Los que contiene cada supragrupo. */
+/* Los que contiene cada carpeta. */
 let contenidos = new Map();
 const elegidos = new Set();
 let ancla = null;
@@ -24,7 +24,7 @@ let abierto = null;
 let acciones = {};
 
 /* `elegir(numero)` abre un grupo; `enOrden()` da todos los que se pueden mover, como están en la lista;
-   `alCambiar(numero, colocados)` se llama al guardar un cambio: con el supragrupo recién creado, si lo hay,
+   `alCambiar(numero, colocados)` se llama al guardar un cambio: con la carpeta recién creada, si la hay,
    y diciendo si el orden pasa a ser el puesto a mano. */
 export function iniciarJerarquia(suyas) {
   acciones = suyas;
@@ -36,7 +36,7 @@ export function recibirGrupos(lista) {
   for (const n of elegidos) if (!grupos.has(n)) elegidos.delete(n);
 }
 
-/* Los supragrupos en los que está, de fuera hacia dentro. */
+/* Las carpetas en las que está, de fuera hacia dentro. */
 function ascendientes(g) {
   const cadena = [];
   for (let padre = grupos.get(g.padre); padre; padre = grupos.get(padre.padre)) cadena.unshift(padre);
@@ -47,45 +47,45 @@ const hijos = (numero) => contenidos.get(numero) ?? [];
 const descendientes = (numero) => hijos(numero).flatMap((g) => [g.grupo, ...descendientes(g.grupo)]);
 export const cuantosDentro = (g) => hijos(g.grupo).length;
 
-/* Un supragrupo ya se ve en su bloque. Solo tiene además fila propia si hay archivos en su raíz, o si no
+/* Una carpeta ya se ve en su bloque. Solo tiene además fila propia si hay archivos en su raíz, o si no
    queda nadie dentro que lo enseñe. */
-export const tieneFila = (g) => !g.supragrupo || g.archivos > 0 || !cuantosDentro(g);
+export const tieneFila = (g) => !g.carpeta || g.archivos > 0 || !cuantosDentro(g);
 
-/* El sitio de cada grupo en el orden puesto a mano. Un supragrupo que aún no lo tiene va delante de los
+/* El sitio de cada grupo en el orden puesto a mano. Una carpeta que aún no lo tiene va delante de los
    suyos; lo que ha llegado después de ordenar, al final. */
 export function lugarDe(g) {
-  if (g.lugar !== null || !g.supragrupo) return g.lugar ?? Infinity;
+  if (g.lugar !== null || !g.carpeta) return g.lugar ?? Infinity;
   return Math.min(...hijos(g.grupo).map(lugarDe)) - 0.5;
 }
 
-/* Envuelve las filas en los bloques de sus supragrupos. Cada una es { g, nodo }. */
+/* Envuelve las filas en los bloques de sus carpetas. Cada una es { g, nodo }. */
 export function conBloques(filas) {
-  const orden = [...grupos.values()].filter((g) => g.supragrupo).map((g) => g.grupo);
+  const orden = [...grupos.values()].filter((g) => g.carpeta).map((g) => g.grupo);
   const envolver = (suyas, nivel) => {
     const nodos = [];
     for (let i = 0; i < suyas.length;) {
-      const { cadena: { [nivel]: supra }, nodo } = suyas[i];
-      if (!supra) {
+      const { cadena: { [nivel]: carpeta }, nodo } = suyas[i];
+      if (!carpeta) {
         nodos.push(nodo);
         i += 1;
         continue;
       }
-      const resto = suyas.findIndex((f, j) => j > i && f.cadena[nivel] !== supra);
+      const resto = suyas.findIndex((f, j) => j > i && f.cadena[nivel] !== carpeta);
       const fin = resto < 0 ? suyas.length : resto;
-      nodos.push(crear("div", { className: "supragrupo" }, bloque(supra, orden.indexOf(supra.grupo)),
+      nodos.push(crear("div", { className: "carpeta" }, bloque(carpeta, orden.indexOf(carpeta.grupo)),
         crear("div", { className: "alero" }, ...envolver(suyas.slice(i, fin), nivel + 1))));
       i = fin;
     }
     return nodos;
   };
   return envolver(filas.map(({ g, nodo }) => (
-    { nodo, cadena: [...ascendientes(g), ...(g.supragrupo ? [g] : [])] })), 0);
+    { nodo, cadena: [...ascendientes(g), ...(g.carpeta ? [g] : [])] })), 0);
 }
 
 function bloque(g, puesto) {
   const cuantos = cuantosDentro(g);
   const nodo = crear("button", {
-    type: "button", className: "bloque", ariaLabel: `Supragrupo ${g.nombre}`,
+    type: "button", className: "bloque", ariaLabel: `Carpeta ${g.nombre}`,
     title: `${g.nombre}: ${cuantos === 1 ? "1 grupo" : `${cuantos} grupos`} dentro. Pulsa para elegirlos todos y ver los archivos de su raíz; suelta aquí un grupo para meterlo`,
   }, crear("span", { textContent: g.nombre }));
   nodo.style.setProperty("--color", `var(--serie-${1 + (puesto % COLORES)})`);
@@ -100,7 +100,7 @@ const numeroDe = (nodo) => Number(nodo.dataset.destino);
 
 function elegir(numeros) {
   elegidos.clear();
-  // Un supragrupo va siempre con todo lo que contiene.
+  // Una carpeta va siempre con todo lo que contiene.
   for (const n of numeros) for (const x of [n, ...descendientes(n)]) elegidos.add(x);
   pintarElegidos();
 }
@@ -110,7 +110,7 @@ function alternar(numero) {
     elegir([...elegidos, numero]);
     return;
   }
-  // Si le falta alguien, el supragrupo ya no está elegido entero.
+  // Si le falta alguien, la carpeta ya no está elegida entera.
   for (const x of [numero, ...descendientes(numero), ...ascendientes(grupos.get(numero)).map((g) => g.grupo)]) {
     elegidos.delete(x);
   }
@@ -153,10 +153,10 @@ export function abrirEnPanel(numero) {
 
 /* Los elegidos que no van ya dentro de otro. */
 const cimas = () => [...elegidos].filter((n) => !elegidos.has(grupos.get(n).padre));
-/* Uno solo no hace falta reunirlo, salvo que sea un supragrupo que se quiere dentro de otro. */
+/* Uno solo no hace falta reunirlo, salvo que sea una carpeta que se quiere dentro de otra. */
 const reunibles = () => {
   const suyos = cimas();
-  return suyos.length > 1 || (suyos.length === 1 && grupos.get(suyos[0]).supragrupo) ? suyos : [];
+  return suyos.length > 1 || (suyos.length === 1 && grupos.get(suyos[0]).carpeta) ? suyos : [];
 };
 
 export function pintarElegidos() {
@@ -167,21 +167,21 @@ export function pintarElegidos() {
     else delete nodo.dataset.elegido;
   }
   const cuantos = reunibles().length;
-  $("nuevo").dataset.modo = cuantos ? "supragrupo" : "grupo";
-  $("nuevo-supragrupo").textContent = "＋ Nuevo supragrupo";
-  $("nuevo").title = cuantos ? "Reúne lo seleccionado en un supragrupo, como en una carpeta"
+  $("nuevo").dataset.modo = cuantos ? "carpeta" : "grupo";
+  $("nueva-carpeta").textContent = "＋ Nueva carpeta";
+  $("nuevo").title = cuantos ? "Reúne lo seleccionado en una carpeta"
     : "Pulsa para crear un grupo vacío, o suelta aquí un archivo para crearlo con él";
 }
 
 /* Devuelve si había algo que reunir. */
 export function reunir() {
   const suyos = reunibles();
-  if (suyos.length) intentar(() => crearSupragrupo(suyos));
+  if (suyos.length) intentar(() => crearCarpeta(suyos));
   return suyos.length > 0;
 }
 
-async function crearSupragrupo(numeros) {
-  const { grupo } = await pedir("/api/supragrupos", { grupos: numeros });
+async function crearCarpeta(numeros) {
+  const { grupo } = await pedir("/api/carpetas", { grupos: numeros });
   if (grupos.get(abierto)?.porDefecto === false) elegirSolo(abierto);
   else elegir([]);
   await acciones.alCambiar(grupo, false);
@@ -269,8 +269,8 @@ function empezarViaje(g, sumar) {
   const suyos = cimas();
   const padres = [...new Set(suyos.map((n) => grupos.get(n).padre))];
   const deFuera = padres.every((p) => p === null);
-  $("nuevo-supragrupo").textContent = deFuera ? "＋ Nuevo supragrupo"
-    : padres.length === 1 ? `Sacar de «${grupos.get(padres[0]).nombre}»` : "Sacar de sus supragrupos";
+  $("nueva-carpeta").textContent = deFuera ? "＋ Nueva carpeta"
+    : padres.length === 1 ? `Sacar de «${grupos.get(padres[0]).nombre}»` : "Sacar de sus carpetas";
   const nombre = grupos.get(suyos[0]).nombre;
   const viaje = iniciarViaje({
     imagen: g.portada, texto: suyos.length > 1 ? `${suyos.length} grupos` : nombre, tipos: ["grupos"],
@@ -288,7 +288,7 @@ function empezarViaje(g, sumar) {
 
 const seccion = (nodo) => nodo.closest("#fijados, #lista")?.id;
 
-/* Dónde se pueden soltar: el bloque de un supragrupo que no sea de ellos, el botón de arriba o el hueco
+/* Dónde se pueden soltar: el bloque de una carpeta que no sea de ellos, el botón de arriba o el hueco
    entre dos grupos. En una búsqueda no hay sitios: el orden es el de los resultados. */
 function recibe(debajo, suyos) {
   const bajo = debajo?.closest("#nuevo, .bloque, nav .grupo[data-agrupable]");
@@ -307,7 +307,7 @@ function ladoDe(nodo, punto) {
 
 async function soltarEn(destino, e, suyos, deFuera) {
   if (destino.id === "nuevo") {
-    if (deFuera) await crearSupragrupo(suyos);
+    if (deFuera) await crearCarpeta(suyos);
     else {
       await pedir("/api/colocar", { grupos: suyos, sacar: true });
       await acciones.alCambiar(null, false);
@@ -318,7 +318,7 @@ async function soltarEn(destino, e, suyos, deFuera) {
   let vecino = numeroDe(destino);
   let lado = ladoDe(destino, e);
   if (lado === "destino") {
-    cuerpo.supragrupo = vecino;
+    cuerpo.carpeta = vecino;
     // Se queda donde se ha soltado: al final de ese bloque.
     const ultimo = seccion(destino) && [...destino.parentElement.querySelectorAll(".grupo")]
       .map(numeroDe).findLast((n) => !elegidos.has(n));

@@ -5,7 +5,7 @@ import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias
   ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
 import { bloquear } from "./espera.js";
 import { iniciarFotograma } from "./fotograma.js";
-import { abrirAlguno, bautizar, cargarLista, ensenar, existe, hayCarpetas, iniciarPanel, marcarAbierto,
+import { abrirAlguno, bautizar, cargarLista, enDisco, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
 import { botonParecidos } from "./parecidos.js";
 import { abrirPistas, cerrarPistas, mostrarPista, refrescarCifras } from "./pistas.js";
@@ -22,7 +22,7 @@ let mostrados = [];
 let tipo = null;
 let enEspera = false;
 let fiable = true;
-let supragrupo = false;
+let carpeta = false;
 /* Cuántos grupos contiene. */
 let dentro = 0;
 // Cómo ha colocado las tarjetas quien compara: ids por grupo, hasta recargar la página.
@@ -36,7 +36,7 @@ async function abrir(numero, mantener = false) {
   const respuesta = await pedir(`/api/grupos/${numero}`);
   if (abierto !== numero) return; // Se eligió otro mientras tanto.
   const { nombre, archivos, pistas, compilados } = respuesta;
-  ({ tipo, enEspera, fiable, supragrupo, dentro } = respuesta);
+  ({ tipo, enEspera, fiable, carpeta, dentro } = respuesta);
   // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
   const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
   mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
@@ -73,8 +73,8 @@ function invitacion() {
       : "solas las imágenes que no son de ningún grupo y puedes apartar otras";
     return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no compiten ni se descartan.`;
   }
-  if (supragrupo && dentro) {
-    return `Este supragrupo no tiene archivos en su raíz: solo ${dentro === 1 ? "el grupo que contiene" : `los ${dentro} grupos que contiene`}. Si arrastras archivos hasta su bloque, se verán y se compararán aquí, sin contar con los de esos grupos.`;
+  if (carpeta && dentro) {
+    return `Esta carpeta no tiene archivos sueltos: solo ${dentro === 1 ? "el grupo que contiene" : `los ${dentro} grupos que contiene`}. Si arrastras archivos hasta su bloque, se verán y se compararán aquí, sin contar con los de esos grupos.`;
   }
   return "Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos o imágenes de otro grupo.";
 }
@@ -145,20 +145,20 @@ $("reevaluar").onclick = () => intentar(async () => {
   else avisar(evaluados ? cuantos : "Todo estaba al día: ningún grupo ha cambiado desde la última evaluación.");
 });
 
-/* Lleva los supragrupos al disco, o devuelve cada archivo a donde estaba. */
-$("carpetas").onclick = () => intentar(async () => {
-  const aplicar = !hayCarpetas();
+/* Lleva las carpetas al disco, o devuelve cada archivo a donde estaba. */
+$("disco").onclick = () => intentar(async () => {
+  const aplicar = !enDisco();
   const titulo = aplicar ? "Llevando los archivos a sus carpetas" : "Devolviendo los archivos a su sitio";
   const { movidos, fallidos } = await bloquear(titulo, async (avanzar) => {
-    const hecho = await pedirConAvance("/api/carpetas", { aplicar },
+    const hecho = await pedirConAvance("/api/disco", { aplicar },
       ({ parte, van, total }) => avanzar(parte, `${van} de ${total} archivos`));
     await recargar();
     return hecho;
   });
   const cuantos = movidos === 1 ? "1 archivo" : `${movidos} archivos`;
-  const hecho = aplicar ? (movidos ? `${cuantos} en las carpetas de sus supragrupos.`
-    : "Activado: los supragrupos serán carpetas en cuanto tengan archivos.")
-    : movidos ? `${cuantos} de vuelta en su sitio. Los supragrupos siguen aquí.` : "Los supragrupos solo existen aquí.";
+  const hecho = aplicar ? (movidos ? `${cuantos} en sus carpetas.`
+    : "Activado: las carpetas se crearán en el disco en cuanto tengan archivos.")
+    : movidos ? `${cuantos} de vuelta en su sitio. Las carpetas siguen en Tamiz.` : "Las carpetas solo existen en Tamiz.";
   avisar(fallidos.length ? `${hecho} No se ha podido con ${fallidos.length}: ${fallidos[0]}` : hecho);
 });
 

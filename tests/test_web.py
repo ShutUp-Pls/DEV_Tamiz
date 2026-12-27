@@ -223,7 +223,7 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
         "desactualizado": False, "recuperable": 0, "fijado": False, "porDefecto": False,
-        "enEspera": False, "sobran": 0, "rutas": [], "ids": [], "supragrupo": False, "padre": None,
+        "enEspera": False, "sobran": 0, "rutas": [], "ids": [], "carpeta": False, "padre": None,
         "lugar": None,
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []

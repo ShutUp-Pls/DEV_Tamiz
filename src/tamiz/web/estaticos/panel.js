@@ -2,8 +2,8 @@
    estar la de los que más se parecen a un archivo, hasta que se cierre.
 
    Arriba, sin moverse al recorrer la lista, van los fijados y el recién creado mientras se le pone
-   nombre. Después, los que existen siempre y los demás en el orden elegido. De los bloques de los
-   supragrupos, de elegir varios y de arrastrarlos se ocupa `jerarquia`. */
+   nombre. Después, los que existen siempre y los demás en el orden elegido. De los bloques de las
+   carpetas, de elegir varios y de arrastrarlos se ocupa `jerarquia`. */
 
 import { buscarGrupos, MAXIMO } from "./buscador.js";
 import { $, contar, crear, intentar, mb, pedir, TIPOS } from "./comun.js";
@@ -52,22 +52,22 @@ export function marcarAbierto(numero) {
 }
 
 export async function cargarLista() {
-  const [lista, { aplicadas, fallidos }] = await Promise.all([pedir("/api/grupos"), pedir("/api/carpetas")]);
+  const [lista, { aplicadas, fallidos }] = await Promise.all([pedir("/api/grupos"), pedir("/api/disco")]);
   grupos = lista;
   recibirGrupos(grupos);
   pintarInterruptor(aplicadas, fallidos);
   pintarLista();
 }
 
-export const hayCarpetas = () => $("carpetas").ariaChecked === "true";
+export const enDisco = () => $("disco").ariaChecked === "true";
 
 function pintarInterruptor(aplicadas, fallidos) {
-  $("carpetas").ariaChecked = String(aplicadas);
-  $("carpetas").classList.toggle("con-fallos", fallidos.length > 0);
-  $("carpetas").title = fallidos.length
+  $("disco").ariaChecked = String(aplicadas);
+  $("disco").classList.toggle("con-fallos", fallidos.length > 0);
+  $("disco").title = fallidos.length
     ? `No se ha podido mover ${fallidos.length === 1 ? "1 archivo" : `${fallidos.length} archivos`}. Se volverá a intentar con el próximo cambio.\n${fallidos.slice(0, 5).join("\n")}`
-    : aplicadas ? "Los supragrupos son carpetas del dataset, y cada cambio las actualiza. Pulsa para devolver los archivos al sitio donde estaban"
-    : "Los supragrupos solo existen aquí. Pulsa para convertirlos en carpetas del dataset, con los archivos de sus grupos dentro";
+    : aplicadas ? "Las carpetas están también en el disco, y cada cambio las actualiza. Pulsa para devolver los archivos al sitio donde estaban"
+    : "Las carpetas solo existen en Tamiz. Pulsa para crearlas también en el dataset, con los archivos de sus grupos dentro";
 }
 
 export function ensenar(numero) {
@@ -214,7 +214,7 @@ function pintarGrupos() {
 const rotulo = (texto) => crear("h3", { textContent: texto });
 
 function resumir(g) {
-  if (g.supragrupo && cuantosDentro(g)) {
+  if (g.carpeta && cuantosDentro(g)) {
     const dentro = cuantosDentro(g) === 1 ? "1 grupo dentro" : `${cuantosDentro(g)} grupos dentro`;
     return g.archivos ? `${contar(g.archivos, g.tipo)} en su raíz · ${mb(g.recuperable)}` : dentro;
   }
@@ -230,7 +230,7 @@ const portada = (g) => (g.portada ? crear("img", { src: g.portada, alt: "", load
   : crear("span", { className: "hueco" }));
 
 const etiqueta = (g) => crear("span", {
-  className: `tipo ${g.tipo ?? ""}`, textContent: g.tipo ? TIPOS[g.tipo].etiqueta : g.supragrupo ? "Supragrupo" : "Vacío",
+  className: `tipo ${g.tipo ?? ""}`, textContent: g.tipo ? TIPOS[g.tipo].etiqueta : g.carpeta ? "Carpeta" : "Vacío",
 });
 
 /* `encontrado`: el archivo por el que ha salido, y `razon`, cómo se dice. `suyo` es el grupo donde ya está
@@ -319,7 +319,7 @@ export async function bautizar(numero) {
 function bautismo(g) {
   const formulario = crear("form", { className: "bautismo" }, naciente.entrada,
     crear("button", { className: "accion listo", textContent: "✓", title: "Listo: colocarlo en su sitio", ariaLabel: "Listo" }),
-    crear("small", { textContent: g.supragrupo ? `Ponle nombre · ${resumir(g)}`
+    crear("small", { textContent: g.carpeta ? `Ponle nombre · ${resumir(g)}`
       : g.archivos ? resumir(g) : "Ponle nombre; ya puedes arrastrar algo aquí" }));
   formulario.onsubmit = (e) => {
     e.preventDefault();
@@ -327,7 +327,7 @@ function bautismo(g) {
       await ponerNombre();
       await cargarLista();
       ensenar(g.grupo);
-      if (hayCarpetas() && abierto !== null) await acciones.abrir(abierto, true);
+      if (enDisco() && abierto !== null) await acciones.abrir(abierto, true);
     });
   };
   return destino(crear("div", { className: "grupo naciente" },

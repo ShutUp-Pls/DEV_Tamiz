@@ -20,7 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tamiz import carpetas, grupos
+from tamiz import disco, grupos
 from tamiz.alineacion import CONTENIDO, SOLAPADO, Relacion, Segmento, clasificar, relacionar
 from tamiz.almacen import IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, Archivo
 from tamiz.analisis import TODAS_LAS_COMBINACIONES, medir_solo
@@ -140,7 +140,7 @@ def extraer_fotograma(
         ruta = _colocar(provisional, origen, f"fotograma_{_instante_en_nombre(segundo)}")
     with cerrojo, _sin_dejar_restos(ruta):
         imagen = indexar_uno(almacen, ruta, IMAGEN, ajustes.extraccion)
-        carpetas.heredar_origen(almacen, archivo, imagen)
+        disco.heredar_origen(almacen, archivo, imagen)
         grupos.agregar(
             almacen, imagen.id, IMAGENES_EN_ESPERA,
             f"recortado de {archivo.ruta}, fotograma en {_instante_leible(segundo)}",
@@ -289,7 +289,7 @@ def _incorporar(
     """Indexa el video y lo mete en el grupo. Devuelve cuál, por si es nuevo."""
     with _sin_dejar_restos(ruta):
         clip = indexar_uno(almacen, ruta, VIDEO, ajustes.extraccion)
-        carpetas.heredar_origen(almacen, origen, clip)
+        disco.heredar_origen(almacen, origen, clip)
         grupo = grupos.obtener(almacen, destino) if destino is not None else None
         vecinos = [f.archivo for f in grupo.fichas if f.archivo.tipo == VIDEO] if grupo else []
         return grupos.agregar(

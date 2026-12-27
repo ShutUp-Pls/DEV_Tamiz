@@ -136,13 +136,13 @@ Los detalles exigen que los puntos encajen con una misma transformación: sin es
 
 El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los de las tarjetas y las pistas: no pueden contradecirse.
 
-### 14. Supragrupos (`supragrupos`)
+### 14. Carpetas (`carpetas`)
 
-Un supragrupo es un grupo más, con número, nombre y edición propios, que otros señalan como el que los contiene. Por eso no hace falta nada nuevo para verlo, compararlo o limpiarlo: todo eso trabaja con sus archivos, que son solo los de su raíz.
+Una carpeta es un grupo más, con número, nombre y edición propios, que otros señalan como la que los contiene. Por eso no hace falta nada nuevo para verla, compararla o limpiarla: todo eso trabaja con sus archivos, que son solo los de su raíz.
 
 Contener y estar al lado son datos distintos. La jerarquía dice quién está dentro de quién, y el orden puesto a mano, dónde se ve cada uno; el panel junta los bloques de los que coinciden en las dos cosas. Todo grupo que se reúne o se mueve queda registrado como editado, así que conserva su número y sus miembros en los análisis siguientes.
 
-#### Carpetas (`carpetas`)
+#### En el disco (`disco`)
 
 El disco se deduce de la jerarquía: tras cada cambio se calcula dónde debería estar cada archivo y se mueve solo lo que no lo esté. No hay una orden distinta para renombrar, meter o sacar, y si algo falla, el siguiente cambio lo vuelve a intentar.
 
