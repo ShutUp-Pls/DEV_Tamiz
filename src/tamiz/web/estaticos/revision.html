@@ -13,8 +13,7 @@
     <div id="marca">
       <h1>Tamiz</h1>
       <button id="disco" class="accion" role="switch" aria-checked="false" aria-label="Crear las carpetas también en el disco"></button>
-      <button id="reevaluar" class="accion" aria-label="Volver a evaluar los grupos"
-        title="Volver a evaluar los grupos tal como están ahora: rehace los símbolos y las notas de los que han cambiado">↻</button>
+      <button id="abrir-circuito" class="accion" aria-label="Abrir el circuito: los procesos de Tamiz">↻</button>
     </div>
     <p id="totales"></p>
     <form id="buscador" role="search">
@@ -154,6 +153,22 @@
     </div>
   </section>
 </main>
+<dialog id="circuito" aria-labelledby="circuito-titulo">
+  <header>
+    <h2 id="circuito-titulo">Circuito</h2>
+    <p id="circuito-resumen" class="datos" role="status"></p>
+    <button type="button" id="circuito-todo">Poner todo al día</button>
+    <button type="button" id="circuito-detener" hidden title="Lo que ya esté hecho se conserva">Detener</button>
+    <button type="button" id="circuito-cerrar" class="accion" aria-label="Cerrar">✕</button>
+  </header>
+  <div id="circuito-vista">
+    <div id="placa">
+      <svg id="cables" aria-hidden="true"></svg>
+      <p id="circuito-leyenda"></p>
+    </div>
+  </div>
+  <div id="circuito-detalle"></div>
+</dialog>
 <dialog id="espera" aria-labelledby="espera-titulo" closedby="none">
   <div class="girando" aria-hidden="true"></div>
   <h2 id="espera-titulo"></h2>
@@ -187,6 +202,6 @@
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
 <div id="menu" popover></div>
 <div id="globo" role="tooltip" popover="manual"></div>
-<div id="aviso" role="status" hidden></div>
+<div id="aviso" role="status" popover="manual"></div>
 </body>
 </html>

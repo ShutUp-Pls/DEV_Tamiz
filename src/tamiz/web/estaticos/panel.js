@@ -32,7 +32,8 @@ let parecidos = null;
 let acciones = {};
 
 /* `abrir(numero, mantener)` enseña un grupo; `elegir(numero, ruta)`, porque alguien lo pulsó,
-   quizá buscando ese archivo; `alCambiar()` se llama con cada cambio de la lista. */
+   quizá buscando ese archivo; `alCambiar()` se llama con cada cambio de la lista y `alCargar()`, solo
+   cuando la manda el servidor. */
 export function iniciarPanel(suyas) {
   acciones = suyas;
 }
@@ -57,6 +58,7 @@ export async function cargarLista() {
   recibirGrupos(grupos);
   pintarInterruptor(aplicadas, fallidos);
   pintarLista();
+  acciones.alCargar();
 }
 
 export const enDisco = () => $("disco").ariaChecked === "true";
@@ -247,7 +249,7 @@ function entrada(g, encontrado, razon = `contiene ${encontrado?.split("/").at(-1
       ...(g.desactualizado ? [crear("small", { className: "pendiente", textContent: "desactualizado" })] : [])));
   const vacio = !g.archivos && !g.porDefecto && !cuantosDentro(g);
   const nodo = destino(crear("div", { className: "grupo" }, boton, botonFijar(g),
-    vacio ? botonQuitar(g) : botonActualizar(g)), g);
+    ...(vacio ? [botonQuitar(g)] : [])), g);
   if (!g.porDefecto) nodo.dataset.agrupable = g.grupo;
   return movible(nodo, g, () => acciones.elegir(g.grupo, encontrado));
 }
@@ -267,22 +269,6 @@ function botonFijar(g) {
     onclick: () => intentar(async () => {
       await pedir(`/api/grupos/${g.grupo}/fijar`, { fijado: !g.fijado });
       await cargarLista();
-    }),
-  });
-}
-
-function botonActualizar(g) {
-  const compite = !g.enEspera && g.tipo !== "compilado";
-  const alDia = compite ? "Al día" : g.enEspera ? "Aquí no se compara nada: no hay qué actualizar"
-    : "Los compilados están siempre al día";
-  return crear("button", {
-    className: "accion", textContent: "↻", disabled: !g.desactualizado, ariaLabel: `Actualizar ${g.nombre}`,
-    title: g.desactualizado ? "Recalcular lo que depende del grupo: cifras destacadas, pistas y nota" : alDia,
-    onclick: () => intentar(async () => {
-      await pedir(`/api/grupos/${g.grupo}/actualizar`, {});
-      await cargarLista();
-      // Los demás grupos no cambian: si se está viendo otro, no hay que tocarlo.
-      if (abierto === g.grupo) await acciones.abrir(abierto, true);
     }),
   });
 }

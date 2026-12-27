@@ -126,20 +126,21 @@ def test_marcar_pone_al_dia_las_cifras_del_grupo(cliente, almacen: Almacen):
     assert set(resoluciones().values()) == {None}
 
 
-def test_reevaluar_desde_la_web(cliente, almacen: Almacen):
+def test_volver_a_evaluar_desde_la_web(cliente, almacen: Almacen):
     def reevaluar():
-        r = cliente.post("/api/reevaluar", json={}, base_url=BASE, headers=ORIGEN)
+        cuerpo = {"hasta": "reevaluar"}
+        r = cliente.post("/api/circuito", json=cuerpo, base_url=BASE, headers=ORIGEN)
         return [json.loads(x) for x in r.text.splitlines()]
 
-    assert cliente.post("/api/reevaluar", json={}, base_url=BASE).status_code == 403
-    assert reevaluar()[-1] == {"hecho": {"evaluados": 0, "fallidos": []}}
+    assert cliente.post("/api/circuito", json={}, base_url=BASE).status_code == 403
+    assert reevaluar()[-1] == {"hecho": {"hechos": [], "avisos": [], "detenido": False}}
     foto = next(f for f in almacen.fichas() if f.archivo.ruta == "foto_baja.jpg")
     cuerpo = {"archivos": [foto.archivo.id], "grupo": None}
     nuevo = cliente.post("/api/mover", json=cuerpo, base_url=BASE, headers=ORIGEN).json["grupo"]
-    *pasos, ultimo = reevaluar()
+    _, *pasos, ultimo = reevaluar()
     assert [p["van"] for p in pasos] == sorted(p["van"] for p in pasos)
     assert (pasos[0]["parte"], pasos[-1]["parte"]) == (0, 1)
-    assert ultimo["hecho"]["evaluados"] == 2
+    assert ultimo["hecho"]["hechos"] == ["reevaluar"]
     (sola,) = cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"]
     assert sola["motivo"] == "sin copias"
 
@@ -231,7 +232,7 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     assert enviar("/api/mover", archivos=[foto.archivo.id], grupo=nuevo).json == {"grupo": nuevo}
     assert lista()[nuevo]["nombre"] == "Fotos" and lista()[nuevo]["tipo"] == "imagen"
     assert lista()[nuevo]["desactualizado"] and lista()[foto.grupo]["desactualizado"]
-    assert enviar(f"/api/grupos/{nuevo}/actualizar").status_code == 200
+    assert '"hechos": ["cifras"]' in enviar("/api/circuito", hasta="cifras").text
     assert not lista()[nuevo]["desactualizado"]
     video = next(f for f in almacen.fichas() if f.archivo.tipo == "video")
     r = enviar("/api/mover", archivos=[video.archivo.id], grupo=-2)

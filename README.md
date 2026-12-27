@@ -21,12 +21,12 @@ uv pip install -e ".[heif]"    # opcional: imágenes HEIC/HEIF
 ## Uso
 
 ```bash
-tamiz analizar ~/dataset              # indexa, agrupa y sugiere; no mueve nada
-tamiz revisar  ~/dataset              # revisar y limpiar en http://127.0.0.1:8051
+tamiz revisar  ~/dataset              # analizar, revisar y limpiar en http://127.0.0.1:8051
+tamiz analizar ~/dataset              # solo el análisis, sin abrir la web; no mueve nada
 tamiz exportar ~/dataset limpio.jsonl --particion 0.9,0.05,0.05
 ```
 
-Puedes añadir archivos y volver a analizar cuando quieras: solo se procesa lo nuevo.
+Con `revisar` basta para empezar: si la carpeta está sin analizar, se abre por [el circuito](#el-circuito), donde el análisis se hace paso a paso. Puedes añadir archivos y volver a analizar cuando quieras: solo se procesa lo nuevo.
 
 Otras órdenes:
 
@@ -69,7 +69,7 @@ Lo que marcas para descartar deja de compararse en ese momento: pierde los color
 
 Nada sale marcado: por defecto todo se queda. En cada grupo:
 
-1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar los que sobran» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia señalada de la que dependían otras, antes hay que actualizar el grupo con ↻.
+1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar los que sobran» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia señalada de la que dependían otras, antes hay que ejecutar «Cifras y pistas» en [el circuito](#el-circuito).
 2. Pulsa «Mover N a la papelera». Solo afecta a ese grupo.
 
 Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a estar en espera, salvo que hayas editado o fijado el grupo.
@@ -82,9 +82,9 @@ La lista se puede limitar a los grupos de solo videos, de solo imágenes o con l
 
 También puedes crear grupos, renombrarlos y mover archivos entre ellos. En un grupo caben videos e imágenes juntos; solo los tres que existen siempre son de un tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Mayús y las flechas para ir ampliando o encogiendo la selección, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados. Seleccionar no marca nada para descartar.
 
-Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻ o marques algo en ellos. Los grupos que edites o fijes se respetan en los análisis siguientes.
+Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que ejecutes «Cifras y pistas» en [el circuito](#el-circuito) o marques algo en ellos. Los grupos que edites o fijes se respetan en los análisis siguientes.
 
-Los símbolos hablan de los compañeros que tenía cada archivo al analizar. El botón **↻ junto a «Tamiz»** los rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada ni tocar lo marcado. Como tiene que abrirlos, puede tardar; mientras tanto la página queda bloqueada y una barra dice por dónde va.
+Los símbolos hablan de los compañeros que tenía cada archivo al analizar. «Volver a evaluar», también en el circuito, los rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada ni tocar lo marcado. Como tiene que abrirlos, puede tardar.
 
 Hay tres grupos que existen siempre. A **Videos en espera** e **Imágenes en espera** llega solo todo lo que no es de ningún grupo, y también sirven para apartar archivos mientras decides: se ven sus medidas, pero no compiten, no llevan sugerencias y no se limpian. Si en un análisis posterior aparece una copia de algo que llegó solo, forma grupo con ella; lo que apartaste tú se queda. El tercero es **Compilados**.
 
@@ -97,6 +97,29 @@ Los formatos que el navegador no sabe leer (HEVC, AVI, WMV, FLV, TS, GIF…) se 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas; si arrastras varios, se colocan juntos a su lado (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
 En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+
+### El circuito
+
+El botón **↻ junto a «Tamiz»** abre un diagrama con todos los procesos: qué necesita cada uno, qué le llega y si está al día. Se pone en ámbar cuando hay alguno por ejecutar.
+
+- **Una pieza pendiente** tiene su botón. Si antes le faltan otras, el botón dice cuántas y las ejecuta en orden.
+- **«Poner todo al día»** ejecuta solo lo que haga falta, desde un archivo nuevo hasta la revisión.
+- **Las palancas** ponen o quitan lo opcional: rescatar recortes con IA y llevar las carpetas al disco.
+- Al pasar el ratón por una pieza, abajo se lee qué hace, por qué está así y cuándo se ejecutó por última vez.
+
+| Pieza | Qué hace | Cuándo hay que ejecutarla |
+|---|---|---|
+| Indexar | Lee los archivos y guarda su huella | Hay archivos nuevos o cambiados |
+| Buscar copias | Compara las huellas | Hay archivos sin comparar |
+| Rescatar recortes | Busca copias muy recortadas con IA. Equivale a `--neuronal` | Tiene la palanca puesta y hay coincidencias nuevas |
+| Agrupar | Forma los grupos y reconoce los compilados | Han cambiado las coincidencias o has movido compilados |
+| Evaluar | Mide, sugiere y lleva los grupos a la revisión | Hay grupos nuevos |
+| Volver a evaluar | Rehace símbolos, razones y notas | Has movido, creado o limpiado algo |
+| Cifras y pistas | Rehace colores, pistas y nota con lo ya medido | Lo mismo; es inmediato |
+| Carpetas en el disco | Lleva las carpetas al dataset | Algún archivo no se pudo mover |
+| Parecidos y Lo que aparece | Preparan el orden por parecido | Nunca hace falta: se hacen solas al usarlas |
+
+Cambiar `tamiz.toml` deja pendiente solo lo que depende de lo cambiado, sin reiniciar nada. Mientras algo trabaja la ventana no se cierra, pero se puede **detener**: lo ya hecho se conserva y la próxima vez sigue desde ahí.
 
 ### Carpetas de grupos
 
@@ -114,7 +137,7 @@ Los tres grupos por defecto siempre están aparte: ni se agrupan ni se mueven.
 
 #### Crearlas en el disco
 
-Las carpetas solo existen en Tamiz hasta que activas su interruptor, junto al ↻ de «Tamiz». Desde entonces cada una está también en el dataset, dentro de la que la contiene, con sus archivos y los de sus grupos. Un grupo no se convierte en carpeta, y los que no están en ninguna se quedan donde estaban.
+Las carpetas solo existen en Tamiz hasta que activas su interruptor, junto al ↻ de «Tamiz» o en [el circuito](#el-circuito). Desde entonces cada una está también en el dataset, dentro de la que la contiene, con sus archivos y los de sus grupos. Un grupo no se convierte en carpeta, y los que no están en ninguna se quedan donde estaban.
 
 Mientras está activado, cada cambio llega al disco: reunir, sacar, renombrar o mover archivos. También se ponen al día al abrir `tamiz revisar`, por si un análisis ha traído copias nuevas. Al desactivarlo, cada archivo vuelve a donde estaba y las carpetas siguen en Tamiz.
 
@@ -135,7 +158,7 @@ El menú es el criterio, y solo ofrece los que sirven para ese archivo:
 | La misma composición | Formas y luces en los mismos sitios |
 | Los mismos colores | La paleta, sin mirar qué se ve |
 
-Solo cambia el orden de la lista: no mueve ni marca nada. La primera vez mira todos los archivos del dataset y puede tardar (medio minuto con 3.300); lo guarda, y después es inmediato.
+Solo cambia el orden de la lista: no mueve ni marca nada. La primera vez mira todos los archivos del dataset y puede tardar (medio minuto con 3.300); lo guarda, y después es inmediato. Se puede adelantar desde [el circuito](#el-circuito).
 
 ### Sacar un fotograma de un video
 

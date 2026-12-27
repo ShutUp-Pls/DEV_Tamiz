@@ -108,8 +108,12 @@ def orden_revisar(argumentos: argparse.Namespace) -> None:
     from tamiz.web.servidor import servir
 
     comprobar_ffmpeg()
-    almacen, ajustes = _abrir(argumentos)
-    servir(almacen, argumentos.puerto, ajustes)
+    # Sin analizar también se abre: el circuito de la revisión lleva paso a paso hasta ella.
+    almacen, ajustes = _abrir(argumentos, crear=True)
+    servir(
+        almacen, argumentos.puerto, ajustes,
+        lambda: configuracion.cargar(argumentos.dataset, argumentos.config),
+    )
 
 
 def orden_aplicar(argumentos: argparse.Namespace) -> None:
@@ -198,7 +202,7 @@ def construir_analizador() -> argparse.ArgumentParser:
     o.add_argument("--neuronal", action="store_true", help="añade rescate con SSCD (extra 'ia')")
     o = nueva("informe", "Muestra los grupos y lo que se sugiere (★ conservar).", orden_informe)
     o.add_argument("--todos", action="store_true", help="incluye los que están en espera, sin grupo")
-    o = nueva("revisar", "Abre la revisión visual en el navegador.", orden_revisar)
+    o = nueva("revisar", "Abre la revisión en el navegador, esté o no analizado.", orden_revisar)
     o.add_argument("--puerto", type=int, default=8051)
     o = nueva("aplicar", "Mueve a cuarentena lo que descartaste en todos los grupos.", orden_aplicar)
     o.add_argument("--confirmar", action="store_true", help="sin esto solo simula")

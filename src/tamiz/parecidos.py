@@ -12,7 +12,7 @@ import io
 import math
 import os
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, fields
 
@@ -290,13 +290,14 @@ class Buscador:
         self._almacen, self._ajustes = almacen, ajustes
         self._vistas: dict[str, Vista] = {}
         self._ilegibles: set[str] = set()
+        self._irreconocibles: set[str] = set()
         self._red: object | None = None
         self._cerrojo = threading.Lock()
 
     def criterios(self, archivo: Archivo) -> list[dict]:
         """Los que dicen algo de este archivo: ni el color de una foto en blanco y negro ni los
         detalles de una pared lisa."""
-        propia = self._preparar([archivo]).get(archivo.contenido)
+        propia = self.preparar([archivo]).get(archivo.contenido)
         utiles = [HUELLA, COMPOSICION] if propia else []
         if propia and not len(propia.completas):
             utiles = [COMPOSICION]
@@ -341,7 +342,7 @@ class Buscador:
         self, archivo: Archivo, criterio: str, aplicables: Sequence[str],
         contenidos: Mapping[str, Archivo], avisar: Avisar,
     ) -> dict[str, float]:
-        vistas = self._preparar(contenidos.values(), avisar)
+        vistas = self.preparar(contenidos.values(), avisar)
         propia = vistas[archivo.contenido]
         cuales = [c for c in aplicables if c in COMPARAR] if criterio == GENERAL else [criterio]
         notas = np.stack([COMPARAR[c](propia, list(vistas.values())) for c in cuales])
@@ -356,17 +357,7 @@ class Buscador:
     def _por_significado(
         self, archivo: Archivo, contenidos: Mapping[str, Archivo], avisar: Avisar
     ) -> dict[str, float]:
-        from tamiz.semantica.incrustador import RedDeTexto, incrustar_archivos
-
-        ajustes = self._ajustes.semantica
-        with self._cerrojo:
-            if self._red is None:
-                avisar(0, 0, "Cargando el modelo")
-                self._red = RedDeTexto(ajustes)
-            vectores = incrustar_archivos(
-                self._almacen, contenidos.values(), self._red.imagenes, ajustes.modelo_texto, ajustes,
-                lambda van, total: avisar(van, total, "Reconociendo lo que aparece"),
-            )
+        vectores = self.reconocer(contenidos.values(), avisar)
         propios = vectores.get(archivo.contenido)
         if propios is None:
             raise ErrorOperacion("No se ha podido leer este archivo.")
@@ -376,7 +367,34 @@ class Buscador:
             for contenido, v in vectores.items()
         }
 
-    def _preparar(
+    def reconocer(
+        self, archivos: Iterable[Archivo], avisar: Avisar = lambda *_: None
+    ) -> dict[str, np.ndarray]:
+        """Lo que aparece en cada uno, según CLIP. Lo que falta se calcula y se guarda."""
+        from tamiz.semantica.incrustador import RedDeTexto, incrustar_archivos
+
+        archivos, ajustes = list(archivos), self._ajustes.semantica
+        with self._cerrojo:
+            if self._red is None:
+                avisar(0, 0, "Cargando el modelo")
+                self._red = RedDeTexto(ajustes)
+            vectores = incrustar_archivos(
+                self._almacen, archivos, self._red.imagenes, ajustes.modelo_texto, ajustes,
+                lambda van, total: avisar(van, total, "Reconociendo lo que aparece"),
+            )
+            self._irreconocibles |= {a.contenido for a in archivos} - vectores.keys()
+        return vectores
+
+    def sin_describir(self, contenidos: Collection[str]) -> set[str]:
+        """Los que se mirarían la primera vez que haga falta. Los que no se pueden leer no cuentan."""
+        return set(contenidos) - self._almacen.contenidos_incrustados(MODELO) - self._ilegibles
+
+    def sin_reconocer(self, contenidos: Collection[str]) -> set[str]:
+        ajustes = self._ajustes.semantica
+        clave = f"{ajustes.modelo_texto}|{ajustes.fotogramas}"
+        return set(contenidos) - self._almacen.contenidos_incrustados(clave) - self._irreconocibles
+
+    def preparar(
         self, archivos: Iterable[Archivo], avisar: Avisar = lambda *_: None
     ) -> dict[str, Vista]:
         """Las vistas de los que se pueden leer. Las que faltan se calculan y se guardan."""
@@ -394,14 +412,18 @@ class Buscador:
             return
         with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 2)) as hilos:
             tareas = {hilos.submit(self._describir, a): a for a in archivos}
-            for i, tarea in enumerate(as_completed(tareas), 1):
-                contenido, vista = tareas[tarea].contenido, tarea.result()
-                if vista is None:
-                    self._ilegibles.add(contenido)
-                else:
-                    self._vistas[contenido] = vista
-                    self._almacen.guardar_incrustacion(contenido, MODELO, vista.a_bytes())
-                avisar(i, len(archivos), "Mirando los archivos por primera vez")
+            try:
+                for i, tarea in enumerate(as_completed(tareas), 1):
+                    contenido, vista = tareas[tarea].contenido, tarea.result()
+                    if vista is None:
+                        self._ilegibles.add(contenido)
+                    else:
+                        self._vistas[contenido] = vista
+                        self._almacen.guardar_incrustacion(contenido, MODELO, vista.a_bytes())
+                    avisar(i, len(archivos), "Mirando los archivos por primera vez")
+            except BaseException:
+                hilos.shutdown(cancel_futures=True)
+                raise
 
     def _describir(self, archivo: Archivo) -> Vista | None:
         firma = self._almacen.firma(archivo.contenido)

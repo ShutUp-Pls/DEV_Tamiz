@@ -190,7 +190,7 @@ async function crearCarpeta(numeros) {
 document.addEventListener("keydown", (e) => {
   if (!enPanel() || e.target.closest?.("input:not([type=checkbox]), select, textarea")
     || document.body.dataset.arrastrando || hayDialogo()) return;
-  if (e.key === "Escape" && !document.querySelector(":popover-open:not(#globo)")) elegir([]);
+  if (e.key === "Escape" && !document.querySelector(":popover-open:not([popover=manual])")) elegir([]);
   if (suma(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") {
     e.preventDefault();
     elegir(conEnteros(filas().map(numeroDe)));

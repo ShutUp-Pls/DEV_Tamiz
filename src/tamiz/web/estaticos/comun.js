@@ -185,16 +185,19 @@ const SIMBOLOS = {
   compilado: { nombre: "Cubre un compilado", trazo: "M1 2.5h14v11H1zM2.8 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM11.6 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM6 4.2v7.6h4V4.2z" },
 };
 
-function dibujar(clase) {
+const dibujar = (clase) => dibujo(SIMBOLOS[clase].trazo);
+
+/* Un dibujo de 16 por 16 a partir de su trazo. */
+export function dibujo(d) {
   const espacio = "http://www.w3.org/2000/svg";
-  const dibujo = document.createElementNS(espacio, "svg");
+  const nodo = document.createElementNS(espacio, "svg");
   const trazo = document.createElementNS(espacio, "path");
-  dibujo.setAttribute("viewBox", "0 0 16 16");
-  dibujo.ariaHidden = "true";
-  trazo.setAttribute("d", SIMBOLOS[clase].trazo);
+  nodo.setAttribute("viewBox", "0 0 16 16");
+  nodo.ariaHidden = "true";
+  trazo.setAttribute("d", d);
   trazo.setAttribute("fill-rule", "evenodd");
-  dibujo.append(trazo);
-  return dibujo;
+  nodo.append(trazo);
+  return nodo;
 }
 
 export function simbolo(clase, texto, etiqueta = "span", nombre = SIMBOLOS[clase].nombre) {
@@ -285,12 +288,13 @@ export function alDobleClic(nodo, accion) {
 }
 
 let relevo = 0;
-/* Con `fijo` se queda hasta el siguiente aviso. */
+/* Con `fijo` se queda hasta el siguiente aviso. Al volver a mostrarlo queda por encima de cualquier ventana. */
 export function avisar(texto, fijo = false) {
   $("aviso").textContent = texto;
-  $("aviso").hidden = false;
+  $("aviso").hidePopover();
+  $("aviso").showPopover();
   clearTimeout(relevo);
-  if (!fijo) relevo = setTimeout(() => { $("aviso").hidden = true; }, 5000);
+  if (!fijo) relevo = setTimeout(() => $("aviso").hidePopover(), 5000);
 }
 
 /* Explicación inmediata al pasar el ratón. Va suelta en la página para que nada la recorte. */

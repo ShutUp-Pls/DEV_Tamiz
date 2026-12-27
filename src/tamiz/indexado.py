@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import multiprocessing
 import os
+import time
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,13 +15,16 @@ import cv2
 from tqdm import tqdm
 
 from tamiz import registro
-from tamiz.almacen import Almacen, Archivo
+from tamiz.almacen import Almacen, Archivo, Etapa
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Extraccion
 from tamiz.errores import ErrorMedio
 from tamiz.huellas import VERSION, Firma, calcular_firma
 from tamiz.medios import IMAGEN, Metadatos, detectar_tipo, miniaturas_imagen, miniaturas_video
 
 LOTE_GUARDADO = 64
+INDEXAR = "indexar"
+Avisar = Callable[[str, int, int], None]
+"""Recibe qué se está haciendo, cuántos van y cuántos son, si se sabe. Puede lanzar para detenerlo."""
 _log = registro.obtener("indexado")
 
 
@@ -29,6 +34,17 @@ class ResumenIndexado:
     sin_cambios: int = 0
     desaparecidos: int = 0
     errores: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class Repaso:
+    """En qué se distinguen el disco y el índice."""
+
+    pendientes: list[tuple[Path, str]] = field(default_factory=list)
+    """Nuevos o cambiados. Aún no se sabe si son videos o imágenes."""
+    presentes: set[str] = field(default_factory=set)
+    """Las rutas de los que siguen como se indexaron."""
+    ausentes: list[int] = field(default_factory=list)
 
 
 def receta(ajustes: Extraccion) -> str:
@@ -105,12 +121,9 @@ def _analizar(
         return archivo, None
 
 
-def indexar(almacen: Almacen, ajustes: Extraccion) -> ResumenIndexado:
-    resumen = ResumenIndexado()
-    clave = receta(ajustes)
-    firmados = almacen.contenidos_firmados(clave)
-    previos = {a.ruta: a for a in almacen.archivos()}
-    pendientes: list[tuple[Path, str]] = []
+def repasar(almacen: Almacen, archivos: list[Archivo], firmados: set[str]) -> Repaso:
+    repaso = Repaso()
+    previos = {a.ruta: a for a in archivos}
     vistos = set()
     for ruta in recorrer(almacen.raiz):
         relativa = ruta.relative_to(almacen.raiz).as_posix()
@@ -119,20 +132,40 @@ def indexar(almacen: Almacen, ajustes: Extraccion) -> ResumenIndexado:
         estado = ruta.stat()
         igual = previo and (previo.tamano, previo.mtime_ns) == (estado.st_size, estado.st_mtime_ns)
         if igual and (previo.contenido in firmados or previo.error):
-            resumen.sin_cambios += 1
+            repaso.presentes.add(relativa)
         else:
-            pendientes.append((ruta, relativa))
-    desaparecidos = [a.id for ruta, a in previos.items() if ruta not in vistos]
-    almacen.olvidar(desaparecidos)
-    resumen.desaparecidos = len(desaparecidos)
-    if pendientes:
-        _procesar(almacen, ajustes, clave, pendientes, firmados, previos, resumen)
+            repaso.pendientes.append((ruta, relativa))
+    repaso.ausentes = [a.id for ruta, a in previos.items() if ruta not in vistos]
+    return repaso
+
+
+def olvidar_ausentes(almacen: Almacen) -> None:
+    """Los que ya no están en el dataset, porque se borraron o se apartaron."""
+    almacen.olvidar([
+        a.id for a in almacen.archivos()
+        if a.ruta.startswith(f"{DIRECTORIO_TRABAJO}/") or not almacen.ruta_absoluta(a).is_file()
+    ])
+
+
+def indexar(almacen: Almacen, ajustes: Extraccion, avisar: Avisar = lambda *_: None) -> ResumenIndexado:
+    empieza, clave = time.time(), receta(ajustes)
+    archivos, firmados = almacen.archivos(), almacen.contenidos_firmados(clave)
+    repaso = repasar(almacen, archivos, firmados)
+    almacen.olvidar(repaso.ausentes)
+    resumen = ResumenIndexado(sin_cambios=len(repaso.presentes), desaparecidos=len(repaso.ausentes))
+    if repaso.pendientes:
+        previos = {a.ruta: a for a in archivos}
+        _procesar(almacen, ajustes, clave, repaso.pendientes, firmados, previos, resumen, avisar)
+    almacen.guardar_etapa(Etapa(
+        INDEXAR, clave, cuantos=sum(not a.error for a in almacen.archivos()), hecha=time.time(),
+        segundos=time.time() - empieza,
+    ))
     return resumen
 
 
 def _procesar(
     almacen: Almacen, ajustes: Extraccion, clave: str, pendientes: list[tuple[Path, str]],
-    firmados: set[str], previos: dict[str, Archivo], resumen: ResumenIndexado,
+    firmados: set[str], previos: dict[str, Archivo], resumen: ResumenIndexado, avisar: Avisar,
 ) -> None:
     metadatos = {a.contenido: a.metadatos for a in previos.values() if a.contenido in firmados}
     conocidos = frozenset(metadatos)
@@ -145,27 +178,35 @@ def _procesar(
             grupo.submit(_analizar, ruta, relativa, ajustes, conocidos): relativa
             for ruta, relativa in pendientes
         }
-        for tarea in tqdm(as_completed(tareas), total=len(tareas), unit="arch", desc="Indexando"):
-            relativa = tareas[tarea]
-            try:
-                resultado = tarea.result()
-            except (OSError, ValueError, MemoryError, cv2.error) as error:
-                _log.debug("Fallo en %s", relativa, exc_info=True)
-                resumen.errores.append((relativa, f"{type(error).__name__}: {error}"))
-                continue
-            if resultado is None:
-                continue
-            archivo, firma = resultado
-            if firma is not None:
-                almacen.guardar_firma(archivo.contenido, clave, firma)
-                metadatos[archivo.contenido] = archivo.metadatos
-            elif not archivo.error:
-                archivo.metadatos = metadatos[archivo.contenido]
-            if archivo.error:
-                resumen.errores.append((relativa, archivo.error))
-            resumen.nuevos += 1
-            lote.append(archivo)
-            if len(lote) >= LOTE_GUARDADO:
-                almacen.guardar_archivos(lote)
-                lote = []
-    almacen.guardar_archivos(lote)
+        try:
+            avance = tqdm(as_completed(tareas), total=len(tareas), unit="arch", desc="Indexando")
+            for van, tarea in enumerate(avance, 1):
+                avisar("Leyendo los archivos", van, len(tareas))
+                relativa = tareas[tarea]
+                try:
+                    resultado = tarea.result()
+                except (OSError, ValueError, MemoryError, cv2.error) as error:
+                    _log.debug("Fallo en %s", relativa, exc_info=True)
+                    resumen.errores.append((relativa, f"{type(error).__name__}: {error}"))
+                    continue
+                if resultado is None:
+                    continue
+                archivo, firma = resultado
+                if firma is not None:
+                    almacen.guardar_firma(archivo.contenido, clave, firma)
+                    metadatos[archivo.contenido] = archivo.metadatos
+                elif not archivo.error:
+                    archivo.metadatos = metadatos[archivo.contenido]
+                if archivo.error:
+                    resumen.errores.append((relativa, archivo.error))
+                resumen.nuevos += 1
+                lote.append(archivo)
+                if len(lote) >= LOTE_GUARDADO:
+                    almacen.guardar_archivos(lote)
+                    lote = []
+        except BaseException:
+            # Al detenerlo no se empieza ninguno más. Los que ya estaban listos se guardan.
+            grupo.shutdown(cancel_futures=True)
+            raise
+        finally:
+            almacen.guardar_archivos(lote)

@@ -153,7 +153,7 @@ def _avisos(grupo: Grupo, ficha: Ficha) -> list[str]:
                       "Vuelve a ejecutar «tamiz analizar» para verlos.")
     if grupo.desactualizado:
         avisos.append("El grupo está desactualizado: lo que depende de los demás archivos es de antes "
-                      "del último cambio. Pulsa ↻ para rehacerlo.")
+                      "del último cambio. Se rehace con «Cifras y pistas», en el circuito (↻).")
     return avisos
 
 

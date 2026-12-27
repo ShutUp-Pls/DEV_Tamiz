@@ -349,6 +349,14 @@ def actualizar_los_de(almacen: Almacen, archivos: Collection[int], ajustes: Cali
     return numeros
 
 
+def actualizar_todos(almacen: Almacen, ajustes: Calidad) -> int:
+    """Pone al día los desactualizados. Devuelve cuántos."""
+    numeros = [g.numero for g in todos(almacen).values() if g.desactualizado]
+    for numero in numeros:
+        actualizar(almacen, numero, ajustes)
+    return len(numeros)
+
+
 def sello(contenidos: Iterable[str], ajustes: Configuracion) -> str:
     """Resume de qué dependen las razones de un grupo: si no cambia, evaluarlo daría lo mismo."""
     datos = (REGLAS, sorted(contenidos), astuple(ajustes.calidad), astuple(ajustes.decision))

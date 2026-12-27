@@ -3,6 +3,7 @@ import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
 import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias, intentar, mb, ocultarGlobo,
   ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
+import { abrirSiHaceFalta, iniciarCircuito, repasar } from "./circuito.js";
 import { bloquear } from "./espera.js";
 import { iniciarFotograma } from "./fotograma.js";
 import { abrirAlguno, bautizar, cargarLista, enDisco, ensenar, existe, iniciarPanel, marcarAbierto,
@@ -131,22 +132,8 @@ async function recargar() {
   await abrir(abierto, true);
 }
 
-/* Rehace los símbolos y las notas de los grupos que han cambiado, con lo que hay ahora en cada uno. */
-$("reevaluar").onclick = () => intentar(async () => {
-  const { evaluados, fallidos } = await bloquear("Volviendo a evaluar los grupos", async (avanzar) => {
-    const hecho = await pedirConAvance("/api/reevaluar", {},
-      ({ parte, van, total }) => { if (total) avanzar(parte, `${van} de ${total} archivos`); });
-    await cargarLista();
-    if (abierto !== null) await abrir(abierto, true);
-    return hecho;
-  });
-  const cuantos = evaluados === 1 ? "1 grupo evaluado de nuevo." : `${evaluados} grupos evaluados de nuevo.`;
-  if (fallidos.length) avisar(`${cuantos} No se pudo con ${fallidos.join(", ")}: vuelve a analizar el dataset.`);
-  else avisar(evaluados ? cuantos : "Todo estaba al día: ningún grupo ha cambiado desde la última evaluación.");
-});
-
 /* Lleva las carpetas al disco, o devuelve cada archivo a donde estaba. */
-$("disco").onclick = () => intentar(async () => {
+const moverDisco = () => intentar(async () => {
   const aplicar = !enDisco();
   const titulo = aplicar ? "Llevando los archivos a sus carpetas" : "Devolviendo los archivos a su sitio";
   const { movidos, fallidos } = await bloquear(titulo, async (avanzar) => {
@@ -161,6 +148,7 @@ $("disco").onclick = () => intentar(async () => {
     : movidos ? `${cuantos} de vuelta en su sitio. Las carpetas siguen en Tamiz.` : "Las carpetas solo existen en Tamiz.";
   avisar(fallidos.length ? `${hecho} No se ha podido con ${fallidos.length}: ${fallidos[0]}` : hecho);
 });
+$("disco").onclick = moverDisco;
 
 /* Desde la tarjeta de información de otro archivo: lo elige y lo pone a la vista. */
 function mostrarArchivo(id) {
@@ -264,7 +252,7 @@ function prepararLimpieza() {
   if (deCompilados) $("marcar").disabled = coincide || mostrados.every((a) => a.sugerido);
   $("marcar").title = deCompilados ? "Marca los que ya están enteros en otros archivos"
     : fiable ? "Marca todo el grupo menos lo que lleva algún símbolo, que es lo que se sugiere conservar"
-    : "Ya no está alguna copia señalada por la que sobraban otras. Actualiza el grupo con ↻ o vuelve a analizar.";
+    : "Ya no está alguna copia señalada por la que sobraban otras. Abre el circuito con ↻ y pon al día «Cifras y pistas».";
 }
 
 $("marcar").onclick = () => intentar(() => decidir(
@@ -353,8 +341,17 @@ iniciarSeleccion({
 recuadro($("tarjetas"), $("tarjetas"), deArchivos(() => mostrados));
 recuadro($("pistas"), $("recorrido"), deArchivos(() => mostrados));
 recuadro($("montajes"), $("montajes"), deArchivos(() => mostrados));
+iniciarCircuito({
+  moverDisco,
+  async alTerminar(primera) {
+    await cargarLista();
+    // Al analizar, los grupos que nadie ha tocado cambian de número: el abierto puede no existir.
+    if (!primera && existe(abierto)) await reabrir();
+    else await abrirAlguno();
+  },
+});
 iniciarPanel({
-  abrir, alCambiar: ofrecerDestinos,
+  abrir, alCambiar: ofrecerDestinos, alCargar: () => intentar(repasar),
   elegir: (numero, ruta) => intentar(async () => {
     await abrir(numero);
     const buscado = mostrados.find((a) => a.ruta === ruta);
@@ -364,3 +361,4 @@ iniciarPanel({
 });
 await cargarLista();
 await abrirAlguno();
+await abrirSiHaceFalta();

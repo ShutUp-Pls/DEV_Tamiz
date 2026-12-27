@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -55,11 +55,7 @@ def reevaluar(
 
     Un grupo que haya cambiado mientras tanto no se guarda: sigue pendiente para la próxima vez.
     """
-    sellos = almacen.sellos()
-    pendientes = [
-        g for g in grupos.todos(almacen).values()
-        if g.compite and not _al_dia(g, sellos.get(g.numero), ajustes)
-    ]
+    pendientes = cambiados(grupos.todos(almacen).values(), almacen.sellos(), ajustes)
     total = sum(len(_por_contenido(g.fichas)) for g in pendientes)
     hechos, cuenta = 0, threading.Lock()
 
@@ -99,6 +95,13 @@ def reevaluar(
             grupos.asentar(almacen, actual, juicio.relaciones, ajustes)
             resultado.evaluados += actual.a_la_vista
     return resultado
+
+
+def cambiados(
+    todos: Iterable[Grupo], sellos: Mapping[int, str], ajustes: Configuracion
+) -> list[Grupo]:
+    """Los grupos que ya no son como cuando se juzgaron."""
+    return [g for g in todos if g.compite and not _al_dia(g, sellos.get(g.numero), ajustes)]
 
 
 def _al_dia(grupo: Grupo, sello: str | None, ajustes: Configuracion) -> bool:

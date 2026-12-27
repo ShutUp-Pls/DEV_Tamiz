@@ -90,15 +90,13 @@ El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambi
 
 Un archivo solo en un grupo sin editar se enseña en espera; limpiar un grupo cuenta como editarlo, porque lo que queda es lo elegido. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
 
-Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
+Al mover o limpiar se congelan las estadísticas de los grupos afectados. «Cifras y pistas» las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al rehacerlas, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
 
 #### Volver a evaluar (`reevaluacion`)
 
-Actualizar no rehace las razones: para eso hay que comparar parejas que el análisis nunca puso juntas, y eso exige abrir los archivos. El botón general repite las etapas 5 y 6 con los miembros actuales de cada grupo, sin volver a agrupar. Las relaciones conocidas se aprovechan y las que faltan se buscan y se guardan, con lo que también se alinean las pistas.
+Rehacer las cifras no rehace las razones: para eso hay que comparar parejas que el análisis nunca puso juntas, y eso exige abrir los archivos. Este proceso repite las etapas 5 y 6 con los miembros actuales de cada grupo, sin volver a agrupar. Las relaciones conocidas se aprovechan y las que faltan se buscan y se guardan, con lo que también se alinean las pistas.
 
 Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajustes que influyen. Si coincide, se salta. El sello se rompe al mover algo, aunque luego vuelva a su sitio, porque el motivo guardado ya no es el mismo.
-
-Esto y los clips son lo único lento que se pide desde la web. El servidor responde a la misma petición con una línea JSON por cada paso, sin tareas que consultar aparte.
 
 Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
 
@@ -149,6 +147,18 @@ El disco se deduce de la jerarquía: tras cada cambio se calcula dónde debería
 De cada archivo se guarda el primer sitio que tuvo, y ahí vuelve. Se mueve por lotes: antes se anota el traslado, luego se enlaza y se desvincula como en la cuarentena, y al final cambia a la vez todo lo que nombra al archivo por su ruta, incluido lo que alguien marcó. Si se corta a medias, al volver a abrir el dataset se mira en qué quedó cada uno.
 
 Solo se quitan las carpetas que creó Tamiz, y si están vacías. Una carpeta que ya existía con ese nombre se aprovecha; un enlace no, porque el índice no los sigue y los archivos desaparecerían de Tamiz.
+
+### 15. Circuito (`circuito`)
+
+El análisis son cinco etapas (indexar, buscar, rescatar, agrupar y evaluar) y cada una lee del índice lo que dejó la anterior. `tamiz analizar` las encadena; la web puede ejecutarlas de una en una y da el mismo resultado.
+
+Nadie apunta que algo está pendiente. Cada etapa guarda al terminar lo que tuvo delante: un sello con los ajustes que influyen en ella y la versión de su entrada, y los contenidos que abarcó. Si está al día se deduce al mirar, comparándolo con lo que hay, así que da igual si el cambio vino de la revisión, de la línea de órdenes o de alguien que copió un archivo. La versión de una etapa es un resumen de su resultado: si al repetirla sale lo mismo, las siguientes siguen valiendo.
+
+Una etapa solo se ejecuta con las anteriores al día. Los procesos que parten de la revisión no esperan a nadie. Un índice hecho antes de que se guardaran las etapas se da por bueno; como no conserva los datos intermedios, la primera vez que haga falta algo se repite desde la búsqueda, que no abre archivos.
+
+El cerrojo que frena los cambios de la revisión solo se toma al guardar. Solo trabaja un proceso a la vez, y para detenerlo se corta en el siguiente aviso de avance, que siempre cae entre dos pasos ya guardados.
+
+El servidor responde a la misma petición con una línea JSON por cada paso. Si la página se recarga a medias, el proceso sigue y la nueva pregunta por dónde va.
 
 ## Parte neuronal (`semantica`)
 

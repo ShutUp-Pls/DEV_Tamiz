@@ -27,15 +27,15 @@ from tamiz import (
     explicacion,
     grupos,
     parecidos,
-    reevaluacion,
     registro,
     reproduccion,
 )
 from tamiz.almacen import VIDEOS_EN_ESPERA, Almacen, Archivo, Ficha
+from tamiz.circuito import Circuito
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR, desglosar_motivo
-from tamiz.errores import ErrorDependencia, ErrorMedio, ErrorOperacion
+from tamiz.errores import ErrorMedio, ErrorOperacion, ErrorTamiz
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
 from tamiz.medios import VIDEO, leer_fotograma
@@ -145,7 +145,7 @@ def _contar_avance(tarea: Callable[[Callable[..., None]], dict]) -> Response:
     def trabajar() -> None:
         try:
             lineas.put({"hecho": tarea(lambda **paso: lineas.put(paso))})
-        except (ErrorOperacion, ErrorMedio, ErrorDependencia) as error:
+        except ErrorTamiz as error:
             lineas.put({"error": str(error)})
         except Exception:
             _log.exception("Ha fallado una tarea larga")
@@ -160,7 +160,11 @@ def _contar_avance(tarea: Callable[[Callable[..., None]], dict]) -> Response:
     return Response(escribir(), mimetype="application/x-ndjson")
 
 
-def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = None) -> Flask:
+def crear_app(
+    almacen: Almacen, puerto: int, ajustes: Configuracion | None = None,
+    releer: Callable[[], Configuracion] | None = None,
+) -> Flask:
+    """`releer` vuelve a leer los ajustes, por si alguien los cambia con la revisión abierta."""
     ajustes = ajustes or Configuracion()
     app = Flask(__name__, static_folder=str(_ESTATICOS), static_url_path="/estaticos")
     anfitriones = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
@@ -172,7 +176,6 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     )
     turno = threading.Semaphore(4)
     edicion = threading.Lock()
-    reevaluando = threading.Lock()
     buscador = parecidos.Buscador(almacen, ajustes)
     fuera_de_sitio: list[str] = []
 
@@ -181,6 +184,11 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         hecho = disco.sincronizar(almacen, avisar)
         fuera_de_sitio[:] = hecho.fallidos
         return hecho
+
+    circuito = Circuito(
+        almacen, ajustes, buscador, edicion, llevar_al_disco, fuera_de_sitio, releer,
+    )
+    app.extensions["circuito"] = circuito
 
     def llevar_lo_creado(rutas: list[str]) -> list[str]:
         """Los archivos nuevos también van a su carpeta. Devuelve dónde han quedado."""
@@ -299,8 +307,6 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         with edicion:
             if accion == "renombrar":
                 grupos.renombrar(almacen, numero, str(request.get_json()["nombre"]))
-            elif accion == "actualizar":
-                grupos.actualizar(almacen, numero, ajustes.calidad)
             elif accion == "fijar":
                 grupos.fijar(almacen, numero, request.get_json().get("fijado") is True)
             elif accion == "eliminar":
@@ -407,21 +413,25 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         )
         return jsonify(ruta=llevar_lo_creado([ruta])[0])
 
-    @app.post("/api/reevaluar")
-    def reevaluar() -> Response:
-        """Rehace las razones de los grupos que han cambiado, con sus miembros de ahora."""
-        def rehacer(avisar: Callable[..., None]) -> dict:
-            if not reevaluando.acquire(blocking=False):
-                raise ErrorOperacion("Ya se están volviendo a evaluar los grupos.")
-            try:
-                return asdict(reevaluacion.reevaluar(
-                    almacen, ajustes, edicion,
-                    lambda van, total: avisar(parte=van / max(total, 1), van=van, total=total),
-                ))
-            finally:
-                reevaluando.release()
+    @app.get("/api/circuito")
+    def ver_circuito() -> Response:
+        return jsonify(circuito.mirar())
 
-        return _contar_avance(rehacer)
+    @app.post("/api/circuito")
+    def pasar_por_el_circuito() -> Response:
+        hasta = request.get_json().get("hasta")
+        return _contar_avance(lambda avisar: circuito.pasar(hasta, avisar))
+
+    @app.post("/api/circuito/detener")
+    def detener_el_circuito() -> Response:
+        circuito.detener()
+        return jsonify(ok=True)
+
+    @app.post("/api/circuito/palanca")
+    def mover_palanca() -> Response:
+        datos = request.get_json()
+        circuito.mover_palanca(str(datos["pieza"]), datos["puesta"] is True)
+        return jsonify(ok=True)
 
     @app.get("/api/compilados/<int:compilado>/cotejo/<int:fuente>")
     def comparar_parte(compilado: int, fuente: int) -> Response:
@@ -498,7 +508,9 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     return app
 
 
-def servir(almacen: Almacen, puerto: int, ajustes: Configuracion) -> None:
+def servir(
+    almacen: Almacen, puerto: int, ajustes: Configuracion, releer: Callable[[], Configuracion],
+) -> None:
     _log.info("Revisión en http://127.0.0.1:%d (Ctrl+C para salir)", puerto)
     reproduccion.recortar_guardado(almacen)
     # Un análisis puede haber traído copias nuevas a un grupo que vive en una carpeta.
@@ -507,4 +519,9 @@ def servir(almacen: Almacen, puerto: int, ajustes: Configuracion) -> None:
         _log.info("%d archivos llevados a su carpeta.", colocados.movidos)
     for fallo in colocados.fallidos:
         _log.warning("No se ha podido mover %s", fallo)
-    crear_app(almacen, puerto, ajustes).run("127.0.0.1", puerto, debug=False, threaded=True)
+    app = crear_app(almacen, puerto, ajustes, releer)
+    try:
+        app.run("127.0.0.1", puerto, debug=False, threaded=True)
+    finally:
+        # Si hay un proceso en marcha, Python esperaría a que lo acabara entero antes de salir.
+        app.extensions["circuito"].detener()

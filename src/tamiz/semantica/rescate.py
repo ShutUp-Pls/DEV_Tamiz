@@ -6,7 +6,7 @@ volver a calcular las huellas dentro de ella, las dos líneas de tiempo se aline
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
@@ -37,10 +37,15 @@ _log = registro.obtener("rescate")
 Coincidencia = tuple[float, int, int]
 
 
-def rescatar(analizador: Analizador, encontradas: Sequence[Relacion]) -> list[Relacion]:
+def rescatar(
+    analizador: Analizador, encontradas: Sequence[Relacion],
+    avisar: Callable[[str, int, int], None] = lambda *_: None,
+) -> list[Relacion]:
     ajustes = analizador.configuracion.semantica
+    avisar("Cargando la red", 0, 0)
     vectores = incrustar_archivos(
-        analizador.almacen, analizador.archivos, cargar_red_de_copia(ajustes), "sscd", ajustes
+        analizador.almacen, analizador.archivos, cargar_red_de_copia(ajustes), "sscd", ajustes,
+        lambda van, total: avisar("Mirando los fotogramas", van, total),
     )
     conocidas = {(r.a, r.b) for r in encontradas}
     parejas = {
@@ -51,7 +56,10 @@ def rescatar(analizador: Analizador, encontradas: Sequence[Relacion]) -> list[Re
         return []
     with ThreadPoolExecutor(8) as hilos:
         intentos = hilos.map(lambda p: _confirmar(analizador, *p), parejas.items())
-        rescatadas = [r for r in tqdm(intentos, total=len(parejas), desc="Rescatando") if r]
+        rescatadas = []
+        for van, r in enumerate(tqdm(intentos, total=len(parejas), desc="Rescatando"), 1):
+            avisar("Confirmando las parejas", van, len(parejas))
+            rescatadas += [r] if r else []
     _log.info("SSCD propuso %d parejas nuevas; %d confirmadas.", len(parejas), len(rescatadas))
     return rescatadas
 

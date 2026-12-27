@@ -8,7 +8,9 @@ import sqlite3
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from tamiz.alineacion import Relacion, Segmento
 from tamiz.calidad import Medicion
@@ -88,6 +90,16 @@ CREATE TABLE IF NOT EXISTS traslados (
 );
 CREATE TABLE IF NOT EXISTS creadas (ruta TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS evaluados (grupo INTEGER PRIMARY KEY, sello TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS etapas (
+    clave TEXT PRIMARY KEY,
+    sello TEXT NOT NULL,
+    version TEXT NOT NULL,
+    cuantos INTEGER,
+    cubre TEXT NOT NULL,
+    datos TEXT,
+    hecha REAL,
+    segundos REAL
+);
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
     lote TEXT NOT NULL,
@@ -139,6 +151,9 @@ class Consultas:
         LEFT JOIN decisiones_manuales m ON m.archivo = a.contenido || '|' || a.ruta
         WHERE a.ruta NOT LIKE '{DIRECTORIO_TRABAJO}/%'
         ORDER BY v.grupo, v.representante DESC, a.ruta
+    """
+    SIN_EVALUAR = """
+        SELECT id FROM archivos WHERE id NOT IN (SELECT archivo FROM veredictos)
     """
     DESCARTAR = """
         INSERT OR REPLACE INTO decisiones_manuales (archivo, estado)
@@ -215,6 +230,9 @@ class Consultas:
     GUARDAR_MEDIDA = """
         UPDATE veredictos SET estado = ?, motivo = ?, representante = ?, medicion = ? WHERE archivo = ?
     """
+    ETAPAS = "SELECT clave, sello, version, cuantos, cubre, hecha, segundos FROM etapas"
+    DATOS_DE_ETAPA = "SELECT datos FROM etapas WHERE clave = ?"
+    GUARDAR_ETAPA = "INSERT OR REPLACE INTO etapas VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     ANOTAR = "INSERT INTO operaciones (lote, origen, destino, estado) VALUES (?, ?, ?, 'pendiente')"
     MARCAR = "UPDATE operaciones SET estado = ? WHERE id = ?"
     OPERACIONES = "SELECT * FROM operaciones WHERE lote = ? AND estado = ? ORDER BY id"
@@ -224,6 +242,7 @@ class Consultas:
     """
     GUARDAR_INCRUSTACION = "INSERT OR REPLACE INTO incrustaciones VALUES (?, ?, ?)"
     INCRUSTACIONES = "SELECT contenido, datos FROM incrustaciones WHERE modelo = ?"
+    CONTENIDOS_INCRUSTADOS = "SELECT contenido FROM incrustaciones WHERE modelo = ?"
     INCRUSTACION = f"{INCRUSTACIONES} AND contenido = ?"
 
 
@@ -302,6 +321,23 @@ class Edicion:
     nombre: str = ""
     desactualizado: bool = False
     congelado: str | None = None
+
+
+@dataclass
+class Etapa:
+    """Lo último que dejó hecho un proceso, para seguir desde ahí y para saber si ya no vale.
+
+    `sello` resume de qué dependía: ajustes y lo que hicieron los anteriores. `version` identifica su
+    resultado, que es de lo que dependen los siguientes. `cubre` son los contenidos que tuvo en cuenta.
+    """
+
+    clave: str
+    sello: str = ""
+    version: str = ""
+    cuantos: int | None = None
+    cubre: frozenset[str] = frozenset()
+    hecha: float | None = None
+    segundos: float | None = None
 
 
 def _a_archivo(fila: sqlite3.Row) -> Archivo:
@@ -588,6 +624,34 @@ class Almacen:
     def sellar(self, sellos: Iterable[tuple[int, str]]) -> None:
         self._escribir(Consultas.SELLAR, sellos)
 
+    def etapas(self) -> dict[str, Etapa]:
+        return {
+            f["clave"]: Etapa(
+                f["clave"], f["sello"], f["version"], f["cuantos"], frozenset(json.loads(f["cubre"])),
+                f["hecha"], f["segundos"],
+            )
+            for f in self._leer(Consultas.ETAPAS)
+        }
+
+    def datos_de_etapa(self, clave: str) -> Any:
+        filas = self._leer(Consultas.DATOS_DE_ETAPA, clave)
+        return json.loads(filas[0]["datos"]) if filas and filas[0]["datos"] else None
+
+    def guardar_etapa(self, e: Etapa, datos: Any = None) -> None:
+        """Con `datos`, su versión sale de ellos: repetirla y que dé lo mismo no caduca lo siguiente.
+
+        Cuenta también lo que cubre: que un archivo nuevo no se parezca a nada es otro resultado.
+        """
+        texto, cubre = None if datos is None else json.dumps(datos), json.dumps(sorted(e.cubre))
+        version = e.version if texto is None else sha256(f"{cubre}{texto}".encode()).hexdigest()
+        self._escribir(Consultas.GUARDAR_ETAPA, [(
+            e.clave, e.sello, version, e.cuantos, cubre, texto, e.hecha, e.segundos,
+        )])
+
+    def sin_evaluar(self) -> set[int]:
+        """Los archivos indexados que aún no están en ningún grupo."""
+        return {f["id"] for f in self._leer(Consultas.SIN_EVALUAR)}
+
     def romper_sello(self, grupo: int) -> None:
         self._escribir(Consultas.ROMPER_SELLO, [(grupo,)])
 
@@ -631,6 +695,9 @@ class Almacen:
 
     def guardar_incrustacion(self, contenido: str, modelo: str, datos: bytes) -> None:
         self._escribir(Consultas.GUARDAR_INCRUSTACION, [(contenido, modelo, datos)])
+
+    def contenidos_incrustados(self, modelo: str) -> set[str]:
+        return {f["contenido"] for f in self._leer(Consultas.CONTENIDOS_INCRUSTADOS, modelo)}
 
     def incrustaciones(self, modelo: str, de: Collection[str] | None = None) -> dict[str, bytes]:
         """Las de un modelo: todas, o las de esos contenidos."""

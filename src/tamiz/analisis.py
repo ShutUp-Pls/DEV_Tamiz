@@ -1,4 +1,9 @@
-"""Orquesta el análisis: candidatos -> relaciones -> grupos -> calidad -> veredictos."""
+"""Orquesta el análisis: candidatos -> relaciones -> grupos -> calidad -> veredictos.
+
+Son etapas que se pueden pasar de una en una. Cada una guarda lo que ha encontrado y empieza por leer lo
+que dejó la anterior, también al analizar de un tirón: así las dos formas no pueden dar otra cosa. Los
+archivos se nombran por su contenido, porque de una a otra se pueden haber movido.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +11,15 @@ import itertools
 import multiprocessing
 import os
 import threading
+import time
 from collections import Counter, OrderedDict, defaultdict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import astuple, dataclass, field, replace
+from hashlib import sha256
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
@@ -19,16 +28,19 @@ from tqdm import tqdm
 from tamiz import calidad, geometria, grupos, registro
 from tamiz.agrupacion import Agrupacion, agrupar, es_debil
 from tamiz.alineacion import FOTO_MINIMA_S, IDENTICO, Relacion, Segmento, relacionar
-from tamiz.almacen import COMPILADOS, Almacen, Archivo
+from tamiz.almacen import COMPILADOS, Almacen, Archivo, Etapa
 from tamiz.calidad import Medicion, Prueba, quitar_bandas
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR, SIN_COPIAS, Miembro, Veredicto, decidir
 from tamiz.errores import ErrorConfiguracion, ErrorMedio
 from tamiz.huellas import COMPLETO, REGIONES, Firma, distancia
-from tamiz.indexado import firmar, receta, recorrer
+from tamiz.indexado import Avisar, firmar, olvidar_ausentes, receta, recorrer
 from tamiz.medios import IMAGEN, VIDEO, detectar_tipo, fps_reales, leer_fotograma, leer_fotogramas
 
+BUSCAR, RESCATAR, AGRUPAR, EVALUAR = "buscar", "rescatar", "agrupar", "evaluar"
+NEURONAL = "neuronal"
+"""El ajuste guardado que dice si la búsqueda se completa con la red."""
 DISTANCIA_PLANTILLA = 6
 LADO_TOMA = 960
 ENCAJE_SOLIDO = 60
@@ -81,21 +93,28 @@ def _relacionar_lote(lote: Sequence[Candidato]) -> list[Relacion]:
 
 
 def relacionar_todos(
-    candidatos: Sequence[Candidato], firmas: Sequence[Firma], configuracion: Configuracion
+    candidatos: Sequence[Candidato], firmas: Sequence[Firma], configuracion: Configuracion,
+    avisar: Avisar = lambda *_: None,
 ) -> list[Relacion]:
     if len(candidatos) < 200:
         _preparar_proceso(firmas, configuracion)
         return _relacionar_lote(candidatos)
     lotes = [candidatos[i : i + 100] for i in range(0, len(candidatos), 100)]
     procesos = configuracion.extraccion.procesos
-    # Aquí `fork` sí conviene: comparte las firmas sin copiarlas y los hijos solo usan NumPy.
-    metodo = "fork" if "fork" in multiprocessing.get_all_start_methods() else None
+    # Aquí `fork` sí conviene: comparte las firmas sin copiarlas y los hijos solo usan NumPy. Pero no
+    # desde un hilo de la revisión: los demás pueden tener cerrojos tomados, y el hijo nacería con ellos.
+    solo = threading.current_thread() is threading.main_thread()
+    metodo = "fork" if solo and "fork" in multiprocessing.get_all_start_methods() else "spawn"
     contexto = multiprocessing.get_context(metodo)
     with ProcessPoolExecutor(
         procesos, contexto, _preparar_proceso, (firmas, configuracion)
     ) as grupo:
         avance = tqdm(grupo.map(_relacionar_lote, lotes), total=len(lotes), desc="Alineando")
-        return [r for parte in avance for r in parte]
+        relaciones = []
+        for van, parte in enumerate(avance, 1):
+            relaciones += parte
+            avisar("Alineando las que se parecen", van * 100, len(lotes) * 100)
+        return relaciones
 
 
 def firmas_de_plantillas(almacen: Almacen, configuracion: Configuracion) -> np.ndarray:
@@ -120,6 +139,74 @@ def _ignorar_plantillas(firma: Firma, plantillas: np.ndarray) -> None:
         firma.validos = firma.validos & (cerca > DISTANCIA_PLANTILLA)
 
 
+def _sellar_con(*partes: object) -> str:
+    return sha256(repr(partes).encode()).hexdigest()
+
+
+def sello_de_busqueda(ajustes: Configuracion) -> str:
+    return _sellar_con(
+        receta(ajustes.extraccion), ajustes.extraccion.plantillas, astuple(ajustes.busqueda),
+        astuple(ajustes.alineacion),
+    )
+
+
+def sello_de_rescate(ajustes: Configuracion, etapas: Mapping[str, Etapa]) -> str:
+    s = ajustes.semantica
+    return _sellar_con(
+        etapas[BUSCAR].version, s.modelo_copia, s.similitud_copia, s.fotogramas,
+        astuple(ajustes.geometria), astuple(ajustes.alineacion),
+    )
+
+
+def sello_de_agrupacion(almacen: Almacen, ajustes: Configuracion, etapas: Mapping[str, Etapa]) -> str:
+    usadas = (BUSCAR, RESCATAR) if con_rescate(almacen) else (BUSCAR,)
+    return _sellar_con(
+        [etapas[c].version for c in usadas if c in etapas], astuple(ajustes.geometria),
+        astuple(ajustes.alineacion), sorted(sorted(par) for par in almacen.separaciones()),
+    )
+
+
+def sello_de_evaluacion(ajustes: Configuracion, etapas: Mapping[str, Etapa]) -> str:
+    return _sellar_con(
+        etapas[AGRUPAR].version, grupos.REGLAS, astuple(ajustes.geometria), astuple(ajustes.calidad),
+        astuple(ajustes.decision),
+    )
+
+
+def con_rescate(almacen: Almacen) -> bool:
+    return almacen.ajuste(NEURONAL) == "si"
+
+
+def compilados_a_mano(almacen: Almacen) -> set[str]:
+    """Los contenidos que alguien llevó a su sección, los reconozca o no el análisis."""
+    fijos = almacen.miembros()
+    return {a.contenido for a in almacen.archivos() if fijos.get(a.id) == COMPILADOS}
+
+
+@contextmanager
+def _un_hilo_por_tarea() -> Iterator[None]:
+    """Ya se reparte el trabajo en hilos: que OpenCV no abra además los suyos en cada uno."""
+    antes = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    try:
+        yield
+    finally:
+        cv2.setNumThreads(antes)
+
+
+class _Cuenta:
+    """Lleva la cuenta de lo que hacen varios hilos a la vez."""
+
+    def __init__(self, avisar: Avisar, texto: str, total: int = 0) -> None:
+        self._avisar, self._texto, self._total = avisar, texto, total
+        self._van, self._cerrojo = 0, threading.Lock()
+
+    def __call__(self) -> None:
+        with self._cerrojo:
+            self._van += 1
+            self._avisar(self._texto, self._van, self._total)
+
+
 class Analizador:
     def __init__(self, almacen: Almacen, configuracion: Configuracion) -> None:
         self.almacen = almacen
@@ -133,29 +220,136 @@ class Analizador:
         self._cerrojo = threading.Lock()
         self.al_medir: Callable[[], None] = lambda: None
         """Se llama con cada archivo medido, para contar el avance."""
+        self.avisar: Avisar = lambda *_: None
+        self._al_comprobar: Callable[[], None] = lambda: None
         self._centros: dict[int, float] = {}
         """Dónde medir los fps de cada archivo, si no es en su mitad."""
 
     def ejecutar(self, neuronal: bool = False) -> Resumen:
-        cv2.setNumThreads(1)
-        self._cargar()
-        _log.info("Buscando coincidencias entre %d contenidos distintos...", len(self.firmas))
-        tipos = [a.tipo for a in self.archivos]
-        candidatos = buscar(self.firmas, tipos, self.configuracion.busqueda)
-        encontradas = relacionar_todos(candidatos, self.firmas, self.configuracion)
+        self.buscar()
+        self.almacen.ajustar(NEURONAL, "si" if neuronal else "no")
         if neuronal:
-            from tamiz.semantica.rescate import rescatar
+            self.rescatar()
+        self.agrupar()
+        return self.evaluar()
 
-            encontradas += rescatar(self, encontradas)
-        self.relaciones = {(r.a, r.b): r for r in encontradas}
-        _log.info("%d pares candidatos, %d relaciones.", len(candidatos), len(encontradas))
-        agrupacion = agrupar(
-            encontradas, self.firmas, self.configuracion.alineacion, self._verificar_varias,
-            self._separados(), self._compilados_a_mano(),
-        )
-        return self._resolver(agrupacion)
+    def buscar(self) -> None:
+        """Qué archivos comparten algo, comparando sus huellas."""
+        with self._etapa(BUSCAR) as guardar:
+            _log.info("Buscando coincidencias entre %d contenidos distintos...", len(self.firmas))
+            self.avisar("Buscando parejas", 0, 0)
+            tipos = [a.tipo for a in self.archivos]
+            candidatos = buscar(self.firmas, tipos, self.configuracion.busqueda)
+            encontradas = relacionar_todos(candidatos, self.firmas, self.configuracion, self.avisar)
+            _log.info("%d pares candidatos, %d relaciones.", len(candidatos), len(encontradas))
+            guardar(sello_de_busqueda(self.configuracion), len(encontradas), self._anotar(encontradas),
+                    {a.contenido for a in self.archivos})
+
+    def rescatar(self) -> None:
+        """Añade las copias que las huellas no ven y una red sí."""
+        from tamiz.semantica import comprobar_torch
+
+        comprobar_torch()
+        from tamiz.semantica.rescate import rescatar
+
+        with self._etapa(RESCATAR) as guardar:
+            rescatadas = rescatar(self, self._leer_relaciones(BUSCAR), self.avisar)
+            guardar(sello_de_rescate(self.configuracion, self.almacen.etapas()), len(rescatadas),
+                    self._anotar(rescatadas))
+
+    def agrupar(self) -> None:
+        """Reúne lo que es el mismo contenido. No cambia aún los grupos que se ven en la revisión."""
+        with self._etapa(AGRUPAR) as guardar:
+            encontradas = self._leer_relaciones(BUSCAR)
+            if con_rescate(self.almacen):
+                encontradas += self._leer_relaciones(RESCATAR)
+            self.relaciones, self._verificadas = {(r.a, r.b): r for r in encontradas}, {}
+            a_mano = compilados_a_mano(self.almacen)
+            self._al_comprobar = _Cuenta(self.avisar, "Comprobando las dudosas")
+            agrupacion = agrupar(
+                encontradas, self.firmas, self.configuracion.alineacion, self._verificar_varias,
+                self._separados(), {i for i, a in enumerate(self.archivos) if a.contenido in a_mano},
+            )
+            contenido = [a.contenido for a in self.archivos]
+            guardar(
+                sello_de_agrupacion(self.almacen, self.configuracion, self.almacen.etapas()),
+                sum(len(g) > 1 for g in agrupacion.grupos),
+                {
+                    "grupos": [[contenido[n] for n in g] for g in agrupacion.grupos],
+                    "compilaciones": sorted(contenido[n] for n in agrupacion.compilaciones),
+                    "relaciones": self._anotar(self.relaciones.values()),
+                    "verificadas": [
+                        [contenido[a], contenido[b], bool(si)]
+                        for (a, b), si in self._verificadas.items()
+                    ],
+                },
+                a_mano,
+            )
+
+    def evaluar(self, cerrojo: AbstractContextManager | None = None) -> Resumen:
+        """Mide los archivos de cada grupo, sugiere con cuáles quedarse y los lleva a la revisión.
+
+        El cerrojo, que detiene las ediciones, solo se toma al guardar.
+        """
+        with self._etapa(EVALUAR) as guardar:
+            previo = self.almacen.datos_de_etapa(AGRUPAR)
+            numero = {a.contenido: i for i, a in enumerate(self.archivos)}
+            grupos_ = [[numero[c] for c in g if c in numero] for g in previo["grupos"]]
+            agrupacion = Agrupacion(
+                [g for g in grupos_ if g],
+                {numero[c] for c in previo["compilaciones"] if c in numero},
+            )
+            self.relaciones = {(r.a, r.b): r for r in self._numerar(previo["relaciones"])}
+            self._verificadas = {
+                (min(numero[a], numero[b]), max(numero[a], numero[b])): si
+                for a, b, si in previo["verificadas"] if a in numero and b in numero
+            }
+            sello = sello_de_evaluacion(self.configuracion, self.almacen.etapas())
+            resumen = self._resolver(agrupacion, cerrojo or nullcontext())
+            guardar(sello, resumen.grupos)
+        return resumen
+
+    @contextmanager
+    def _etapa(self, clave: str) -> Iterator[Callable[..., None]]:
+        """Prepara los archivos y da con qué guardar lo hecho, que lleva cuánto ha tardado."""
+        empieza = time.time()
+
+        def guardar(sello: str, cuantos: int, datos: Any = None, cubre: Iterable[str] = ()) -> None:
+            ahora = time.time()
+            self.almacen.guardar_etapa(Etapa(
+                clave, sello, cuantos=cuantos, cubre=frozenset(cubre), hecha=ahora,
+                segundos=ahora - empieza,
+            ), datos)
+
+        with _un_hilo_por_tarea():
+            if not self.archivos:
+                self.avisar("Cargando las huellas", 0, 0)
+                self._cargar()
+            yield guardar
+
+    def _anotar(self, relaciones: Iterable[Relacion]) -> list[list]:
+        return [
+            [self.archivos[r.a].contenido, self.archivos[r.b].contenido, *astuple(r)[2:]]
+            for r in relaciones
+        ]
+
+    def _leer_relaciones(self, clave: str) -> list[Relacion]:
+        return self._numerar(self.almacen.datos_de_etapa(clave) or [])
+
+    def _numerar(self, filas: Iterable[list]) -> list[Relacion]:
+        """Las relaciones anotadas, entre los archivos que siguen estando."""
+        numero = {a.contenido: i for i, a in enumerate(self.archivos)}
+        relaciones = []
+        for a, b, tipo, parte_a, parte_b, lejos, espejo, segmentos, recorte, quietos in filas:
+            if a not in numero or b not in numero:
+                continue
+            r = Relacion(numero[a], numero[b], tipo, parte_a, parte_b, lejos, espejo,
+                         [Segmento(*s) for s in segmentos], recorte, [tuple(q) for q in quietos])
+            relaciones.append(r if r.a < r.b else r.invertida())
+        return relaciones
 
     def _cargar(self) -> None:
+        olvidar_ausentes(self.almacen)
         firmas = self.almacen.firmas(receta(self.configuracion.extraccion))
         plantillas = firmas_de_plantillas(self.almacen, self.configuracion)
         por_contenido: dict[str, list[Archivo]] = defaultdict(list)
@@ -174,13 +368,6 @@ class Analizador:
         return {
             frozenset(numero[c] for c in par)
             for par in self.almacen.separaciones() if all(c in numero for c in par)
-        }
-
-    def _compilados_a_mano(self) -> set[int]:
-        fijos = self.almacen.miembros()
-        return {
-            i for i, a in enumerate(self.archivos)
-            if any(fijos.get(x.id) == COMPILADOS for x in (a, *self.copias[i]))
         }
 
     def ruta(self, numero: int) -> Path:
@@ -222,8 +409,13 @@ class Analizador:
         return list(zip(tomas_a, tomas_b, strict=True))
 
     def _verificar_varias(self, relaciones: Sequence[Relacion]) -> list[bool]:
+        def una(relacion: Relacion) -> bool:
+            confirmada = self.verificar(relacion)
+            self._al_comprobar()
+            return confirmada
+
         with ThreadPoolExecutor(HILOS) as hilos:
-            return list(hilos.map(self.verificar, relaciones))
+            return list(hilos.map(una, relaciones))
 
     def verificar(self, relacion: Relacion) -> bool:
         """Confirma una relación dudosa mirando los fotogramas originales."""
@@ -317,7 +509,8 @@ class Analizador:
         pendientes = [(par, r) for par, r in self.relaciones.items() if r and r.quietos]
         with ThreadPoolExecutor(HILOS_DE_FOTOS) as hilos:
             encontrados = hilos.map(self._ratos_de_foto, [r for _, r in pendientes])
-            for (par, r), segmentos in zip(pendientes, encontrados, strict=True):
+            for van, ((par, r), segmentos) in enumerate(zip(pendientes, encontrados, strict=True), 1):
+                self.avisar("Buscando las fotos que enseña cada video", van, len(pendientes))
                 if not segmentos:
                     continue
                 video = r.a if self.archivos[r.a].tipo == VIDEO else r.b
@@ -367,8 +560,9 @@ class Analizador:
             _log.debug("No se puede situar la foto: %s", error)
         return sorted(segmentos, key=lambda s: s.a0 + s.b0)
 
-    def _resolver(self, agrupacion: Agrupacion) -> Resumen:
+    def _resolver(self, agrupacion: Agrupacion, cerrojo: AbstractContextManager) -> Resumen:
         multiples = [g for g in agrupacion.grupos if len(g) > 1]
+        self.al_medir = _Cuenta(self.avisar, "Midiendo y comparando", sum(map(len, multiples)))
         with ThreadPoolExecutor(HILOS) as hilos:
             evaluados = list(tqdm(
                 hilos.map(self._evaluar, multiples), total=len(multiples),
@@ -386,14 +580,15 @@ class Analizador:
             else:
                 resultado = veredictos[tuple(grupo)]
             filas += self._filas(COMPILADOS if compilado else next(numeros), resultado)
-        filas = grupos.respetar(self.almacen, filas)
         self._situar_fotos()
-        self.almacen.guardar_analisis(
-            self._relaciones_finales(self._relaciones_firmes(agrupacion)), filas
-        )
-        grupos.actualizar_editados(self.almacen, self.configuracion.calidad)
-        finales = grupos.todos(self.almacen).values()
-        self._sellar(agrupacion, finales)
+        with cerrojo:
+            self.almacen.guardar_analisis(
+                self._relaciones_finales(self._relaciones_firmes(agrupacion)),
+                grupos.respetar(self.almacen, filas),
+            )
+            grupos.actualizar_editados(self.almacen, self.configuracion.calidad)
+            finales = grupos.todos(self.almacen).values()
+            self._sellar(agrupacion, finales)
         resumen.archivos = sum(len(g.fichas) for g in finales)
         resumen.compilaciones = sum(len(g.fichas) for g in finales if g.de_compilados)
         resumen.estados = Counter(

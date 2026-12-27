@@ -34,7 +34,7 @@ export function iniciarSeleccion({ todos, enLista, alExtender, aviso }) {
   document.addEventListener("keydown", (e) => {
     if (panel || e.target.closest?.("input:not([type=checkbox]), select, textarea") || document.body.dataset.arrastrando
       || hayDialogo()) return;
-    if (e.key === "Escape" && elegidos.size && !document.querySelector(":popover-open:not(#globo)")) vaciar();
+    if (e.key === "Escape" && elegidos.size && !document.querySelector(":popover-open:not([popover=manual])")) vaciar();
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && todos().length) {
       e.preventDefault();
       elegir(todos());
