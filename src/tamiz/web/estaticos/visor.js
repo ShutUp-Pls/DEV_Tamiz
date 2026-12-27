@@ -5,7 +5,7 @@
    la proporción y el encuadre. */
 
 import { $, cifrasDeImagen, crear, hayDialogo, insignias } from "./comun.js";
-import { extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
+import { enPanel, extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
 
 const CARGAS_A_LA_VEZ = 3;
 const PRECARGA_MAXIMA = 40;
@@ -167,6 +167,7 @@ document.addEventListener("keydown", (e) => {
     acciones.abrirFuera(vista.archivo);
     return;
   }
+  if (e.shiftKey && enPanel()) return;
   // Con Mayús se sigue desde el último elegido, aunque el ratón haya enseñado otra mientras tanto.
   const extremo = e.shiftKey && capas.find((c) => c.archivo.id === ultimoElegido());
   const destino = vecina(e.key, extremo || vista);

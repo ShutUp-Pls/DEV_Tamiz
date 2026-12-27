@@ -24,7 +24,7 @@ async function ofrecer(boton, archivo) {
     return;
   }
   abrirMenu(boton, criterios.map((c) => ({
-    texto: c.nombre, detalle: c.detalle, elegida: criterioPuesto(archivo.ruta) === c.clave,
+    texto: c.nombre, detalle: c.detalle, elegida: criterioPuesto(archivo.id) === c.clave,
     alElegir: () => intentar(() => ordenar(archivo, c)),
   })), { titulo: "Ordenar los grupos según…", nota: ia ? "" : SIN_IA });
 }

@@ -11,13 +11,20 @@ const UMBRAL_PX = 5;
 const BORDE_PX = 36;
 const PASO_PX = 14;
 /* Lo que ya responde a que se pulse o se arrastre: ahí no empieza un recuadro. */
-const OCUPADO = "[data-elegible], button, label, select, input, #zona, .mandos, .horizonte, .borde";
+const OCUPADO = "[data-elegible], [data-agrupable], button, label, select, input, #zona, .mandos, .horizonte, .borde";
 
 const elegidos = new Map();
 /* Un tramo va del ancla al extremo: las flechas mueven el extremo. */
 let ancla = null;
 let extremo = null;
 let alCambiar = () => {};
+/* El panel izquierdo tiene su propia selección: las teclas son para donde se pulsó por última vez. */
+let panel = false;
+document.addEventListener("pointerdown", (e) => { panel = Boolean(e.target.closest?.("aside")); }, true);
+document.addEventListener("keyup", (e) => {
+  if (e.key === "Tab") panel = Boolean(document.activeElement?.closest("aside"));
+});
+export const enPanel = () => panel;
 
 /* `todos()` da los archivos del grupo abierto; `enLista()`, los que se ven uno debajo de otro, en ese
    orden, y `alExtender(archivo)` pone uno de ellos a la vista. `aviso(cuantos)` se llama con cada cambio.
@@ -25,7 +32,7 @@ let alCambiar = () => {};
 export function iniciarSeleccion({ todos, enLista, alExtender, aviso }) {
   alCambiar = aviso;
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input:not([type=checkbox]), select, textarea") || document.body.dataset.arrastrando
+    if (panel || e.target.closest?.("input:not([type=checkbox]), select, textarea") || document.body.dataset.arrastrando
       || hayDialogo()) return;
     if (e.key === "Escape" && elegidos.size && !document.querySelector(":popover-open:not(#globo)")) vaciar();
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && todos().length) {
@@ -48,6 +55,7 @@ export const ultimoElegido = () => extremo;
 
 /* Las flechas solas no eligen nada, pero dejan dicho desde dónde seguirán con Mayús. */
 export function reanclar(archivo) {
+  panel = false;
   ancla = extremo = archivo.id;
 }
 
@@ -128,9 +136,27 @@ export function llevarse(archivo, e, orden) {
   return [...elegidos.values()].sort((a, b) => lugar.get(a.id) - lugar.get(b.id));
 }
 
-/* Rodear con el ratón desde cualquier hueco de `zona`. `interior` es la parte que se desplaza, y
-   `archivos()`, los que hay. */
-export function recuadro(zona, interior, archivos) {
+/* Lo que necesita `recuadro` para elegir archivos. `archivos()` da los que hay. */
+export function deArchivos(archivos) {
+  let previos = [];
+  return {
+    nodos: "[data-elegible]",
+    empezar(sumar) {
+      previos = sumar ? [...elegidos.values()] : [];
+      return previos.length > 0;
+    },
+    abarcar(nodos) {
+      const tocados = new Set(nodos.map((nodo) => Number(nodo.dataset.elegible)));
+      elegir([...previos, ...archivos().filter((a) => tocados.has(a.id))]);
+    },
+    vaciar,
+  };
+}
+
+/* Rodear con el ratón desde cualquier hueco de `zona`. `interior` es la parte que se desplaza. De lo que se
+   elige se ocupa quien llama: `nodos` es su selector, `empezar(sumar)` devuelve si hay algo que conservar
+   y `abarcar(nodos)` recibe los que toca el recuadro. */
+export function recuadro(zona, interior, eleccion) {
   zona.addEventListener("pointerdown", (inicio) => {
     if (inicio.button || inicio.target.closest(OCUPADO)) return;
     const caja = interior.getBoundingClientRect();
@@ -140,7 +166,7 @@ export function recuadro(zona, interior, archivos) {
     getSelection()?.removeAllRanges();
     document.activeElement?.blur?.();
     const oyentes = new AbortController();
-    const previos = suma(inicio) || inicio.shiftKey ? [...elegidos.values()] : [];
+    const conserva = eleccion.empezar(suma(inicio) || inicio.shiftKey);
     const dentro = inicio.clientY >= caja.top;
     const altura = interior.scrollTop;
     let marco = null;
@@ -155,13 +181,11 @@ export function recuadro(zona, interior, archivos) {
     };
     const abarcar = () => {
       const [x0, x1] = [inicio.clientX, punto.clientX].sort((a, b) => a - b);
-      const tocados = new Set();
-      for (const nodo of zona.querySelectorAll("[data-elegible]")) {
+      eleccion.abarcar([...zona.querySelectorAll(eleccion.nodos)].filter((nodo) => {
         const c = nodo.getBoundingClientRect();
         const [y0, y1] = vertical(interior.contains(nodo)).sort((a, b) => a - b);
-        if (c.left < x1 && c.right > x0 && c.top < y1 && c.bottom > y0) tocados.add(Number(nodo.dataset.elegible));
-      }
-      elegir([...previos, ...archivos().filter((a) => tocados.has(a.id))]);
+        return c.left < x1 && c.right > x0 && c.top < y1 && c.bottom > y0;
+      }));
       const limites = zona.getBoundingClientRect();
       const [y0, y1] = vertical(dentro).sort((a, b) => a - b).map((y) => Math.max(limites.top, Math.min(limites.bottom, y)));
       Object.assign(marco.style, { left: `${x0}px`, top: `${y0}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
@@ -177,7 +201,7 @@ export function recuadro(zona, interior, archivos) {
     const terminar = () => {
       oyentes.abort();
       delete document.body.dataset.rodeando;
-      if (!marco && !previos.length) vaciar();
+      if (!marco && !conserva) eleccion.vaciar();
       marco?.remove();
       marco = null;
     };

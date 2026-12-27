@@ -100,7 +100,7 @@ def _ejecutar(almacen: Almacen, lote: str, previo: str, final: str, invertir: bo
     for identificador, origen, destino in almacen.operaciones(lote, previo):
         desde, hacia = (destino, origen) if invertir else (origen, destino)
         try:
-            _mover(almacen.raiz / desde, almacen.raiz / hacia)
+            mover_sin_pisar(almacen.raiz / desde, almacen.raiz / hacia)
         except OSError as error:
             _revertir(almacen, hechas, DESHECHA if not invertir else HECHA)
             raise ErrorOperacion(f"No se pudo mover {desde}: {error}. Se revirtió el lote.") from error
@@ -112,13 +112,13 @@ def _ejecutar(almacen: Almacen, lote: str, previo: str, final: str, invertir: bo
 def _revertir(almacen: Almacen, hechas: list[tuple[int, str, str]], estado: str) -> None:
     for identificador, desde, hacia in reversed(hechas):
         try:
-            _mover(almacen.raiz / hacia, almacen.raiz / desde)
+            mover_sin_pisar(almacen.raiz / hacia, almacen.raiz / desde)
             almacen.completar_operacion(identificador, estado, hacia, desde)
         except OSError as error:
             _log.error("No se pudo devolver %s a %s: %s", hacia, desde, error)
 
 
-def _mover(desde: Path, hacia: Path) -> None:
+def mover_sin_pisar(desde: Path, hacia: Path) -> None:
     """Enlaza y luego desvincula: `rename` sobrescribiría en silencio un destino existente."""
     hacia.parent.mkdir(parents=True, exist_ok=True)
     try:

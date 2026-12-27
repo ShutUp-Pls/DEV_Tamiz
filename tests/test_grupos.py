@@ -204,9 +204,9 @@ def test_mover_no_deja_sin_respaldo_si_la_copia_sigue_en_otro_grupo(almacen: Alm
 def test_lo_que_no_es_de_ningun_grupo_espera(dataset: Path, almacen: Almacen, papelera: Path):
     assert rutas(almacen, VIDEOS_EN_ESPERA) == {"x/unico.mp4"}
     assert rutas(almacen, IMAGENES_EN_ESPERA) == {"otra.jpg"}
-    # El que se queda solo, aunque no fuera el sugerido, va con ellos: ya no hay copia mejor.
+    # El que se queda solo sin que nadie lo decida, aunque no fuera el sugerido, va con ellos.
     numero = ficha(almacen, "x/b.mp4").grupo
-    grupos.limpiar(almacen, numero, marcar(almacen, "x/b.mp4"))
+    shutil.move(dataset / "x/b.mp4", papelera / "b.mp4")
     assert not grupos.obtener(almacen, numero).a_la_vista
     espera = {f.archivo.ruta: f for f in grupos.obtener(almacen, VIDEOS_EN_ESPERA).fichas}
     assert espera.keys() == {"x/unico.mp4", "x/b_espejo.mp4"}
@@ -219,6 +219,21 @@ def test_lo_que_no_es_de_ningun_grupo_espera(dataset: Path, almacen: Almacen, pa
     assert cli.principal(["analizar", str(dataset)]) == 0
     assert rutas(almacen, VIDEOS_EN_ESPERA) == set()
     assert rutas(almacen, ficha(almacen, "x/unico.mp4").grupo) == {"x/unico.mp4", "x/unico_2.mp4"}
+
+
+def test_un_grupo_limpiado_se_queda_aunque_le_quede_uno(dataset: Path, almacen: Almacen, papelera: Path):
+    numero = ficha(almacen, "x/b.mp4").grupo
+    grupos.limpiar(almacen, numero, marcar(almacen, "x/b.mp4"))
+    grupo = grupos.obtener(almacen, numero)
+    (queda,) = grupo.fichas
+    # Ya no hay copia mejor, y no queda nada que recalcular.
+    assert queda.archivo.ruta == "x/b_espejo.mp4" and not grupo.desactualizado
+    assert (queda.motivo, queda.conviene, queda.representante) == ("sin copias", True, True)
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    assert rutas(almacen, numero) == {"x/b_espejo.mp4"}
+    shutil.move(papelera / "b.mp4", dataset / "x/b.mp4")
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    assert rutas(almacen, numero) == {"x/b.mp4", "x/b_espejo.mp4"}
 
 
 def test_de_la_espera_se_sale_a_mano(almacen: Almacen):

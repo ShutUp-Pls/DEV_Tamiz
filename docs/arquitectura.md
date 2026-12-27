@@ -88,7 +88,7 @@ Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra e
 
 El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
 
-Un archivo solo en un grupo sin editar se enseña en espera. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
+Un archivo solo en un grupo sin editar se enseña en espera; limpiar un grupo cuenta como editarlo, porque lo que queda es lo elegido. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
 
 Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
 
@@ -135,6 +135,20 @@ Los detalles exigen que los puntos encajen con una misma transformación: sin es
 ### 12. Explicación (`explicacion`)
 
 El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los de las tarjetas y las pistas: no pueden contradecirse.
+
+### 14. Supragrupos (`supragrupos`)
+
+Un supragrupo es un grupo más, con número, nombre y edición propios, que otros señalan como el que los contiene. Por eso no hace falta nada nuevo para verlo, compararlo o limpiarlo: todo eso trabaja con sus archivos, que son solo los de su raíz.
+
+Contener y estar al lado son datos distintos. La jerarquía dice quién está dentro de quién, y el orden puesto a mano, dónde se ve cada uno; el panel junta los bloques de los que coinciden en las dos cosas. Todo grupo que se reúne o se mueve queda registrado como editado, así que conserva su número y sus miembros en los análisis siguientes.
+
+#### Carpetas (`carpetas`)
+
+El disco se deduce de la jerarquía: tras cada cambio se calcula dónde debería estar cada archivo y se mueve solo lo que no lo esté. No hay una orden distinta para renombrar, meter o sacar, y si algo falla, el siguiente cambio lo vuelve a intentar.
+
+De cada archivo se guarda el primer sitio que tuvo, y ahí vuelve. Se mueve por lotes: antes se anota el traslado, luego se enlaza y se desvincula como en la cuarentena, y al final cambia a la vez todo lo que nombra al archivo por su ruta, incluido lo que alguien marcó. Si se corta a medias, al volver a abrir el dataset se mira en qué quedó cada uno.
+
+Solo se quitan las carpetas que creó Tamiz, y si están vacías. Una carpeta que ya existía con ese nombre se aprovecha; un enlace no, porque el índice no los sigue y los archivos desaparecerían de Tamiz.
 
 ## Parte neuronal (`semantica`)
 

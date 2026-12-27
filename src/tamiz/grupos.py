@@ -13,6 +13,9 @@ esperan los videos y las imágenes que no son de ningún grupo, sin que compitan
 cada uno. En el tercero caen los compilados, que se rigen por `compilados`: ningún otro grupo sabe de
 ellos.
 
+Un supragrupo es un grupo más, con otros dentro. Lo que se diga de él solo cuenta con los archivos de
+su raíz: de quién está dentro de quién se encarga `supragrupos`.
+
 Quien está solo no se guarda como en espera: se deduce cada vez. Si aparece una copia suya, o se
 restaura la que había, vuelve a tener grupo sin que nadie lo mueva.
 """
@@ -73,6 +76,11 @@ class Grupo:
     edicion: Edicion | None = None
     ausentes: int = 0
     fijado: bool = False
+    supragrupo: bool = False
+    padre: int | None = None
+    """El supragrupo en el que está."""
+    lugar: int | None = None
+    """Su sitio en la lista, si alguien la ha ordenado a mano."""
 
     @property
     def por_defecto(self) -> bool:
@@ -80,7 +88,9 @@ class Grupo:
 
     @property
     def nombre_de_serie(self) -> str:
-        return POR_DEFECTO[self.numero][0] if self.por_defecto else f"Grupo {self.numero}"
+        if self.por_defecto:
+            return POR_DEFECTO[self.numero][0]
+        return f"{'Supragrupo' if self.supragrupo else 'Grupo'} {self.numero}"
 
     @property
     def nombre(self) -> str:
@@ -143,16 +153,26 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
             grupo.fichas.append(ficha)
         else:
             grupos[_poner_en_espera(ficha)].fichas.append(ficha)
+    supragrupos, padres, lugares = almacen.supragrupos(), almacen.padres(), almacen.lugares()
+    for numero, grupo in grupos.items():
+        grupo.supragrupo, grupo.lugar = numero in supragrupos, lugares.get(numero)
+        grupo.padre = padres.get(numero) if padres.get(numero) in supragrupos else None
+        if len(grupo.fichas) == 1 and grupo.ausentes and grupo.compite and not grupo.desactualizado:
+            _sin_compania(grupo.fichas[0])
     for n in (VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA):
         grupos[n].fichas.sort(key=lambda f: f.archivo.ruta)
     return dict(sorted(grupos.items()))
 
 
 def _poner_en_espera(ficha: Ficha) -> int:
-    """A quien se ha quedado solo. Lo que se dijo de él hablaba de unas copias que ya no están."""
     ficha.grupo = VIDEOS_EN_ESPERA if ficha.archivo.tipo == VIDEO else IMAGENES_EN_ESPERA
-    ficha.sugerencia, ficha.motivo, ficha.representante = CONSERVAR, SIN_COPIAS, True
+    _sin_compania(ficha)
     return ficha.grupo
+
+
+def _sin_compania(ficha: Ficha) -> None:
+    """Lo que se dijo de él hablaba de unas copias que ya no están. No se guarda, por si vuelven."""
+    ficha.sugerencia, ficha.motivo, ficha.representante = CONSERVAR, SIN_COPIAS, True
 
 
 def obtener(almacen: Almacen, numero: int) -> Grupo:
@@ -168,6 +188,7 @@ def crear(almacen: Almacen) -> int:
     numero = max(0, *(n for n, g in grupos.items() if g.a_la_vista)) + 1
     if numero in grupos:
         almacen.renumerar_grupo(numero, max(grupos) + 1)
+    almacen.borrar_edicion(numero)  # Pudo quedar algo de otro que tuvo antes ese número.
     almacen.guardar_edicion(Edicion(numero))
     return numero
 
@@ -175,7 +196,7 @@ def crear(almacen: Almacen) -> int:
 def renombrar(almacen: Almacen, numero: int, nombre: str) -> None:
     """Sin nombre vuelve al de serie."""
     grupo = obtener(almacen, numero)
-    edicion = _registrar(almacen, grupo)
+    edicion = registrar(almacen, grupo)
     nombre = " ".join(nombre.split())[:LARGO_MAXIMO]
     edicion.nombre = nombre if nombre != grupo.nombre_de_serie else ""
     almacen.guardar_edicion(edicion)
@@ -185,7 +206,7 @@ def fijar(almacen: Almacen, numero: int, fijado: bool) -> None:
     """Fijado conserva su número en los análisis siguientes: si no, al volver señalaría a otro."""
     grupo = obtener(almacen, numero)
     if fijado and not grupo.por_defecto:
-        _registrar(almacen, grupo)
+        registrar(almacen, grupo)
     almacen.fijar(numero, fijado)
 
 
@@ -193,6 +214,8 @@ def eliminar(almacen: Almacen, numero: int) -> None:
     grupo = obtener(almacen, numero)
     if grupo.fichas or grupo.por_defecto:
         raise ErrorOperacion("Solo se puede quitar un grupo vacío que hayas creado tú.")
+    if any(g.padre == numero for g in todos(almacen).values()):
+        raise ErrorOperacion(f"«{grupo.nombre}» tiene grupos dentro: sácalos antes.")
     almacen.borrar_edicion(numero)
 
 
@@ -277,8 +300,10 @@ def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool
     if not quedan and not vaciar and grupo.compite:
         raise ErrorOperacion("El grupo se quedaría sin ningún archivo.")
     operaciones.comprobar_vigencia(almacen, descartados)
-    # Con uno solo ya no hay nada que comparar: no merece quedarse como desactualizado.
-    if grupo.compite and (grupo.edicion or quedan > 1):
+    if grupo.compite and quedan == 1 and not grupo.desactualizado:
+        # Ya está decidido: un grupo es un contenido, y ahora es ese archivo. No hay nada que comparar.
+        registrar(almacen, grupo)
+    elif grupo.compite and (grupo.edicion or quedan):
         _congelar(almacen, grupo)
     movidos = operaciones.a_la_papelera(almacen, descartados)
     return Limpieza(len(movidos), sum(f.archivo.tamano for f in movidos), quedan)
@@ -290,7 +315,7 @@ def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
     if not grupo.compite:
         return
     huerfanos = sin_respaldo(almacen, grupo)
-    edicion = _registrar(almacen, grupo)
+    edicion = registrar(almacen, grupo)
     calidad.puntuar([f.medicion for f in grupo.fichas if f.medicion.pixeles], ajustes)
     titulares = (
         [f for f in grupo.fichas if f.representante]
@@ -462,7 +487,8 @@ def actualizar_editados(almacen: Almacen, ajustes: Calidad) -> None:
         actualizar(almacen, numero, ajustes)
 
 
-def _registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
+def registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
+    """Desde ahora conserva su número y sus miembros, aunque se vuelva a analizar."""
     edicion = grupo.edicion or Edicion(grupo.numero)
     almacen.guardar_edicion(edicion)
     if not grupo.por_defecto:
@@ -471,7 +497,7 @@ def _registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
 
 
 def _congelar(almacen: Almacen, grupo: Grupo) -> None:
-    edicion = _registrar(almacen, grupo)
+    edicion = registrar(almacen, grupo)
     if not grupo.desactualizado:
         edicion.congelado = json.dumps(trazar(almacen, grupo))
     edicion.desactualizado = True

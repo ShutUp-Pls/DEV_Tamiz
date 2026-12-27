@@ -37,7 +37,8 @@ aside { display: flex; flex-direction: column; min-height: 0; }
 .borde::before { display: block; width: 1px; height: 100%; margin: 0 auto; background: var(--linea); content: ""; }
 .borde:is(:hover, :active)::before { width: 3px; background: var(--foco); }
 aside header { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid var(--linea); }
-#marca { display: flex; justify-content: space-between; align-items: center; }
+#marca { display: flex; gap: 6px; align-items: center; }
+#marca h1 { flex: 1; }
 #totales, .datos { color: var(--tenue); }
 #buscar {
   width: 100%; padding: 6px 10px; border: 1px solid var(--linea); border-radius: 5px; background: var(--panel);
@@ -97,6 +98,44 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 .fijar:hover::before { opacity: 1; }
 .fijar[aria-pressed="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
 .fijar[aria-pressed="true"]::before { opacity: 1; }
+/* El interruptor de las carpetas: apagado, solo su contorno. */
+#carpetas { display: grid; place-items: center; }
+#carpetas::before {
+  width: 17px; height: 14px; background: currentcolor; opacity: 0.55; content: "";
+  clip-path: polygon(evenodd, 0 0, 40% 0, 52% 16%, 100% 16%, 100% 100%, 0 100%, 0 0, 10% 12%, 10% 88%, 90% 88%, 90% 28%, 46% 28%, 35% 12%, 10% 12%);
+}
+#carpetas:hover::before { opacity: 1; }
+#carpetas[aria-checked="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
+#carpetas[aria-checked="true"]::before {
+  opacity: 1; clip-path: polygon(0 0, 40% 0, 52% 16%, 100% 16%, 100% 100%, 0 100%);
+}
+#carpetas.con-fallos { border-color: var(--pendiente); color: var(--pendiente); }
+#nuevo:not([data-modo="supragrupo"]) #nuevo-supragrupo, #nuevo[data-modo="supragrupo"] #nuevo-grupo { display: none; }
+/* Mientras se arrastra, el botón habla de lo que se lleva, y no de lo elegido en el panel. */
+[data-arrastrando="grupos"] #nuevo #nuevo-supragrupo,
+[data-arrastrando]:not([data-arrastrando="grupos"]) #nuevo #nuevo-grupo { display: inline; }
+[data-arrastrando="grupos"] #nuevo #nuevo-grupo,
+[data-arrastrando]:not([data-arrastrando="grupos"]) #nuevo #nuevo-supragrupo { display: none; }
+/* Un supragrupo: su nombre en vertical, a lo alto de todos los que contiene y siempre a la vista. */
+.supragrupo { display: grid; grid-template-columns: 24px minmax(0, 1fr); }
+.alero { min-width: 0; }
+.bloque {
+  display: flex; flex-direction: column; margin: 1px 0 1px 2px; padding: 0; overflow: clip;
+  border: 0; border-left: 3px solid var(--color); border-radius: 5px 0 0 5px;
+  background: color-mix(in srgb, var(--color) 22%, var(--fondo)); color: var(--texto);
+  font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; touch-action: none;
+}
+.bloque span {
+  position: sticky; top: 4px; bottom: 4px; max-height: min(100%, 40vh); margin: auto; overflow: hidden;
+  writing-mode: vertical-rl; rotate: 180deg; white-space: nowrap; text-overflow: ellipsis;
+}
+.bloque:hover { background: color-mix(in srgb, var(--color) 38%, var(--fondo)); }
+.bloque[aria-current="true"] { border-left-width: 6px; }
+:is(.bloque, .grupo)[data-elegido] { background: color-mix(in srgb, var(--foco) 24%, var(--panel)); }
+.grupo[data-arrastre="antes"] { box-shadow: inset 0 3px var(--foco); }
+.grupo[data-arrastre="despues"] { box-shadow: inset 0 -3px var(--foco); }
+[data-arrastrando="grupos"] .grupo:not([data-agrupable]) { opacity: 0.3; }
+[data-arrastrando="grupos"] nav [data-elegido] { opacity: 0.45; }
 .accion:disabled { opacity: 0.3; cursor: default; }
 .desactualizado .accion:not(.fijar) { border-color: var(--pendiente); color: var(--pendiente); }
 /* Mientras se arrastra: qué grupos lo admiten y cuál está debajo. */

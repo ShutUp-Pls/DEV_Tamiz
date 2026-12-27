@@ -19,26 +19,28 @@ const grupoBajo = (nodo, tipos, alAbierto) => {
   return admite ? grupo : null;
 };
 
-/* Lo que se ve viajar con el ratón, con los `tipos` de lo que lleva. `terminar(soltado)` devuelve dónde ha caído, si vale. */
-export function iniciarViaje({ imagen, texto, tipos, alAbierto = false, vecino = () => null }) {
+/* Lo que se ve viajar con el ratón, con los `tipos` de lo que lleva. `terminar(soltado)` devuelve dónde ha
+   caído, si vale. `buscar(debajo)` dice qué nodo lo recibiría y `modo(nodo, punto)`, de qué manera. */
+export function iniciarViaje({
+  imagen, texto, tipos, alAbierto = false, vecino = () => null,
+  buscar = (debajo) => grupoBajo(debajo, tipos, alAbierto) ?? vecino(debajo), modo = () => "destino",
+}) {
   let destino = null;
   let punto = null;
-  let fantasma = crear("div", { id: "fantasma" }, crear("img", { src: imagen, alt: "" }), texto);
+  let fantasma = crear("div", { id: "fantasma" }, ...(imagen ? [crear("img", { src: imagen, alt: "" })] : []), texto);
   document.body.dataset.arrastrando = tipos.join(" ");
   getSelection()?.removeAllRanges();
   document.body.append(fantasma);
 
   const senalar = (nuevo) => {
-    if (nuevo === destino) return;
-    if (destino) delete destino.dataset.arrastre;
+    if (destino && nuevo !== destino) delete destino.dataset.arrastre;
     destino = nuevo;
-    if (destino) destino.dataset.arrastre = "destino";
+    if (destino) destino.dataset.arrastre = modo(destino, punto);
   };
   const seguir = (e) => {
     punto = e;
     fantasma.style.translate = `${e.clientX + 12}px ${e.clientY + 12}px`;
-    const debajo = document.elementFromPoint(e.clientX, e.clientY);
-    senalar(grupoBajo(debajo, tipos, alAbierto) ?? vecino(debajo));
+    senalar(buscar(document.elementFromPoint(e.clientX, e.clientY)));
   };
   // Cerca del borde de la lista o de las tarjetas, se desplazan solas para llegar a lo que no se ve.
   const desplazar = () => {

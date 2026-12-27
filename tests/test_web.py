@@ -157,7 +157,9 @@ def test_limpiar_un_grupo_desde_la_web(cliente, almacen: Almacen, dataset, papel
     r = limpiar(archivos=[f.archivo.id])
     assert r.json == {"movidos": 1, "octetos": f.archivo.tamano, "quedan": 1}
     assert not (dataset / "x/b_espejo.mp4").exists() and (papelera / "b_espejo.mp4").exists()
-    assert f.grupo not in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
+    # Sigue en la lista con lo que se ha conservado, para poder reunirlo con otros.
+    queda = next(g for g in cliente.get("/api/grupos", base_url=BASE).json if g["grupo"] == f.grupo)
+    assert (queda["rutas"], queda["desactualizado"], queda["sobran"]) == (["x/b.mp4"], False, 0)
 
 
 def test_lo_que_un_indice_antiguo_dejo_por_revisar_se_conserva(cliente, almacen: Almacen):
@@ -221,7 +223,8 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
         "desactualizado": False, "recuperable": 0, "fijado": False, "porDefecto": False,
-        "enEspera": False, "sobran": 0, "rutas": [],
+        "enEspera": False, "sobran": 0, "rutas": [], "ids": [], "supragrupo": False, "padre": None,
+        "lugar": None,
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []
     assert enviar(f"/api/grupos/{nuevo}/renombrar", nombre="Fotos").status_code == 200

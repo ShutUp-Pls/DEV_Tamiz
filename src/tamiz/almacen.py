@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from tamiz.alineacion import Relacion, Segmento
 from tamiz.calidad import Medicion
@@ -72,6 +73,20 @@ CREATE TABLE IF NOT EXISTS miembros (
     grupo INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS fijados (grupo INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS supragrupos (grupo INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS padres (grupo INTEGER PRIMARY KEY, supragrupo INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS lugares (grupo INTEGER PRIMARY KEY, lugar INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS origenes (
+    archivo INTEGER PRIMARY KEY REFERENCES archivos(id) ON DELETE CASCADE,
+    ruta TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS traslados (
+    archivo INTEGER PRIMARY KEY REFERENCES archivos(id) ON DELETE CASCADE,
+    desde TEXT NOT NULL,
+    hacia TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS carpetas (ruta TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS evaluados (grupo INTEGER PRIMARY KEY, sello TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
@@ -150,6 +165,35 @@ class Consultas:
     FIJADOS = "SELECT grupo FROM fijados"
     FIJAR = "INSERT OR IGNORE INTO fijados VALUES (?)"
     SOLTAR = "DELETE FROM fijados WHERE grupo = ?"
+    SUPRAGRUPOS = "SELECT grupo FROM supragrupos"
+    MARCAR_SUPRAGRUPO = "INSERT OR IGNORE INTO supragrupos VALUES (?)"
+    PADRES = "SELECT grupo, supragrupo FROM padres"
+    METER = "INSERT OR REPLACE INTO padres VALUES (?, ?)"
+    SACAR = "DELETE FROM padres WHERE grupo = ?"
+    LUGARES = "SELECT grupo, lugar FROM lugares"
+    COLOCAR = "INSERT OR REPLACE INTO lugares VALUES (?, ?)"
+    AJUSTE = "SELECT valor FROM ajustes WHERE clave = ?"
+    AJUSTAR = "INSERT OR REPLACE INTO ajustes VALUES (?, ?)"
+    ORIGENES = "SELECT archivo, ruta FROM origenes"
+    # Solo el primero: de carpeta en carpeta, su sitio sigue siendo el que tenía al principio.
+    RECORDAR_ORIGEN = "INSERT OR IGNORE INTO origenes VALUES (?, ?)"
+    OLVIDAR_ORIGEN = "DELETE FROM origenes WHERE archivo = ?"
+    TRASLADOS = "SELECT archivo, desde, hacia FROM traslados"
+    ANOTAR_TRASLADO = "INSERT OR REPLACE INTO traslados VALUES (?, ?, ?)"
+    OLVIDAR_TRASLADO = "DELETE FROM traslados WHERE archivo = ?"
+    # A un archivo se le reconoce por su contenido y su ruta: si cambia, lo decidido va con él.
+    CAMBIAR_CLAVE = """
+        UPDATE OR REPLACE {tabla} SET archivo = (SELECT contenido FROM archivos WHERE id = ?) || '|' || ?
+        WHERE archivo = (SELECT contenido FROM archivos WHERE id = ?) || '|' || ?
+    """
+    MOTIVOS_CON_RUTA = """
+        SELECT archivo, motivo FROM veredictos
+        WHERE motivo LIKE 'copia exacta de %' OR motivo LIKE 'recortado de %'
+    """
+    CAMBIAR_MOTIVO = "UPDATE veredictos SET motivo = ? WHERE archivo = ?"
+    CARPETAS = "SELECT ruta FROM carpetas"
+    RECORDAR_CARPETA = "INSERT OR IGNORE INTO carpetas VALUES (?)"
+    OLVIDAR_CARPETA = "DELETE FROM carpetas WHERE ruta = ?"
     SELLOS = "SELECT grupo, sello FROM evaluados"
     SELLAR = "INSERT OR REPLACE INTO evaluados VALUES (?, ?)"
     ROMPER_SELLO = "DELETE FROM evaluados WHERE grupo = ?"
@@ -284,6 +328,16 @@ def _de_relacion(r: Relacion) -> tuple:
         r.a, r.b, r.tipo, r.cobertura_a, r.cobertura_b, r.distancia, int(r.espejo),
         json.dumps([list(asdict(s).values()) for s in r.segmentos]),
     )
+
+
+def _con_rutas_nuevas(motivo: str, rutas: Mapping[str, str]) -> str:
+    """«copia exacta de RUTA (en Otro)» o «recortado de RUTA, de 0:03 a 0:07», con la ruta de ahora."""
+    principio, de, resto = motivo.partition(" de ")
+    cortes = [m.start() for m in re.finditer(r", | \(en |; |$", resto)]
+    for corte in reversed(cortes):
+        if nueva := rutas.get(resto[:corte]):
+            return f"{principio}{de}{nueva}{resto[corte:]}"
+    return motivo
 
 
 class Almacen:
@@ -426,12 +480,94 @@ class Almacen:
             c.execute(Consultas.BORRAR_EDICION, (grupo,))
             c.execute(Consultas.OLVIDAR_MIEMBROS, (grupo,))
             c.execute(Consultas.SOLTAR, (grupo,))
+            c.execute(Consultas.SACAR, (grupo,))
+            c.execute("DELETE FROM supragrupos WHERE grupo = ?", (grupo,))
+            c.execute("DELETE FROM lugares WHERE grupo = ?", (grupo,))
 
     def fijados(self) -> set[int]:
         return {f["grupo"] for f in self._leer(Consultas.FIJADOS)}
 
     def fijar(self, grupo: int, fijado: bool) -> None:
         self._escribir(Consultas.FIJAR if fijado else Consultas.SOLTAR, [(grupo,)])
+
+    def supragrupos(self) -> set[int]:
+        return {f["grupo"] for f in self._leer(Consultas.SUPRAGRUPOS)}
+
+    def marcar_supragrupo(self, grupo: int) -> None:
+        self._escribir(Consultas.MARCAR_SUPRAGRUPO, [(grupo,)])
+
+    def padres(self) -> dict[int, int]:
+        """De cada grupo que está dentro de un supragrupo, en cuál."""
+        return {f["grupo"]: f["supragrupo"] for f in self._leer(Consultas.PADRES)}
+
+    def meter(self, padres: Mapping[int, int | None]) -> None:
+        with self._conexion() as c:
+            c.executemany(Consultas.SACAR, [(g,) for g in padres])
+            c.executemany(Consultas.METER, [(g, p) for g, p in padres.items() if p is not None])
+
+    def lugares(self) -> dict[int, int]:
+        """El sitio de cada grupo en la lista, si alguien los ha ordenado."""
+        return {f["grupo"]: f["lugar"] for f in self._leer(Consultas.LUGARES)}
+
+    def ordenar_grupos(self, orden: Iterable[int]) -> None:
+        with self._conexion() as c:
+            c.execute("DELETE FROM lugares")
+            c.executemany(Consultas.COLOCAR, [(g, i) for i, g in enumerate(orden)])
+
+    def ajuste(self, clave: str) -> str | None:
+        filas = self._leer(Consultas.AJUSTE, clave)
+        return filas[0]["valor"] if filas else None
+
+    def ajustar(self, clave: str, valor: str) -> None:
+        self._escribir(Consultas.AJUSTAR, [(clave, valor)])
+
+    def origenes(self) -> dict[int, str]:
+        """Dónde estaban los archivos que ahora están en la carpeta de un supragrupo."""
+        return {f["archivo"]: f["ruta"] for f in self._leer(Consultas.ORIGENES)}
+
+    def recordar_origen(self, archivo: int, ruta: str) -> None:
+        self._escribir(Consultas.RECORDAR_ORIGEN, [(archivo, ruta)])
+
+    def traslados(self) -> list[tuple[int, str, str]]:
+        """Los anotados y sin terminar: archivo, desde y hacia."""
+        return [tuple(f) for f in self._leer(Consultas.TRASLADOS)]
+
+    def anotar_traslados(self, traslados: Iterable[tuple[int, str, str]]) -> None:
+        self._escribir(Consultas.ANOTAR_TRASLADO, traslados)
+
+    def olvidar_traslados(self, archivos: Iterable[int]) -> None:
+        self._escribir(Consultas.OLVIDAR_TRASLADO, [(a,) for a in archivos])
+
+    def completar_traslados(self, traslados: Collection[tuple[int, str, str]]) -> None:
+        """Ya están en su sitio nuevo: todo lo que los nombra por su ruta cambia a la vez."""
+        rutas = {desde: hacia for _, desde, hacia in traslados}
+        with self._conexion() as c:
+            c.executemany("UPDATE archivos SET ruta = ? WHERE id = ?", [(h, a) for a, _, h in traslados])
+            for tabla in ("miembros", "decisiones_manuales"):
+                c.executemany(Consultas.CAMBIAR_CLAVE.format(tabla=tabla),
+                              [(a, h, a, d) for a, d, h in traslados])
+            c.executemany(Consultas.RECORDAR_ORIGEN, [(a, d) for a, d, _ in traslados])
+            # Ya ha vuelto, aunque haya tenido que cambiar de nombre porque el suyo estaba ocupado.
+            origenes = dict(tuple(f) for f in c.execute(Consultas.ORIGENES))
+            c.executemany(Consultas.OLVIDAR_ORIGEN, [
+                (a,) for a, _, h in traslados
+                if PurePosixPath(origenes[a]).parent == PurePosixPath(h).parent
+            ])
+            c.executemany(Consultas.CAMBIAR_MOTIVO, [
+                (nuevo, f["archivo"]) for f in c.execute(Consultas.MOTIVOS_CON_RUTA).fetchall()
+                if (nuevo := _con_rutas_nuevas(f["motivo"], rutas)) != f["motivo"]
+            ])
+            c.executemany(Consultas.OLVIDAR_TRASLADO, [(a,) for a, _, _ in traslados])
+
+    def carpetas(self) -> set[str]:
+        """Las que ha creado Tamiz: las demás no se quitan aunque se queden vacías."""
+        return {f["ruta"] for f in self._leer(Consultas.CARPETAS)}
+
+    def recordar_carpetas(self, rutas: Iterable[str]) -> None:
+        self._escribir(Consultas.RECORDAR_CARPETA, [(r,) for r in rutas])
+
+    def olvidar_carpetas(self, rutas: Iterable[str]) -> None:
+        self._escribir(Consultas.OLVIDAR_CARPETA, [(r,) for r in rutas])
 
     def sellos(self) -> dict[int, str]:
         """Con qué contenido se evaluó cada grupo por última vez (véase `grupos.sellar`)."""

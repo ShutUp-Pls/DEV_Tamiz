@@ -72,7 +72,7 @@ Nada sale marcado: por defecto todo se queda. En cada grupo:
 1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar los que sobran» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia señalada de la que dependían otras, antes hay que actualizar el grupo con ↻.
 2. Pulsa «Mover N a la papelera». Solo afecta a ese grupo.
 
-Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Si un grupo se queda con un solo archivo, ese archivo pasa a estar en espera y el grupo sale de la lista, salvo que lo hayas editado o fijado.
+Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a estar en espera, salvo que hayas editado o fijado el grupo.
 
 Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
 
@@ -97,6 +97,28 @@ Los formatos que el navegador no sabe leer (HEVC, AVI, WMV, FLV, TS, GIF…) se 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas; si arrastras varios, se colocan juntos a su lado (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
 En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+
+### Grupos de grupos
+
+Un grupo es un contenido repetido. Cuando ya has decidido con qué te quedas, puedes reunir varios grupos en un **supragrupo**, como en una carpeta, y esos en otros, con la profundidad que quieras.
+
+- **Elegir**: en el panel izquierdo se seleccionan grupos igual que archivos: Ctrl, Mayús, Mayús y las flechas, Ctrl+A, Esc o rodeándolos desde un hueco. Las teclas actúan donde pulsaste por última vez, el panel o el grupo abierto.
+- **Reunir**: con más de uno elegido, «Nuevo grupo» pasa a ser «Nuevo supragrupo». Cada grupo reunido lleva a su izquierda un bloque con el nombre en vertical.
+- **Ordenar**: arrastra los grupos arriba o abajo para cambiarlos de sitio. El orden pasa a ser «A mano» y se guarda. Los que están seguidos y son del mismo supragrupo comparten bloque; separados, cada uno lleva el suyo. Cambiar de sitio no mete ni saca a nadie.
+- **Meter**: arrastra un grupo, o el bloque de otro supragrupo, hasta el bloque del que lo va a contener.
+- **Sacar**: arrástralo hasta el botón de arriba, que mientras tanto dice «Sacar de «…»». Sale un nivel.
+
+Al pulsar un bloque se elige todo lo que contiene y se abre el supragrupo. Puede tener también **archivos propios**: arrástralos hasta su bloque. Se ven, se comparan y se limpian como los de cualquier grupo, sin contar con los de los grupos que contiene. Si no tiene ninguno, la vista está vacía.
+
+Los tres grupos por defecto siempre están aparte: ni se agrupan ni se mueven.
+
+#### Convertirlos en carpetas
+
+Los supragrupos solo existen en Tamiz hasta que activas el interruptor de la carpeta, junto al ↻ de «Tamiz». Desde entonces cada uno es una carpeta del dataset, dentro de la del que lo contiene, con sus archivos y los de sus grupos. Un grupo no tiene carpeta propia, y los que no están en ningún supragrupo se quedan donde estaban.
+
+Mientras está activado, cada cambio llega al disco: reunir, sacar, renombrar o mover archivos. También se ponen al día al abrir `tamiz revisar`, por si un análisis ha traído copias nuevas. Al desactivarlo, cada archivo vuelve a donde estaba y los supragrupos siguen en Tamiz.
+
+Nunca se pisa nada: si dos archivos se llaman igual, el segundo se numera. Solo se mueven videos e imágenes; si junto a ellos hay otros archivos, como descripciones en `.txt`, se quedan en su sitio.
 
 ### ¿En qué otro grupo encajaría?
 

@@ -5,12 +5,12 @@ import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias
   ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
 import { bloquear } from "./espera.js";
 import { iniciarFotograma } from "./fotograma.js";
-import { abrirAlguno, bautizar, cargarLista, ensenar, existe, iniciarPanel, marcarAbierto,
+import { abrirAlguno, bautizar, cargarLista, ensenar, existe, hayCarpetas, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
 import { botonParecidos } from "./parecidos.js";
 import { abrirPistas, cerrarPistas, mostrarPista, refrescarCifras } from "./pistas.js";
 import { ofrecerDestinos } from "./recortes.js";
-import { anunciar, conservarElegidos, elegible, elegirSolo, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
+import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
   reordenarVisor } from "./visor.js";
 import "./barras.js";
@@ -22,6 +22,9 @@ let mostrados = [];
 let tipo = null;
 let enEspera = false;
 let fiable = true;
+let supragrupo = false;
+/* Cuántos grupos contiene. */
+let dentro = 0;
 // Cómo ha colocado las tarjetas quien compara: ids por grupo, hasta recargar la página.
 const colocados = new Map();
 
@@ -33,7 +36,7 @@ async function abrir(numero, mantener = false) {
   const respuesta = await pedir(`/api/grupos/${numero}`);
   if (abierto !== numero) return; // Se eligió otro mientras tanto.
   const { nombre, archivos, pistas, compilados } = respuesta;
-  ({ tipo, enEspera, fiable } = respuesta);
+  ({ tipo, enEspera, fiable, supragrupo, dentro } = respuesta);
   // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
   const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
   mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
@@ -69,6 +72,9 @@ function invitacion() {
     const quienes = tipo === "video" ? "solos los videos que no son de ningún grupo y puedes apartar otros"
       : "solas las imágenes que no son de ningún grupo y puedes apartar otras";
     return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no compiten ni se descartan.`;
+  }
+  if (supragrupo && dentro) {
+    return `Este supragrupo no tiene archivos en su raíz: solo ${dentro === 1 ? "el grupo que contiene" : `los ${dentro} grupos que contiene`}. Si arrastras archivos hasta su bloque, se verán y se compararán aquí, sin contar con los de esos grupos.`;
   }
   return "Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos o imágenes de otro grupo.";
 }
@@ -137,6 +143,23 @@ $("reevaluar").onclick = () => intentar(async () => {
   const cuantos = evaluados === 1 ? "1 grupo evaluado de nuevo." : `${evaluados} grupos evaluados de nuevo.`;
   if (fallidos.length) avisar(`${cuantos} No se pudo con ${fallidos.join(", ")}: vuelve a analizar el dataset.`);
   else avisar(evaluados ? cuantos : "Todo estaba al día: ningún grupo ha cambiado desde la última evaluación.");
+});
+
+/* Lleva los supragrupos al disco, o devuelve cada archivo a donde estaba. */
+$("carpetas").onclick = () => intentar(async () => {
+  const aplicar = !hayCarpetas();
+  const titulo = aplicar ? "Llevando los archivos a sus carpetas" : "Devolviendo los archivos a su sitio";
+  const { movidos, fallidos } = await bloquear(titulo, async (avanzar) => {
+    const hecho = await pedirConAvance("/api/carpetas", { aplicar },
+      ({ parte, van, total }) => avanzar(parte, `${van} de ${total} archivos`));
+    await recargar();
+    return hecho;
+  });
+  const cuantos = movidos === 1 ? "1 archivo" : `${movidos} archivos`;
+  const hecho = aplicar ? (movidos ? `${cuantos} en las carpetas de sus supragrupos.`
+    : "Activado: los supragrupos serán carpetas en cuanto tengan archivos.")
+    : movidos ? `${cuantos} de vuelta en su sitio. Los supragrupos siguen aquí.` : "Los supragrupos solo existen aquí.";
+  avisar(fallidos.length ? `${hecho} No se ha podido con ${fallidos.length}: ${fallidos[0]}` : hecho);
 });
 
 /* Desde la tarjeta de información de otro archivo: lo elige y lo pone a la vista. */
@@ -313,8 +336,8 @@ $("edicion").onsubmit = (e) => {
   intentar(async () => {
     await pedir(`/api/grupos/${numero}/renombrar`, { nombre: $("nombre-grupo").value });
     await cargarLista();
-    if (abierto !== numero) return;
-    titular((await pedir(`/api/grupos/${numero}`)).nombre, $("cuenta").textContent);
+    // Con las carpetas activadas, también cambia la ruta de sus archivos.
+    if (abierto === numero) await abrir(numero, true);
   });
 };
 iniciarCalculo(mostrarArchivo);
@@ -327,9 +350,9 @@ iniciarSeleccion({
   alExtender: ({ id }) => enLista().find((nodo) => Number(nodo.dataset.elegible) === id)
     .scrollIntoView({ block: "nearest" }),
 });
-recuadro($("tarjetas"), $("tarjetas"), () => mostrados);
-recuadro($("pistas"), $("recorrido"), () => mostrados);
-recuadro($("montajes"), $("montajes"), () => mostrados);
+recuadro($("tarjetas"), $("tarjetas"), deArchivos(() => mostrados));
+recuadro($("pistas"), $("recorrido"), deArchivos(() => mostrados));
+recuadro($("montajes"), $("montajes"), deArchivos(() => mostrados));
 iniciarPanel({
   abrir, alCambiar: ofrecerDestinos,
   elegir: (numero, ruta) => intentar(async () => {
