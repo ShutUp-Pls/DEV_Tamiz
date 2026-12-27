@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from tamiz.almacen import Ficha
-from tamiz.calidad import EFICIENCIA_CODEC, Medicion
+from tamiz.calidad import EFICIENCIA_CODEC, Medicion, parte_de_grano
 from tamiz.medios import VIDEO
 from tamiz.pistas import Pista
 
@@ -78,12 +78,8 @@ class _Columna:
 
 def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int, list[Cifra]]:
     """Las cifras de cada archivo. Los videos necesitan sus pistas, por la velocidad de cada uno."""
-    grupo = {f.archivo.id: f for f in fichas}
-    if any(f.archivo.tipo == VIDEO for f in fichas):
-        escalas = {p.archivo: p.tramos[0].escala for p in pistas}
-        grupo = {n: f for n, f in grupo.items() if n in escalas}
-    else:
-        escalas = {}
+    escalas = {p.archivo: p.tramos[0].escala for p in pistas}
+    grupo = {f.archivo.id: f for f in fichas if f.archivo.tipo != VIDEO or f.archivo.id in escalas}
     columnas = _comparadas({n: f for n, f in grupo.items() if not f.descartado}, escalas)
     cifras = {}
     for n, ficha in grupo.items():
@@ -98,28 +94,29 @@ def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int,
 
 
 def _comparadas(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:
-    return (_de_video(grupo, escalas) if escalas else _de_imagen(grupo)) + _de_calidad(grupo)
+    """Los videos y las imágenes de un grupo se comparan en lo que tienen los dos."""
+    videos = {n: f for n, f in grupo.items() if f.archivo.tipo == VIDEO}
+    duracion, *resto = _de_video(videos, escalas)
+    return [duracion, _resolucion(grupo), *resto, *_de_calidad(grupo)]
 
 
 def _de_video(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:
     metadatos = {n: f.archivo.metadatos for n, f in grupo.items()}
     duraciones = {n: round(m.duracion, 1) for n, m in metadatos.items()}
     bitrates = {n: bitrate_de(f) for n, f in grupo.items()}
+    legibles = {n: round(b / 1e5) * 1e5 if b >= 999_500 else round(b, -3) for n, b in bitrates.items()}
     return [
         _Columna("duracion", "Duración", duraciones, {n: f"{d:.1f} s" for n, d in duraciones.items()},
                  _marcar_duracion(grupo, escalas)),
-        _resolucion(grupo),
         # 29,97 y 30 son la misma cadencia.
         _Columna("fps", "Fps", {n: round(m.fps) for n, m in metadatos.items()},
                  {n: f"{m.fps:.2f}".rstrip("0").rstrip(".") + " fps" for n, m in metadatos.items()},
                  _marcar_fps(grupo)),
-        _gasto("bitrate", "Bitrate", grupo, bitrates, texto_bitrate),
+        # Se compara como se lee: dos cifras iguales en pantalla no pueden llevar distinto color.
+        _Columna("bitrate", "Bitrate", legibles, {n: texto_bitrate(b) for n, b in bitrates.items()},
+                 _marcar_bitrate(grupo, bitrates, legibles),
+                 {n: m.codec for n, m in metadatos.items()}),
     ]
-
-
-def _de_imagen(grupo: Mapping[int, Ficha]) -> list[_Columna]:
-    pesos = {n: f.archivo.tamano for n, f in grupo.items()}
-    return [_resolucion(grupo), _gasto("peso", "Peso", grupo, pesos, texto_peso)]
 
 
 def _de_calidad(grupo: Mapping[int, Ficha]) -> list[_Columna]:
@@ -129,7 +126,8 @@ def _de_calidad(grupo: Mapping[int, Ficha]) -> list[_Columna]:
     # Los análisis antiguos no guardaban el desglose de la nota.
     limpieza = {n: m.nota.limpieza for n, m in medidas.items() if m.nota}
     encuadres = {n: m.encuadre for n, m in medidas.items()}
-    notas = {n: round(m.puntaje, 2) for n, m in medidas.items()}
+    # Un clip o un fotograma recién sacados están medidos, pero aún no se han comparado con nadie.
+    notas = {n: round(m.puntaje, 2) for n, m in medidas.items() if m.puntaje}
     return [
         _porcentaje("detalle", "Detalle real", {n: m.detalle for n, m in medidas.items()},
                     _marcar_detalle(medidas)),
@@ -142,7 +140,7 @@ def _de_calidad(grupo: Mapping[int, Ficha]) -> list[_Columna]:
         _porcentaje("encuadre", "Encuadre", encuadres, _marcar_extremos(
             {n: round(100 * x) for n, x in encuadres.items()},
             notas=("la que más escena muestra del grupo", "la que menos escena muestra del grupo"))),
-        _Columna("nota", "Nota", notas, {n: f"{m.puntaje:.2f}" for n, m in medidas.items()},
+        _Columna("nota", "Nota", notas, {n: f"{x:.2f}" for n, x in notas.items()},
                  _marcar_extremos(notas, notas=("la mejor nota del grupo", "la peor nota del grupo"))),
     ]
 
@@ -151,17 +149,6 @@ def _resolucion(grupo: Mapping[int, Ficha]) -> _Columna:
     metadatos = {n: f.archivo.metadatos for n, f in grupo.items()}
     return _Columna("resolucion", "Resolución", {n: m.ancho * m.alto for n, m in metadatos.items()},
                     {n: f"{m.ancho}×{m.alto}" for n, m in metadatos.items()}, _marcar_resolucion(grupo))
-
-
-def _gasto(
-    clave: str, nombre: str, grupo: Mapping[int, Ficha], gastos: Mapping[int, float],
-    escribir: Callable[[float], str],
-) -> _Columna:
-    # Se comparan como se leen: dos cifras iguales en pantalla no pueden llevar distinto color.
-    valores = {n: round(g / 1e5) * 1e5 if g >= 999_500 else round(g, -3) for n, g in gastos.items()}
-    return _Columna(clave, nombre, valores, {n: escribir(g) for n, g in gastos.items()},
-                    _marcar_gasto(grupo, gastos, valores, escribir),
-                    {n: f.archivo.metadatos.codec for n, f in grupo.items()})
 
 
 def _porcentaje(clave: str, nombre: str, partes: Mapping[int, float], marcas: Marcas) -> _Columna:
@@ -176,10 +163,6 @@ def bitrate_de(ficha: Ficha) -> float:
 
 def texto_bitrate(bitrate: float) -> str:
     return f"{bitrate / 1e6:.1f} Mbps" if bitrate >= 999_500 else f"{bitrate / 1e3:.0f} kbps"
-
-
-def texto_peso(octetos: float) -> str:
-    return f"{octetos / 1e6:.1f} MB" if octetos >= 999_500 else f"{octetos / 1e3:.0f} kB"
 
 
 def texto_pct(x: float) -> str:
@@ -323,20 +306,19 @@ def _marcar_fps(grupo: Mapping[int, Ficha]) -> Marcas:
     return _marcar_extremos(valores, repetidos)
 
 
-def _marcar_gasto(
-    grupo: Mapping[int, Ficha], gastos: Mapping[int, float], valores: Mapping[int, float],
-    escribir: Callable[[float], str],
+def _marcar_bitrate(
+    grupo: Mapping[int, Ficha], bitrates: Mapping[int, float], valores: Mapping[int, float]
 ) -> Marcas:
-    """Bitrate de un video o peso de una imagen: gastar más no siempre se nota."""
+    """Gastar más no siempre se nota."""
     codecs = {n: f.archivo.metadatos.codec for n, f in grupo.items()}
-    rinde = {n: g * EFICIENCIA_CODEC.get(codecs[n], 1.0) for n, g in gastos.items()}
+    rinde = {n: b * EFICIENCIA_CODEC.get(codecs[n], 1.0) for n, b in bitrates.items()}
     detalle = {n: f.medicion.pixeles_efectivos for n, f in grupo.items()}
 
     def malgastado(n: int) -> str | None:
         for o in grupo:
             if valores[o] >= valores[n]:
                 continue
-            otro = escribir(gastos[o])
+            otro = texto_bitrate(bitrates[o])
             if detalle[n] and detalle[o] > VENTAJA_CLARA * detalle[n]:
                 return f"engaña: la imagen tiene menos detalle real que otra de {otro}"
             if rinde[o] > VENTAJA_CLARA * rinde[n]:
@@ -347,7 +329,7 @@ def _marcar_gasto(
         for o in grupo:
             if valores[o] > valores[n] and rinde[n] > VENTAJA_CLARA * rinde[o]:
                 return (
-                    f"parece poco, pero en {codecs[n]} rinde más que los {escribir(gastos[o])} "
+                    f"parece poco, pero en {codecs[n]} rinde más que los {texto_bitrate(bitrates[o])} "
                     f"en {codecs[o]} de otra copia"
                 )
         return None
@@ -386,10 +368,16 @@ def _marcar_detalle(medidas: Mapping[int, Medicion]) -> Marcas:
 
 def _marcar_limpieza(medidas: Mapping[int, Medicion], limpieza: Mapping[int, float]) -> Marcas:
     marcas = _marcar_extremos({n: round(100 * x) for n, x in limpieza.items()}, notas=(
-        "la más limpia del grupo", "la que más rótulos o bandas lleva del grupo",
+        "la más limpia del grupo", "la que más rótulos, bandas o grano lleva del grupo",
     ))
+
+    def motivo(n: int, nota: str) -> str:
+        if medidas[n].relleno:
+            return "rellena el marco con un fondo borroso o fijo"
+        grano = parte_de_grano(medidas[n].nota.grano)
+        # Por el grano sola ya sería casi igual de poco limpia.
+        return "la que más grano tiene del grupo" if grano > 0.8 * (1 - limpieza[n]) else nota
+
     return {
-        n: (marca, "rellena el marco con un fondo borroso o fijo")
-        if marca == MENOR and medidas[n].relleno else (marca, nota)
-        for n, (marca, nota) in marcas.items()
+        n: (marca, motivo(n, nota) if marca == MENOR else nota) for n, (marca, nota) in marcas.items()
     }

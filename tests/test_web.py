@@ -19,9 +19,11 @@ def cliente(almacen: Almacen):
 def test_lista_y_detalla_grupos(cliente):
     todos = cliente.get("/api/grupos", base_url=BASE).json
     assert [(g["grupo"], g["tipo"], g["archivos"]) for g in todos if g["porDefecto"]] == [
-        (-3, "compilado", 0), (-2, "imagen", 0), (-1, "video", 0)
+        (-3, "compilado", 0), (-2, "imagen", 1), (-1, "video", 1)
     ]
-    assert cliente.get("/api/grupos/-1", base_url=BASE).json["archivos"] == []
+    solo = cliente.get("/api/grupos/-1", base_url=BASE).json
+    assert [a["ruta"] for a in solo["archivos"]] == ["x/unico.mp4"] and len(solo["pistas"]) == 1
+    assert next(g for g in todos if g["grupo"] == -1)["rutas"] == ["x/unico.mp4"]
     grupos = [g for g in todos if not g["porDefecto"]]
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
     assert sorted(g["tipo"] for g in grupos) == ["imagen", "video", "video"]
@@ -204,7 +206,7 @@ def test_las_pistas_situan_el_fragmento_y_marcan_el_espejo(cliente, almacen: Alm
     foto = next(f for f in almacen.fichas() if f.archivo.ruta == "foto_baja.jpg")
     r = cliente.get(f"/api/grupos/{foto.grupo}", base_url=BASE).json
     marcas = {a["ruta"]: a["cifras"][0]["marca"] for a in r["archivos"]}
-    assert marcas["foto_baja.jpg"] is None and marcas["foto.jpg"] == "especial"
+    assert (marcas["foto_baja.jpg"], marcas["foto.jpg"]) == ("menor", "mayor")
 
 
 def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
@@ -219,7 +221,7 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
         "desactualizado": False, "recuperable": 0, "fijado": False, "porDefecto": False,
-        "enEspera": False, "sobran": 0,
+        "enEspera": False, "sobran": 0, "rutas": [],
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []
     assert enviar(f"/api/grupos/{nuevo}/renombrar", nombre="Fotos").status_code == 200
@@ -229,8 +231,12 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     assert enviar(f"/api/grupos/{nuevo}/actualizar").status_code == 200
     assert not lista()[nuevo]["desactualizado"]
     video = next(f for f in almacen.fichas() if f.archivo.tipo == "video")
-    r = enviar("/api/mover", archivos=[video.archivo.id], grupo=nuevo)
-    assert r.status_code == 409 and "mismo tipo" in r.json["error"]
+    r = enviar("/api/mover", archivos=[video.archivo.id], grupo=-2)
+    assert r.status_code == 409 and "solo admite" in r.json["error"]
+    assert enviar("/api/mover", archivos=[video.archivo.id], grupo=nuevo).status_code == 200
+    detalle = cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json
+    assert detalle["tipo"] == "mixto" and len(detalle["pistas"]) == 2
+    assert sorted(a["tipo"] for a in detalle["archivos"]) == ["imagen", "video"]
     assert enviar(f"/api/grupos/{nuevo}/eliminar").status_code == 409
     assert enviar(f"/api/grupos/{nuevo}/otra").status_code == 404
 

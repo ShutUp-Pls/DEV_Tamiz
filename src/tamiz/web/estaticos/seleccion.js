@@ -1,10 +1,11 @@
 /* Selección de varios archivos, como en el escritorio: clic para elegir uno, Ctrl para sumar o quitar,
-   Mayús para llegar hasta otro y arrastrar desde un hueco para rodear varios.
+   Mayús para llegar hasta otro, con un clic o con las flechas, y arrastrar desde un hueco para rodear
+   varios.
 
    Se eligen archivos y no nodos: un video queda elegido a la vez en su televisor y en su pista. Solo
    sirve para arrastrarlos juntos; descartar sigue siendo cosa de la ✕ de cada uno. */
 
-import { $, crear } from "./comun.js";
+import { $, crear, hayDialogo } from "./comun.js";
 
 const UMBRAL_PX = 5;
 const BORDE_PX = 36;
@@ -13,20 +14,53 @@ const PASO_PX = 14;
 const OCUPADO = "[data-elegible], button, label, select, input, #zona, .mandos, .horizonte, .borde";
 
 const elegidos = new Map();
+/* Un tramo va del ancla al extremo: las flechas mueven el extremo. */
 let ancla = null;
+let extremo = null;
 let alCambiar = () => {};
 
-/* `todos()` da los archivos del grupo abierto; `aviso(cuantos)` se llama con cada cambio. */
-export function iniciarSeleccion({ todos, aviso }) {
+/* `todos()` da los archivos del grupo abierto; `enLista()`, los que se ven uno debajo de otro, en ese
+   orden, y `alExtender(archivo)` pone uno de ellos a la vista. `aviso(cuantos)` se llama con cada cambio.
+   Las flechas en la rejilla de imágenes son cosa del visor, que sabe cuántas columnas hay. */
+export function iniciarSeleccion({ todos, enLista, alExtender, aviso }) {
   alCambiar = aviso;
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input:not([type=checkbox]), select, textarea") || document.body.dataset.arrastrando) return;
+    if (e.target.closest?.("input:not([type=checkbox]), select, textarea") || document.body.dataset.arrastrando
+      || hayDialogo()) return;
     if (e.key === "Escape" && elegidos.size && !document.querySelector(":popover-open:not(#globo)")) vaciar();
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a" && todos().length) {
       e.preventDefault();
       elegir(todos());
     }
+    const paso = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    const orden = paso && e.shiftKey && !suma(e) && !e.altKey && !e.defaultPrevented ? enLista() : [];
+    if (!orden.length) return;
+    e.preventDefault();
+    const lugar = orden.findIndex((a) => a.id === extremo);
+    // Sin ninguno elegido se empieza por el primero.
+    const destino = orden[lugar < 0 ? 0 : Math.max(0, Math.min(lugar + paso, orden.length - 1))];
+    extenderHasta(destino, orden, destino);
+    alExtender(destino);
   });
+}
+
+export const ultimoElegido = () => extremo;
+
+/* Las flechas solas no eligen nada, pero dejan dicho desde dónde seguirán con Mayús. */
+export function reanclar(archivo) {
+  ancla = extremo = archivo.id;
+}
+
+/* Elige del ancla a ese. Si no hay ancla entre los que se ven, lo es `desde`. */
+export function extenderHasta(archivo, orden, desde) {
+  if (!orden.some((a) => a.id === ancla)) ancla = desde.id;
+  elegirTramo(archivo, orden);
+}
+
+function elegirTramo(archivo, orden, ademas = []) {
+  extremo = archivo.id;
+  const [desde, hasta] = [ancla, extremo].map((id) => orden.findIndex((a) => a.id === id)).sort((a, b) => a - b);
+  elegir([...ademas, ...orden.slice(desde, hasta + 1)]);
 }
 
 export const suma = (e) => e.ctrlKey || e.metaKey;
@@ -40,12 +74,12 @@ function elegir(archivos) {
 }
 
 export function vaciar() {
-  ancla = null;
+  ancla = extremo = null;
   elegir([]);
 }
 
 export function elegirSolo(archivo) {
-  ancla = archivo.id;
+  reanclar(archivo);
   elegir([archivo]);
 }
 
@@ -74,14 +108,11 @@ export function elegible(nodo, archivo) {
 
 /* `orden` son los archivos tal como se ven donde se ha pulsado: el tramo de Mayús depende de él. */
 export function pulsar(archivo, e, orden) {
-  const desde = orden.findIndex((a) => a.id === ancla);
-  if (e.shiftKey && desde >= 0) {
-    const hasta = orden.findIndex((a) => a.id === archivo.id);
-    const tramo = orden.slice(Math.min(desde, hasta), Math.max(desde, hasta) + 1);
-    elegir(suma(e) ? [...elegidos.values(), ...tramo] : tramo);
+  if (e.shiftKey && orden.some((a) => a.id === ancla)) {
+    elegirTramo(archivo, orden, suma(e) ? [...elegidos.values()] : []);
     return;
   }
-  ancla = archivo.id;
+  reanclar(archivo);
   if (!suma(e)) elegir([archivo]);
   else elegir(estaElegido(archivo) ? [...elegidos.values()].filter((a) => a.id !== archivo.id)
     : [...elegidos.values(), archivo]);

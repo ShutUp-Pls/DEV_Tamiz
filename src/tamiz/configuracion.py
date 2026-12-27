@@ -31,7 +31,7 @@ class Busqueda:
     max_cubeta: int = 400
     votos_minimos: int = 3
     espejo: bool = True
-    cruzar_tipos: bool = False
+    cruzar_tipos: bool = True
 
 
 @dataclass

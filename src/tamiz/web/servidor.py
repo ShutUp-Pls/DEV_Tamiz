@@ -1,4 +1,4 @@
-"""Revisión visual en el navegador. Limpiar un grupo mueve archivos a la papelera y recortar crea clips.
+"""Revisión visual en el navegador. Limpiar mueve archivos a la papelera; recortar y extraer los crean.
 
 Nada más toca el dataset.
 """
@@ -23,15 +23,16 @@ from tamiz import (
     cotejo,
     explicacion,
     grupos,
+    parecidos,
     reevaluacion,
     registro,
     reproduccion,
 )
-from tamiz.almacen import Almacen, Archivo, Ficha
+from tamiz.almacen import VIDEOS_EN_ESPERA, Almacen, Archivo, Ficha
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR, desglosar_motivo
-from tamiz.errores import ErrorMedio, ErrorOperacion
+from tamiz.errores import ErrorDependencia, ErrorMedio, ErrorOperacion
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
 from tamiz.medios import VIDEO, leer_fotograma
@@ -59,6 +60,8 @@ def _resumir(grupo: Grupo) -> dict:
         "desactualizado": grupo.desactualizado, "fijado": grupo.fijado,
         "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera, "sobran": len(grupo.sobrantes),
         "recuperable": sum(f.archivo.tamano for f in grupo.sobrantes),
+        # Para el buscador: se puede recordar un archivo y no el nombre de su grupo.
+        "rutas": [f.archivo.ruta for f in grupo.fichas],
     }
 
 
@@ -78,9 +81,9 @@ def _senalar(grupo: Grupo, ficha: Ficha) -> dict:
 def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
     a, m = ficha.archivo, ficha.medicion
     return {
-        "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": grupo.tipo, "tamano": a.tamano,
+        "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": a.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
-        "duracion": a.metadatos.duracion, "codec": a.metadatos.codec,
+        "duracion": a.metadatos.duracion, "fps": a.metadatos.fps, "codec": a.metadatos.codec,
         "enEspera": grupo.en_espera, **_senalar(grupo, ficha),
         "motivo": "" if grupo.en_espera else ficha.razon,
         "descartado": ficha.descartado, "representante": ficha.representante, "cifras": cifras,
@@ -101,6 +104,7 @@ def _trazar_compilado(c: Cobertura, todos: dict[int, Grupo]) -> dict:
         fuentes.append({
             "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "ancho": a.metadatos.ancho,
             "alto": a.metadatos.alto, "grupo": grupo.numero, "nombre": grupo.nombre,
+            "tipo": a.tipo, "duracion": a.metadatos.duracion, "fps": a.metadatos.fps,
             "codec": a.metadatos.codec, **_senalar(grupo, f.ficha),
             "espejo": f.espejo, "segundos": f.segundos, "tramos": [asdict(x) for x in f.tramos],
             "cifras": ajenas, "cifrasDelCompilado": suyas,
@@ -137,7 +141,7 @@ def _contar_avance(tarea: Callable[[Callable[..., None]], dict]) -> Response:
     def trabajar() -> None:
         try:
             lineas.put({"hecho": tarea(lambda **paso: lineas.put(paso))})
-        except (ErrorOperacion, ErrorMedio) as error:
+        except (ErrorOperacion, ErrorMedio, ErrorDependencia) as error:
             lineas.put({"error": str(error)})
         except Exception:
             _log.exception("Ha fallado una tarea larga")
@@ -165,6 +169,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
     turno = threading.Semaphore(4)
     edicion = threading.Lock()
     reevaluando = threading.Lock()
+    buscador = parecidos.Buscador(almacen, ajustes)
 
     @app.before_request
     def proteger() -> None:
@@ -221,7 +226,7 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
             "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "enEspera": grupo.en_espera,
             "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
             "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
-            "pistas": trazado if grupo.tipo == VIDEO else [],
+            "pistas": trazado if grupo.tipo in (VIDEO, grupos.MIXTO) else [],
             "fiable": not grupos.sin_respaldo(almacen, grupo),
         })
 
@@ -264,6 +269,24 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
         apertura.abrir(ruta, archivo.tipo)
         return jsonify(ok=True)
 
+    @app.get("/api/archivos/<int:identificador>/criterios")
+    def criterios(identificador: int) -> Response:
+        """Según qué se pueden ordenar los grupos por su parecido con este archivo."""
+        archivo, _ = buscar_archivo(identificador)
+        return jsonify(criterios=buscador.criterios(archivo), ia=parecidos.hay_ia())
+
+    @app.post("/api/archivos/<int:identificador>/parecidos")
+    def ordenar_por_parecido(identificador: int) -> Response:
+        archivo, _ = buscar_archivo(identificador)
+        criterio = str(request.get_json()["criterio"])
+
+        def ordenar(avisar: Callable[..., None]) -> dict:
+            return {"grupos": buscador.ordenar(archivo, criterio, lambda van, total, texto: avisar(
+                parte=van / total if total else None, van=van, total=total, texto=texto,
+            ))}
+
+        return _contar_avance(ordenar)
+
     @app.post("/api/mover")
     def mover() -> Response:
         datos = request.get_json()
@@ -289,7 +312,38 @@ def crear_app(almacen: Almacen, puerto: int, ajustes: Configuracion | None = Non
             )
             return {"grupo": grupo, "rutas": rutas}
 
-        return _contar_avance(crear_clips)
+        def quitar(avisar: Callable[..., None]) -> dict:
+            ruta = clips.quitar_partes(
+                almacen, ajustes, archivo, intervalos, edicion,
+                lambda parte: avisar(parte=parte, van=1, total=1),
+            )
+            return {"grupo": VIDEOS_EN_ESPERA, "rutas": [ruta]}
+
+        return _contar_avance(quitar if datos.get("quitar") is True else crear_clips)
+
+    @app.get("/fotograma/<int:identificador>/<contenido>/<int:milesimas>")
+    def fotograma(identificador: int, contenido: str, milesimas: int) -> Response:
+        """Lo que un video muestra en ese momento, a su tamaño, para elegir qué parte se guarda."""
+        archivo, _ = buscar_archivo(identificador)
+        if archivo.contenido != contenido:
+            abort(404)
+        with turno:
+            imagen = clips.ver_fotograma(almacen, archivo, milesimas / 1000)
+        _, datos = cv2.imencode(".jpg", imagen, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        respuesta = Response(datos.tobytes(), mimetype="image/jpeg")
+        respuesta.cache_control.max_age = 3600
+        return respuesta
+
+    @app.post("/api/fotogramas")
+    def extraer() -> Response:
+        datos = request.get_json()
+        archivo, _ = buscar_archivo(int(datos["archivo"]))
+        zona = datos.get("zona")
+        ruta = clips.extraer_fotograma(
+            almacen, ajustes, archivo, int(datos["milesimas"]) / 1000,
+            zona and tuple(int(x) for x in zona), edicion,
+        )
+        return jsonify(ruta=ruta)
 
     @app.post("/api/reevaluar")
     def reevaluar() -> Response:

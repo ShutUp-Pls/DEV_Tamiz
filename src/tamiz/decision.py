@@ -115,6 +115,8 @@ def _juzgar(
     distancias: list[float] = []
     imagen_cubierta = False
     for otro in conservados:
+        if miembro.firma.fps and not otro.firma.fps:
+            continue  # Una imagen no puede sustituir a un video, ni en parte.
         relacion = relacionar(miembro.archivo, otro.archivo)
         if relacion is None:
             continue

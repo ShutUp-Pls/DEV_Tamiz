@@ -1,12 +1,15 @@
 /* Compilados: cada uno es una línea de tiempo partida en secciones, y cada sección lleva el color
    del grupo que ya la tiene. Lo rayado en rojo no lo tiene nadie: mientras quede algo, no sobra.
 
-   Manda el video del compilado. Al lado se ve el que cubre la sección, llevado al mismo instante. */
+   Manda el video del compilado. Al lado se ve lo que cubre la sección: otro video, llevado al mismo
+   instante, o una imagen. */
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, enLinea, equis, insignias, ocultarGlobo, pedir, reflejable,
+import { $, alDobleClic, crear, crearImagen, enLinea, equis, insignias, ocultarGlobo, pedir, reflejable,
   rotuloDeConversion, simbolo } from "./comun.js";
+import { botonFotograma } from "./fotograma.js";
+import { botonParecidos } from "./parecidos.js";
 import { cerrarRecortes, pistaDeRecorte } from "./recortes.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
@@ -23,7 +26,7 @@ let montajes = [];
 let activo = null;
 let guia = null;
 let fallaLaGuia = false;
-/* Los videos de las fuentes: el que se ve y el siguiente, ya cargado. Por id. */
+/* Las fuentes que ya están cargadas: la que se ve y la siguiente. Por id. */
 const fuentesVivas = new Map();
 let alLado;
 /* La fuente que alguien pidió ver, aunque otra sea la principal de esa sección. */
@@ -42,13 +45,14 @@ const cotejos = new Map();
 const CLASES = { cubierta: "cubierta", hueco: "sin-cubrir", vacia: "vacia" };
 
 const nombreDe = (ruta) => ruta.slice(ruta.lastIndexOf("/") + 1);
+const esImagen = (f) => f.tipo === "imagen";
 const partes = (n) => `${n} ${n === 1 ? "parte" : "partes"}`;
 
 /* A, B, C… Con números, «1 · Grupo 2» se leería mal. */
 const letra = (n) => (n > 26 ? letra(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(65 + ((n - 1) % 26));
 
-/* En los grupos fijos hay videos sin relación: ahí la sección es del video, no del grupo. */
-const claveDe = (f) => (f.grupo > 0 ? f.grupo : `video ${f.id}`);
+/* En los grupos fijos hay archivos sin relación: ahí la sección es del archivo, no del grupo. */
+const claveDe = (f) => (f.grupo > 0 ? f.grupo : `archivo ${f.id}`);
 const duenoDe = (f) => (f.grupo > 0 ? f.nombre : nombreDe(f.ruta));
 
 export function abrirCompilados(datos, archivos, nuevasAcciones, mantener) {
@@ -70,7 +74,7 @@ export function abrirCompilados(datos, archivos, nuevasAcciones, mantener) {
   enmarcar(vista.origen, vista.largo);
 }
 
-/* Lleva a la parte de un compilado que cubre un video, aunque ahora la cubra otro. */
+/* Lleva a la parte de un compilado que cubre un archivo, aunque ahora la cubra otro. */
 export function enfocarUso({ compilado, inicio }, fuente) {
   const c = montajes.find((x) => x.id === compilado);
   if (!c) return;
@@ -118,7 +122,7 @@ function colorear(nodo, fuente) {
 }
 
 function estado(c) {
-  if (c.completo) return "Entero en otros videos: se puede disolver";
+  if (c.completo) return "Entero en otros archivos: se puede disolver";
   // Nunca «100 %» si falta algo, por poco que sea.
   const parte = Math.min(99, Math.round(100 * c.cubierto));
   return `Cubierto el ${parte} % · faltan ${minutos(c.falta)} en ${partes(c.huecos)}`;
@@ -158,8 +162,7 @@ function apagar() {
   alLado = undefined;
   if (guia) soltarVideo(guia);
   guia = null;
-  for (const v of fuentesVivas.values()) soltarVideo(v.video);
-  fuentesVivas.clear();
+  for (const f of fuentesVivas.keys()) soltarFuente(f);
   $("cine").replaceChildren();
 }
 
@@ -180,7 +183,7 @@ function ensenar(c) {
   alDobleClic(izquierda, () => acciones.abrirFuera(c.archivo));
   arrastrable(izquierda, c.archivo, acciones.trasladar);
   const derecha = crear("figure", { id: "fuente" },
-    crear("div", { className: "pantalla", title: "Doble clic para abrirlo en tu reproductor" },
+    crear("div", { className: "pantalla", title: "Doble clic para abrirlo fuera del navegador" },
       crear("span", { className: "aviso" }), crear("div", { className: "veredicto" }),
       crear("div", { className: "rotulos" })),
     crear("figcaption", {}));
@@ -193,7 +196,7 @@ function ensenar(c) {
   $("regla-compilado").ariaValueMax = c.total.toFixed(1);
   $("capas").replaceChildren(tira(c), ...c.fuentes.map((f) => filaDeFuente(c, f)));
   $("pie-compilado").replaceChildren(pistaDeRecorte(c, {
-    ubicar, colorear, posicion, irA, ventana: () => ventana, crearClips: acciones.crearClips,
+    ubicar, colorear, posicion, irA, ventana: () => ventana, crearClips: acciones.crearClips, quitarPartes: acciones.quitarPartes,
     reproducir: (inicio, fin) => reproducir(inicio, fin, null), clase: (s) => CLASES[s.clase],
     letra: (s) => (s.fuente ? letra(s.fuente.numero) : ""), describir: (s) => `${rotulo(s)} · ${cuando(s)}`,
   }));
@@ -263,6 +266,7 @@ function tira(c) {
   return crear("div", { className: "carril tira" },
     crear("div", { className: "cabeza" },
       crear("span", { className: "nombre", textContent: "Secciones del compilado" }),
+      crear("div", { className: "controles" }, botonFotograma(c.archivo, posicion), botonParecidos(c.archivo)),
       crear("small", { textContent: "Pulsa una para verla junto a su fuente" })),
     crear("div", { className: "via" }, ...secciones));
 }
@@ -280,8 +284,12 @@ function filaDeFuente(c, f) {
     crear("div", { className: "cabeza", title: f.ruta },
       crear("span", { className: "nombre" }, colorear(crear("i", { className: "chapa", textContent: letra(f.numero) }), f), ir),
       crear("div", { className: "controles" },
-        insignias(f, acciones.irAUso, f.usos.filter((u) => u.compilado !== c.id)), botonCalculo(f)),
-      crear("small", { textContent: `${nombreDe(f.ruta)} · cubre ${minutos(f.segundos)}` })),
+        insignias(f, acciones.irAUso, f.usos.filter((u) => u.compilado !== c.id)),
+        ...(esImagen(f) ? [] : [botonFotograma(f, () => instanteEn(tramoEn(f, posicion()), posicion()))]),
+        botonCalculo(f)),
+      crear("small", {
+        textContent: `${nombreDe(f.ruta)} · ${esImagen(f) ? "imagen fija, " : ""}cubre ${minutos(f.segundos)}`,
+      })),
     crear("div", { className: "via" }, ...trozos));
   nodo.dataset.fuente = f.id;
   return nodo;
@@ -321,15 +329,23 @@ function saltarHueco(sentido) {
 function sintonizar(f) {
   if (!fuentesVivas.has(f.id)) {
     const viva = { fallo: false, video: null, conversion: rotuloDeConversion() };
-    viva.video = crearVideo(f.id, () => { viva.fallo = true; }, viva.conversion.mostrar);
-    viva.video.classList.toggle("espejo", f.espejo);
+    if (!esImagen(f)) viva.video = crearVideo(f.id, () => { viva.fallo = true; }, viva.conversion.mostrar);
+    viva.medio = viva.video ?? crearImagen(f);
+    viva.medio.classList.toggle("espejo", f.espejo);
     fuentesVivas.set(f.id, viva);
-    $("fuente").querySelector(".pantalla").prepend(viva.video);
+    $("fuente").querySelector(".pantalla").prepend(viva.medio);
   }
   return fuentesVivas.get(f.id);
 }
 
-/* El instante de la fuente que corresponde al `t` del compilado. */
+function soltarFuente(id) {
+  const { video, medio } = fuentesVivas.get(id);
+  if (video) soltarVideo(video);
+  medio.remove();
+  fuentesVivas.delete(id);
+}
+
+/* El instante de la fuente que corresponde al `t` del compilado. En una imagen, siempre el mismo. */
 function tramoEn(f, t) {
   const lejos = (x) => Math.max(x.inicio - t, t - x.fin, 0);
   return f.tramos.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
@@ -349,7 +365,7 @@ function rotular(f, s) {
   alLado = f;
   $("fuente").dataset.seccion = s.inicio;
   ocultarGlobo();
-  for (const [id, { video }] of fuentesVivas) video.hidden = id !== f?.id;
+  for (const [id, { medio }] of fuentesVivas) medio.hidden = id !== f?.id;
   const [pieIzquierdo, pieDerecho] = $("cine").querySelectorAll("figcaption");
   const nombre = nombreDe(activo.archivo.ruta);
   const cifras = f?.cifrasDelCompilado ?? activo.archivo.cifras.filter(
@@ -394,10 +410,10 @@ async function juzgar(f, s) {
 }
 
 function avisoDe(f, s) {
-  if (f) return fuentesVivas.get(f.id)?.fallo ? "no se ha podido leer este video" : "";
+  if (f) return fuentesVivas.get(f.id).fallo ? "no se ha podido leer este video" : "";
   if (s.clase === "vacia") return "Pantalla sin imagen: no hace falta cubrirla";
   const otros = s.otros.map(nombreDe).join(", ");
-  return `Ningún video tiene esta parte${otros ? `. También sale en ${otros}` : ""}`;
+  return `Ningún archivo tiene esta parte${otros ? `. También sale en ${otros}` : ""}`;
 }
 
 /* Pone todo de acuerdo con el instante. Devuelve la fuente que toca y dónde. */
@@ -408,18 +424,15 @@ function actualizar() {
   const siguiente = activo.secciones[activo.secciones.indexOf(s) + 1]?.fuente ?? null;
   if (f) sintonizar(f);
   if (siguiente) sintonizar(siguiente);
-  for (const [id, { video }] of fuentesVivas) {
-    if (id === f?.id || id === siguiente?.id) continue;
-    soltarVideo(video);
-    video.remove();
-    fuentesVivas.delete(id);
-  }
+  for (const id of fuentesVivas.keys()) if (id !== f?.id && id !== siguiente?.id) soltarFuente(id);
   rotular(f, s);
   if (siguiente && siguiente !== f) {
-    const { video } = fuentesVivas.get(siguiente.id);
-    video.hidden = true;
-    if (!video.paused) video.pause();
-    llevar(video, instanteEn(tramoEn(siguiente, s.fin), s.fin), 0.1);
+    const { video, medio } = fuentesVivas.get(siguiente.id);
+    medio.hidden = true;
+    if (video) {
+      if (!video.paused) video.pause();
+      llevar(video, instanteEn(tramoEn(siguiente, s.fin), s.fin), 0.1);
+    }
   }
   const [izquierdo, derecho] = $("cine").querySelectorAll(".aviso");
   izquierdo.textContent = fallaLaGuia ? "no se ha podido leer este video" : "";
@@ -435,7 +448,7 @@ function actualizar() {
 
 /* Se espera a la fuente para empezar a la vez, pero no indefinidamente. */
 function lista(viva, ahora) {
-  if (!viva || viva.fallo || (viva.video.readyState >= 3 && !viva.video.seeking)) {
+  if (!viva?.video || viva.fallo || (viva.video.readyState >= 3 && !viva.video.seeking)) {
     esperando = 0;
     return true;
   }
@@ -464,7 +477,7 @@ function latir(ahora) {
   if (tocando && listos) {
     if (guia.paused) guia.play().catch(() => {});
   } else if (!guia.paused) guia.pause();
-  if (!viva) return;
+  if (!viva?.video) return;
   const { video } = viva;
   const x = tramoEn(f, t);
   const debido = instanteEn(x, t);
@@ -516,5 +529,5 @@ document.addEventListener("detener", detener);
 function detener() {
   tocando = false;
   guia?.pause();
-  for (const { video } of fuentesVivas.values()) video.pause();
+  for (const { video } of fuentesVivas.values()) video?.pause();
 }

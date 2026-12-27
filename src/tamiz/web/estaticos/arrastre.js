@@ -10,21 +10,21 @@ const UMBRAL_PX = 6;
 const BORDE_PX = 44;
 const PASO_PX = 12;
 
-/* Un compilado es un video: se pasa de una categoría a la otra arrastrándolo. Al grupo abierto solo
-   puede ir lo que aún no está en él. */
-const grupoBajo = (nodo, tipo, alAbierto) => {
+/* Un grupo admite de todo, salvo los que existen siempre, que son de un solo tipo. Al abierto solo puede
+   ir lo que aún no está en él. */
+const grupoBajo = (nodo, tipos, alAbierto) => {
   const grupo = nodo?.closest("[data-destino]");
   const admite = grupo && (alAbierto || !grupo.dataset.abierto)
-    && (!grupo.dataset.tipo || (grupo.dataset.tipo === "imagen") === (tipo === "imagen"));
+    && (!grupo.dataset.admite || tipos.every((tipo) => tipo === grupo.dataset.admite));
   return admite ? grupo : null;
 };
 
-/* Lo que se ve viajar con el ratón. `terminar(soltado)` devuelve dónde ha caído, si vale. */
-export function iniciarViaje({ imagen, texto, tipo, alAbierto = false, vecino = () => null }) {
+/* Lo que se ve viajar con el ratón, con los `tipos` de lo que lleva. `terminar(soltado)` devuelve dónde ha caído, si vale. */
+export function iniciarViaje({ imagen, texto, tipos, alAbierto = false, vecino = () => null }) {
   let destino = null;
   let punto = null;
   let fantasma = crear("div", { id: "fantasma" }, crear("img", { src: imagen, alt: "" }), texto);
-  document.body.dataset.arrastrando = tipo;
+  document.body.dataset.arrastrando = tipos.join(" ");
   getSelection()?.removeAllRanges();
   document.body.append(fantasma);
 
@@ -38,12 +38,12 @@ export function iniciarViaje({ imagen, texto, tipo, alAbierto = false, vecino = 
     punto = e;
     fantasma.style.translate = `${e.clientX + 12}px ${e.clientY + 12}px`;
     const debajo = document.elementFromPoint(e.clientX, e.clientY);
-    senalar(grupoBajo(debajo, tipo, alAbierto) ?? vecino(debajo));
+    senalar(grupoBajo(debajo, tipos, alAbierto) ?? vecino(debajo));
   };
   // Cerca del borde de la lista o de las tarjetas, se desplazan solas para llegar a lo que no se ve.
   const desplazar = () => {
     if (!fantasma) return;
-    for (const zona of punto ? [$("fijados"), $("lista"), $("tarjetas"), $("montajes")] : []) {
+    for (const zona of punto ? [$("fijados"), $("lista"), $("resultados"), $("tarjetas"), $("montajes")] : []) {
       const caja = zona.getBoundingClientRect();
       if (punto.clientX >= caja.right || punto.clientX <= caja.left) continue;
       if (punto.clientY >= caja.bottom || punto.clientY <= caja.top) continue;
@@ -102,7 +102,8 @@ export function arrastrable(nodo, archivo, trasladar, { orden, vecino = () => nu
           if (orden) archivos = llevarse(archivo, inicio, orden());
           ids = archivos.map((a) => a.id);
           viaje = iniciarViaje({
-            imagen: archivo.miniatura, tipo: archivo.tipo, vecino: (debajo) => vecino(debajo, ids),
+            imagen: archivo.miniatura, tipos: [...new Set(archivos.map((a) => a.tipo))],
+            vecino: (debajo) => vecino(debajo, ids),
             texto: archivos.length > 1 ? `${archivos.length} archivos` : archivo.ruta.split("/").at(-1),
           });
         }

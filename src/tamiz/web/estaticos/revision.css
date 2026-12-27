@@ -8,6 +8,7 @@
   --mayor: light-dark(#1f7a4d, #5cc08d);
   --menor: light-dark(#b23b32, #ef857b);
   --foco: light-dark(#2459c4, #86aefc);
+  --mixto: light-dark(#7a3fb0, #c79bf2);
   --pendiente: light-dark(#8a6100, #e0b04a);
   --apagado: light-dark(#dededa, #0f100f);
   /* Un color por grupo en los compilados. Este orden mantiene distinguibles los vecinos también con
@@ -38,11 +39,15 @@ aside { display: flex; flex-direction: column; min-height: 0; }
 aside header { display: grid; gap: 8px; padding: 16px; border-bottom: 1px solid var(--linea); }
 #marca { display: flex; justify-content: space-between; align-items: center; }
 #totales, .datos { color: var(--tenue); }
+#buscar {
+  width: 100%; padding: 6px 10px; border: 1px solid var(--linea); border-radius: 5px; background: var(--panel);
+  color: var(--texto); font: inherit;
+}
 #ajustes { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 #ajustes label { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; color: var(--tenue); }
 #ajustes select { flex: 1; min-width: 0; }
 nav { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-#lista { flex: 1; min-height: 0; overflow-y: auto; }
+:is(#lista, #resultados) { flex: 1; min-height: 0; overflow-y: auto; }
 /* No se mueve con la lista. Si se fijan muchos, se recorre aparte y siempre deja sitio a los demás. */
 #fijados { flex: none; max-height: 50%; overflow-y: auto; border-bottom: 2px solid var(--linea); }
 nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px; font-weight: 600; }
@@ -70,6 +75,14 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 .texto .nombre { flex: 0 0 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .texto small { color: var(--tenue); }
 .texto .tipo { font-size: 11px; }
+.texto .encontrado { flex: 0 0 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.texto .suyo { color: var(--foco); font-weight: 600; }
+/* A qué se parecen: arriba, sin moverse al recorrer los grupos. */
+.referencia {
+  position: sticky; z-index: 1; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px;
+  align-items: center; padding-right: 10px; border-bottom: 2px solid var(--foco); background: var(--panel);
+}
+.referencia .nombre { font-weight: 600; }
 .texto .pendiente { color: var(--pendiente); font-weight: 600; }
 .accion {
   width: 30px; height: 30px; padding: 0; border: 1px solid var(--linea); border-radius: 6px;
@@ -88,9 +101,7 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 .desactualizado .accion:not(.fijar) { border-color: var(--pendiente); color: var(--pendiente); }
 /* Mientras se arrastra: qué grupos lo admiten y cuál está debajo. */
 [data-arrastrando] { cursor: grabbing; user-select: none; }
-[data-arrastrando="video"] [data-tipo="imagen"],
-[data-arrastrando="compilado"] [data-tipo="imagen"],
-[data-arrastrando="imagen"] :is([data-tipo="video"], [data-tipo="compilado"]) { opacity: 0.3; }
+[data-arrastrando~="video"] [data-admite="imagen"], [data-arrastrando~="imagen"] [data-admite="video"] { opacity: 0.3; }
 [data-destino][data-arrastre="destino"] {
   outline: 2px solid var(--foco); outline-offset: -2px; background: var(--panel);
 }
@@ -144,6 +155,7 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 .tipo { justify-self: start; padding: 1px 7px; border: 1px solid; border-radius: 9px; font-size: 12px; }
 .tipo.video { color: var(--foco); }
 .tipo.imagen { color: var(--mayor); }
+.tipo.mixto { color: var(--mixto); }
 .tipo.compilado { color: var(--pendiente); }
 main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 [hidden] { display: none !important; }
@@ -177,6 +189,10 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px;
   grid-auto-rows: 1fr;
 }
+/* Con cientos, solo se dibujan las que se ven. Entonces cada fila tiene su altura: igualarlas todas
+   obligaría a medirlas. */
+#rejilla.muchas { grid-auto-rows: auto; }
+#rejilla.muchas article { content-visibility: auto; contain-intrinsic-size: auto 290px; }
 article {
   position: relative; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--linea);
   border-radius: 8px; overflow: clip;
@@ -187,6 +203,9 @@ article:focus { outline: none; } /* La elegida ya se ve: es la que está en la v
 article[data-arrastre="destino"] { outline: 3px dashed var(--foco); }
 article.a-la-vista { outline: 2px solid var(--foco); }
 article .cuerpo { display: grid; gap: 6px; padding: 12px; flex: 1; align-content: start; }
+/* Abajo a la derecha, con su propia franja: el texto nunca queda debajo. */
+article > .utilidad { position: absolute; right: 8px; bottom: 8px; }
+article .cuerpo { padding-bottom: 36px; }
 article .ruta { overflow-wrap: anywhere; font-weight: 600; }
 /* La misma equis en televisores, pistas y tarjetas, con colores fijos: se ven sobre cualquier
    imagen y en los dos temas. Es blanca y al pulsarla se oscurece; el botón de información, al revés. */
@@ -203,10 +222,15 @@ article .ruta { overflow-wrap: anywhere; font-weight: 600; }
 }
 .equis input:hover::before { opacity: 0.7; }
 .equis input:checked::before { opacity: 1; }
+.utilidad {
+  display: grid; width: 22px; height: 22px; margin: 0; padding: 0; flex: none; place-items: center;
+  border: 1.5px solid #8a8f89; border-radius: 5px; background: #fff; color: #111; cursor: pointer;
+}
+.utilidad svg { display: block; width: 15px; height: 15px; fill: currentcolor; }
 .info { border-radius: 50%; font-size: 13px; font-weight: 700; line-height: 1; }
 .equis input:checked, .info { background: #111; color: #fff; }
 .info[aria-expanded="true"] { background: #fff; color: #111; }
-:is(.equis input, .info):hover { border-color: var(--foco); }
+:is(.equis input, .info, .utilidad):hover { border-color: var(--foco); }
 /* El extremo de un rango lleva a la tarjeta de quien lo tiene. */
 .extremo {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500;
@@ -229,6 +253,38 @@ article .ruta { overflow-wrap: anywhere; font-weight: 600; }
   width: 44px; height: 44px; margin: 0 auto 14px; border: 4px solid var(--linea); border-top-color: var(--foco);
   border-radius: 50%; animation: girar 0.9s linear infinite;
 }
+#fotograma {
+  width: min(1100px, 100vw - 32px); max-width: none; padding: 16px 20px; border: 1px solid var(--linea); border-radius: 10px;
+  background: var(--panel); color: var(--texto); box-shadow: 0 8px 32px rgb(0 0 0 / 45%);
+}
+#fotograma::backdrop { background: rgb(0 0 0 / 65%); }
+#fotograma header { display: flex; gap: 12px; align-items: baseline; margin-bottom: 10px; }
+#fotograma h2 { flex: none; }
+#fotograma-nombre { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#fotograma .mandos { margin: 10px 0 0; }
+#fotograma-reloj { min-width: 170px; text-align: center; }
+#fotograma-guardar:enabled { border-color: var(--texto); background: var(--texto); color: var(--fondo); font-weight: 600; }
+#lamina {
+  display: grid; height: min(68vh, 700px); margin-bottom: 8px; padding: 14px; place-items: center; background: #0c0d0c;
+  container-type: size; cursor: crosshair; touch-action: none; user-select: none;
+}
+#hoja { position: relative; width: min(100cqw, 100cqh * var(--razon, 1.78)); aspect-ratio: var(--razon, 1.78); overflow: clip; overflow-clip-margin: 8px; }
+#hoja img { display: block; width: 100%; height: 100%; }
+#hoja.cargando img { opacity: 0.4; }
+/* La sombra oscurece lo que queda fuera. */
+#zona-recorte { position: absolute; outline: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / 60%); cursor: move; }
+#zona-recorte:focus-visible { outline-color: #9cc0ff; outline-offset: 0; }
+.tirador { position: absolute; width: 14px; height: 14px; border: 2px solid #111; border-radius: 3px; background: #fff; translate: -50% -50%; }
+.tirador:is(.no, .n, .ne) { top: 0; }
+.tirador:is(.o, .e) { top: 50%; }
+.tirador:is(.so, .s, .se) { top: 100%; }
+.tirador:is(.no, .o, .so) { left: 0; }
+.tirador:is(.n, .s) { left: 50%; }
+.tirador:is(.ne, .e, .se) { left: 100%; }
+.tirador:is(.no, .se) { cursor: nwse-resize; }
+.tirador:is(.ne, .so) { cursor: nesw-resize; }
+.tirador:is(.n, .s) { cursor: ns-resize; }
+.tirador:is(.e, .o) { cursor: ew-resize; }
 @keyframes girar { to { rotate: 1turn; } }
 @media (prefers-reduced-motion: reduce) { .girando { animation-duration: 4s; } }
 /* Un símbolo por cada cosa que se dice de un archivo. El que se puede pulsar tiene borde de botón. */
@@ -280,8 +336,11 @@ body:has([data-arrastre="origen"]) [data-elegido] { opacity: 0.45; }
 }
 #menu button:is(:hover, :focus-visible) { background: var(--fondo); }
 #menu small { color: var(--tenue); }
+#menu [aria-current="true"] { box-shadow: inset 3px 0 var(--foco); }
+#menu p { max-width: 330px; padding: 6px 10px; color: var(--tenue); font-size: 12px; }
+#menu .titulo { font-weight: 600; }
 /* Descartado: se distingue lo que es, pero no compite con lo que se queda. */
-[data-descartado="true"] :is(video, .clip, .barra) { opacity: 0.55; filter: brightness(0.6) saturate(0.7); }
+[data-descartado="true"] :is(video, .pantalla > img, .clip, .instante, .barra) { opacity: 0.55; filter: brightness(0.6) saturate(0.7); }
 article[data-descartado="true"] > img { filter: brightness(0.4) saturate(0.7); }
 article[data-descartado="true"], .carril[data-descartado="true"] { background: var(--apagado); }
 article[data-descartado="true"] .cuerpo, .carril[data-descartado="true"] :is(.nombre, .cifras) { opacity: 0.5; }
@@ -290,6 +349,7 @@ button, select { font: inherit; }
   padding: 4px 10px; border: 1px solid var(--linea); border-radius: 5px; background: var(--fondo);
   color: var(--texto); cursor: pointer;
 }
+#recorte-eliminar:enabled { border-color: var(--menor); color: var(--menor); }
 :is(.mandos, #cabecera, #recorte) button:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 #pistas {
@@ -309,7 +369,7 @@ button, select { font: inherit; }
   position: relative; display: grid; flex: 1; place-items: center; min-height: 0;
   background: #0c0d0c;
 }
-:is(#monitores, #cine) video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+:is(#monitores, #cine) .pantalla > :is(video, img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 :is(#monitores, #cine) .espejo { transform: scaleX(-1); }
 #monitores .apagado video { visibility: hidden; }
 :is(#monitores, #cine) .aviso { padding: 8px; color: #a0a59f; text-align: center; }
@@ -332,9 +392,10 @@ button, select { font: inherit; }
 }
 .leyenda i.coincide, .clip .coincide { background: var(--foco); }
 #linea { position: relative; }
+/* Tapa las marcas que pasan por debajo, pero lo que se pulsa en ella es de la zona. */
 #regla {
-  position: sticky; z-index: 1; top: 0; height: 20px; padding-left: var(--cabeza);
-  background: var(--fondo);
+  position: sticky; z-index: 4; top: 0; height: 20px; padding-left: var(--cabeza);
+  background: var(--fondo); pointer-events: none;
 }
 .marcas { position: relative; }
 :is(#regla, #regla-compilado) span {
@@ -361,11 +422,17 @@ button, select { font: inherit; }
 .via { position: relative; }
 .clip { position: absolute; top: 6px; bottom: 6px; overflow: hidden; border-radius: 4px; }
 .clip .coincide { position: absolute; top: 0; bottom: 0; opacity: 0.75; }
-#zona {
-  position: absolute; z-index: 2; inset: 0 0 0 var(--cabeza); cursor: ew-resize; touch-action: none;
+/* La imagen, junto a la línea de su instante. Por encima de la zona, para poder pulsarla. */
+.instante {
+  position: absolute; z-index: 3; top: 4px; bottom: 4px; padding: 0; border: 0; border-left: 2px solid var(--foco);
+  background: #0c0d0c; cursor: pointer;
 }
+.instante img { display: block; width: auto; max-width: 96px; height: 100%; }
+.instante.al-final { border-right: 2px solid var(--foco); border-left: 0; translate: -100%; }
+.instante:hover { outline: 2px solid var(--foco); }
+#zona { position: absolute; inset: 0 0 0 var(--cabeza); cursor: ew-resize; touch-action: none; }
 #cursor {
-  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--menor);
+  position: absolute; z-index: 5; pointer-events: none; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--menor);
 }
 /* Compilados: la lista a la izquierda; a la derecha, el elegido sobre su línea de tiempo. */
 #compilados {
@@ -500,7 +567,8 @@ button, select { font: inherit; }
   aside { border-bottom: 1px solid var(--linea); }
   aside header { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 8px 12px; }
   #marca { gap: 10px; }
-  #ajustes { grid-row: 2; grid-column: 1 / -1; }
+  #buscador { grid-row: 2; grid-column: 1 / -1; }
+  #ajustes { grid-row: 3; grid-column: 1 / -1; }
   .mandos .leyenda, :is(.marcas, #marcas) span:nth-child(even) { display: none; }
   #pistas { --cabeza: 190px; padding: 12px; }
   #compilados { grid-template: 26% minmax(0, 1fr) / minmax(0, 1fr); }

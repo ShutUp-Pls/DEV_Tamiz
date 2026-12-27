@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tamiz import cli, grupos
-from tamiz.almacen import Almacen
+from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
 from tamiz.configuracion import Calidad
 from tamiz.errores import ErrorOperacion
 
@@ -90,19 +90,29 @@ def test_lo_congelado_por_versiones_anteriores_sigue_valiendo(almacen: Almacen):
     assert pistas(almacen, foto.grupo)[foto.archivo.id]["cifras"][0]["texto"] == "800×480"
 
 
-def test_solo_entre_grupos_del_mismo_tipo(almacen: Almacen):
+def test_en_un_grupo_caben_videos_e_imagenes(almacen: Almacen):
     foto, video = ficha(almacen, "foto_baja.jpg"), ficha(almacen, "x/fragmento.mp4")
-    with pytest.raises(ErrorOperacion, match="mismo tipo"):
-        grupos.mover(almacen, foto.archivo.id, video.grupo)
+    assert grupos.obtener(almacen, video.grupo).tipo == "video"
+    grupos.mover(almacen, foto.archivo.id, video.grupo)
+    assert grupos.obtener(almacen, video.grupo).tipo == "mixto"
+    grupos.actualizar(almacen, video.grupo, Calidad())
+    # Nadie sabe de qué fotograma es: va aparte, al principio.
+    pista = pistas(almacen, video.grupo)[foto.archivo.id]
+    assert not pista["alineada"] and pista["tramos"][0]["fin"] == 0
     nuevo = grupos.crear(almacen)
-    grupos.mover(almacen, foto.archivo.id, nuevo)
-    with pytest.raises(ErrorOperacion, match="mismo tipo"):
-        grupos.mover(almacen, video.archivo.id, nuevo)
+    assert grupos.obtener(almacen, nuevo).tipo is None
+    grupos.mover_varios(almacen, [foto.archivo.id, video.archivo.id], nuevo)
+    assert grupos.obtener(almacen, nuevo).tipo == "mixto"
+    # Los que existen siempre son la excepción.
+    for destino, intruso in ((VIDEOS_EN_ESPERA, foto), (COMPILADOS, foto), (IMAGENES_EN_ESPERA, video)):
+        with pytest.raises(ErrorOperacion, match="solo admite"):
+            grupos.mover(almacen, intruso.archivo.id, destino)
 
 
 def test_los_nuevos_siguen_la_serie_a_la_vista(almacen: Almacen):
     visibles = [n for n, g in grupos.todos(almacen).items() if g.a_la_vista]
     sueltos = {f.archivo.ruta for f in almacen.fichas() if f.grupo not in visibles}
+    assert sueltos == {"x/unico.mp4", "otra.jpg"}
     nuevo = grupos.crear(almacen)
     assert nuevo == max(visibles) + 1 and grupos.obtener(almacen, nuevo).nombre == f"Grupo {nuevo}"
     assert not rutas(almacen, nuevo)
@@ -191,12 +201,32 @@ def test_mover_no_deja_sin_respaldo_si_la_copia_sigue_en_otro_grupo(almacen: Alm
     assert len(grupos.sin_respaldo(almacen, grupos.obtener(almacen, origen))) == 1
 
 
-def test_un_grupo_que_se_queda_con_uno_sale_de_la_lista(almacen: Almacen):
+def test_lo_que_no_es_de_ningun_grupo_espera(dataset: Path, almacen: Almacen, papelera: Path):
+    assert rutas(almacen, VIDEOS_EN_ESPERA) == {"x/unico.mp4"}
+    assert rutas(almacen, IMAGENES_EN_ESPERA) == {"otra.jpg"}
+    # El que se queda solo, aunque no fuera el sugerido, va con ellos: ya no hay copia mejor.
     numero = ficha(almacen, "x/b.mp4").grupo
-    # Aunque el que quede no sea el sugerido: no es una compilación.
     grupos.limpiar(almacen, numero, marcar(almacen, "x/b.mp4"))
-    grupo = grupos.obtener(almacen, numero)
-    assert len(grupo.fichas) == 1 and not grupo.a_la_vista and not grupo.desactualizado
+    assert not grupos.obtener(almacen, numero).a_la_vista
+    espera = {f.archivo.ruta: f for f in grupos.obtener(almacen, VIDEOS_EN_ESPERA).fichas}
+    assert espera.keys() == {"x/unico.mp4", "x/b_espejo.mp4"}
+    assert espera["x/b_espejo.mp4"].motivo == "sin copias" and espera["x/b_espejo.mp4"].conviene
+    # No se ha quedado ahí: si su copia vuelve, vuelve el grupo.
+    shutil.move(papelera / "b.mp4", dataset / "x/b.mp4")
+    assert rutas(almacen, numero) == {"x/b.mp4", "x/b_espejo.mp4"}
+    # Y una copia nueva lo saca de la espera al analizar.
+    shutil.copy(dataset / "x/unico.mp4", dataset / "x/unico_2.mp4")
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    assert rutas(almacen, VIDEOS_EN_ESPERA) == set()
+    assert rutas(almacen, ficha(almacen, "x/unico.mp4").grupo) == {"x/unico.mp4", "x/unico_2.mp4"}
+
+
+def test_de_la_espera_se_sale_a_mano(almacen: Almacen):
+    unico = ficha(almacen, "x/unico.mp4").archivo.id
+    b = ficha(almacen, "x/b.mp4").grupo
+    grupos.mover(almacen, unico, b)
+    assert "x/unico.mp4" in rutas(almacen, b) and not rutas(almacen, VIDEOS_EN_ESPERA)
+    assert ficha(almacen, "x/unico.mp4").motivo == "estaba en Videos en espera"
 
 
 def test_limpiar_no_actua_si_algo_no_cuadra(dataset: Path, almacen: Almacen):

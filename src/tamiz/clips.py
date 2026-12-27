@@ -1,32 +1,41 @@
-"""Saca clips de un video y los mete en un grupo, ya medidos y relacionados con lo que muestran.
+"""Saca de un video archivos nuevos: clips, copias sin algunas partes y fotogramas.
 
-El clip es un archivo nuevo junto al original, que no cambia. Entra en el índice al momento: si era lo
-que le faltaba a un compilado, deja de faltarle sin esperar al siguiente análisis.
+Cada uno se escribe junto al original, que no cambia, y entra en el índice al momento, ya medido y
+relacionado con lo que muestra: si era lo que le faltaba a un compilado, deja de faltarle sin esperar al
+siguiente análisis.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import tempfile
 import threading
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 from tamiz import grupos
 from tamiz.alineacion import CONTENIDO, SOLAPADO, Relacion, Segmento, clasificar, relacionar
-from tamiz.almacen import Almacen, Archivo
+from tamiz.almacen import IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, Archivo
 from tamiz.analisis import TODAS_LAS_COMBINACIONES, medir_solo
+from tamiz.compilados import unir
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorMedio, ErrorOperacion, ErrorTamiz
 from tamiz.indexado import indexar_uno
-from tamiz.medios import IMAGEN, TIEMPO_LIMITE_S, VIDEO, saltar
+from tamiz.medios import IMAGEN, TIEMPO_LIMITE_S, VIDEO, leer_fotograma, saltar, tiene_sonido
 from tamiz.pistas import con_segmentos
 
 MINIMO_S = 0.3
 COMUN_MINIMO_S = 0.5
+RESTO_MINIMO_S = 0.1
+"""Al quitar partes, lo que queda entre dos y dura menos no es una escena: es un borde mal ajustado."""
+RECORTE_MINIMO_PX = 16
 MAXIMO_A_COMPARAR = 60
 """Con más archivos en el grupo, lo demás queda para el siguiente análisis."""
 
@@ -34,6 +43,8 @@ PARTE_DE_CORTAR = 0.8
 """Lo que se lleva cortar cada clip, de lo que se tarda en total. El resto es indexarlo y medirlo."""
 
 Intervalo = tuple[float, float]
+Zona = tuple[int, int, int, int]
+"""Izquierda, arriba, derecha y abajo, en píxeles del fotograma."""
 Avance = Callable[[float, int, int], None]
 """Recibe la parte hecha, de 0 a 1, qué clip va y cuántos son."""
 
@@ -53,17 +64,138 @@ def crear(
             avisar((i + parte) / total, i + 1, total)
 
         avanzar(0.0)
-        ruta = _cortar(almacen, archivo, intervalo, lambda x, f=avanzar: f(PARTE_DE_CORTAR * x))
+        nombre = f"clip_{_en_nombre(intervalo)}"
+        ruta = _cortar(
+            almacen, archivo, [intervalo], nombre, lambda x, f=avanzar: f(PARTE_DE_CORTAR * x)
+        )
         avanzar(PARTE_DE_CORTAR)
-        try:
-            with cerrojo:
-                numero = _incorporar(almacen, ajustes, archivo, intervalo, ruta, numero)
-        except ErrorTamiz:
-            ruta.unlink()
-            raise
+        with cerrojo:
+            numero = _incorporar(
+                almacen, ajustes, archivo, [intervalo], ruta, numero, f"de {_leible(intervalo)}"
+            )
         rutas.append(ruta.relative_to(almacen.raiz).as_posix())
     assert numero is not None
     return numero, rutas
+
+
+def quitar_partes(
+    almacen: Almacen, ajustes: Configuracion, archivo: Archivo, intervalos: Sequence[Intervalo],
+    cerrojo: AbstractContextManager, avisar: Callable[[float], None] = lambda _: None,
+) -> str:
+    """Una copia del video sin esos intervalos, en Videos en espera. Devuelve su ruta."""
+    _comprobar(almacen, archivo, intervalos, VIDEOS_EN_ESPERA)
+    quitados = unir(intervalos)
+    piezas = _lo_que_queda(quitados, archivo.metadatos.duracion)
+    if not piezas:
+        raise ErrorOperacion("No quedaría nada: has seleccionado el video entero.")
+    cuales = "_".join(map(_en_nombre, quitados)) if len(quitados) <= 2 else f"{len(quitados)}_partes"
+    ruta = _cortar(almacen, archivo, piezas, f"sin_{cuales}", lambda x: avisar(PARTE_DE_CORTAR * x))
+    avisar(PARTE_DE_CORTAR)
+    detalle = f"sin {', '.join(map(_leible, quitados))}"
+    with cerrojo:
+        _incorporar(almacen, ajustes, archivo, piezas, ruta, VIDEOS_EN_ESPERA, detalle)
+    return ruta.relative_to(almacen.raiz).as_posix()
+
+
+def _lo_que_queda(quitados: Sequence[Intervalo], duracion: float) -> list[Intervalo]:
+    bordes = [0.0, *(t for par in quitados for t in par), duracion]
+    piezas = zip(bordes[::2], bordes[1::2], strict=True)
+    return [(inicio, fin) for inicio, fin in piezas if fin - inicio >= RESTO_MINIMO_S]
+
+
+def ver_fotograma(almacen: Almacen, archivo: Archivo, segundo: float) -> np.ndarray:
+    """El que enseña un reproductor detenido en ese segundo, a su tamaño original."""
+    duracion = archivo.metadatos.duracion
+    if archivo.tipo != VIDEO or not 0 <= segundo <= duracion + 0.1:
+        raise ErrorOperacion("Ese instante no está en el video.")
+    paso = 1 / (archivo.metadatos.fps or 30.0)
+    # Se lee el primero que empieza desde un instante, y el que se ve empezó hasta un paso antes.
+    antes = max(0.0, segundo - paso + 0.001)
+    for t in (antes, max(0.0, min(antes, duracion - 2 * paso)), max(0.0, duracion - 0.5)):
+        # El último puede faltar: hay videos que acaban algo antes de lo que declaran.
+        with contextlib.suppress(ErrorMedio):
+            return leer_fotograma(almacen.ruta_absoluta(archivo), VIDEO, t)
+    raise ErrorMedio("no se pudo leer ese fotograma")
+
+
+def extraer_fotograma(
+    almacen: Almacen, ajustes: Configuracion, archivo: Archivo, segundo: float, zona: Zona | None,
+    cerrojo: AbstractContextManager,
+) -> str:
+    """Guarda un fotograma, entero o recortado, en Imágenes en espera. Devuelve su ruta.
+
+    Va en PNG, sin perder nada: se saca de un video porque se ve mejor que la captura que ya había.
+    """
+    fotograma = ver_fotograma(almacen, archivo, segundo)
+    alto, ancho = fotograma.shape[:2]
+    x0, y0, x1, y1 = zona or (0, 0, ancho, alto)
+    if not (x0 >= 0 and x1 <= ancho and y0 >= 0 and y1 <= alto
+            and min(x1 - x0, y1 - y0) >= RECORTE_MINIMO_PX):
+        raise ErrorOperacion(f"El recorte debe medir al menos {RECORTE_MINIMO_PX} píxeles por lado.")
+    _, datos = cv2.imencode(".png", fotograma[y0:y1, x0:x1])
+    origen = almacen.ruta_absoluta(archivo)
+    with tempfile.TemporaryDirectory(dir=almacen.directorio) as carpeta:
+        provisional = Path(carpeta) / "fotograma.png"
+        provisional.write_bytes(datos.tobytes())
+        ruta = _colocar(provisional, origen, f"fotograma_{_instante_en_nombre(segundo)}")
+    with cerrojo, _sin_dejar_restos(ruta):
+        imagen = indexar_uno(almacen, ruta, IMAGEN, ajustes.extraccion)
+        grupos.agregar(
+            almacen, imagen.id, IMAGENES_EN_ESPERA,
+            f"recortado de {archivo.ruta}, fotograma en {_instante_leible(segundo)}",
+            medir_solo(almacen, ajustes, imagen),
+            _relacionar_fotograma(almacen, ajustes, archivo, segundo, imagen),
+        )
+    return ruta.relative_to(almacen.raiz).as_posix()
+
+
+def _relacionar_fotograma(
+    almacen: Almacen, ajustes: Configuracion, origen: Archivo, segundo: float, imagen: Archivo
+) -> list[Relacion]:
+    """Con los videos se sabe por su origen de qué instante es; con las imágenes, por sus huellas."""
+    def en(video: Archivo, t: float, espejo: bool = False) -> Relacion:
+        instante = Segmento(0.0, 0.0, t, t, 1.0, 0.0)
+        return Relacion(imagen.id, video.id, CONTENIDO, 1.0, 0.0, 0.0, espejo, [instante])
+
+    relaciones = [en(origen, segundo)]
+    propia = almacen.firma(imagen.contenido)
+    for r, otro in _parientes(almacen, origen):
+        if otro.tipo == VIDEO:
+            for s in r.segmentos:
+                if s.a0 <= segundo <= s.a1 and s.duracion > 0:
+                    t = s.b0 + (segundo - s.a0) * (s.b1 - s.b0) / s.duracion
+                    relaciones.append(en(otro, t, r.espejo))
+                    break
+            continue
+        suya = almacen.firma(otro.contenido)
+        if propia is None or suya is None:
+            continue
+        copia = relacionar(
+            imagen.id, otro.id, propia, suya, TODAS_LAS_COMBINACIONES, ajustes.alineacion
+        )
+        if copia:
+            relaciones.append(copia)
+    return relaciones
+
+
+def _parientes(almacen: Almacen, origen: Archivo) -> Iterator[tuple[Relacion, Archivo]]:
+    """Con quién comparte algo, y qué. Él es siempre el lado A."""
+    for r in almacen.relaciones(origen.id):
+        r = r if r.a == origen.id else r.invertida()
+        otro = almacen.archivo(r.b)
+        if otro is not None:
+            largos = {x.id: x.metadatos.duracion for x in (origen, otro)}
+            yield con_segmentos(r, largos), otro
+
+
+@contextlib.contextmanager
+def _sin_dejar_restos(ruta: Path) -> Iterator[None]:
+    """Si no se puede dar de alta, el archivo recién creado no se queda en el dataset."""
+    try:
+        yield
+    except ErrorTamiz:
+        ruta.unlink()
+        raise
 
 
 def _comprobar(
@@ -75,36 +207,60 @@ def _comprobar(
         # Escrito así, también rechaza lo que no es un número.
         if not (inicio >= 0 and fin <= archivo.metadatos.duracion + 0.1 and fin - inicio >= MINIMO_S):
             raise ErrorOperacion(
-                f"El clip debe durar al menos {MINIMO_S:g} s y no salirse del video."
+                f"Cada parte debe durar al menos {MINIMO_S:g} s y no salirse del video."
             )
-    if destino is not None and grupos.obtener(almacen, destino).tipo == IMAGEN:
-        raise ErrorOperacion("Un clip no puede ir a un grupo de imágenes.")
+    if destino is not None:
+        grupos.obtener(almacen, destino).comprobar_admision([VIDEO])
 
 
 def _cortar(
-    almacen: Almacen, archivo: Archivo, intervalo: Intervalo, avisar: Callable[[float], None]
+    almacen: Almacen, archivo: Archivo, piezas: Sequence[Intervalo], nombre: str,
+    avisar: Callable[[float], None],
 ) -> Path:
-    """Escribe el clip en su sitio definitivo, sin pisar nada.
+    """Escribe las piezas, una tras otra, en un video en su sitio definitivo, sin pisar nada.
 
     Se recodifica, porque sin hacerlo solo se puede cortar en los fotogramas clave, que van cada
     varios segundos. Con este ajuste la pérdida no se aprecia.
     """
-    inicio, fin = intervalo
     origen = almacen.ruta_absoluta(archivo)
-    entrada, sobra = saltar(origen, inicio)
+    entradas, filtro, salidas = _montar(origen, piezas)
+    segundos = sum(fin - inicio for inicio, fin in piezas)
     with tempfile.TemporaryDirectory(dir=almacen.directorio) as carpeta:
         provisional = Path(carpeta) / "clip.mp4"
         orden = [
-            "ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", *entrada, "-ss", f"{sobra:.3f}",
-            "-t", f"{fin - inicio:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
-            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",
+            "ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", *entradas,
+            "-filter_complex", filtro, *salidas,
             "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             f"file:{provisional}",
         ]
-        if _seguir(orden, fin - inicio, avisar) or not provisional.is_file():
+        if _seguir(orden, segundos, avisar) or not provisional.is_file():
             raise ErrorMedio("ffmpeg no pudo recortar esa parte")
-        return _colocar(provisional, origen, f"{_en_nombre(inicio)}-{_en_nombre(fin)}")
+        return _colocar(provisional, origen, nombre)
+
+
+def _montar(origen: Path, piezas: Sequence[Intervalo]) -> tuple[list[str], str, list[str]]:
+    """Las entradas de ffmpeg, su filtro y qué sale de él.
+
+    El video se abre una vez por pieza: así cada una se busca por el índice, sin decodificar lo que hay
+    entre medias.
+    """
+    con_sonido = tiene_sonido(origen)
+    entradas: list[str] = []
+    pasos: list[str] = []
+    for i, (inicio, fin) in enumerate(piezas):
+        entrada, sobra = saltar(origen, inicio)
+        entradas += ["-t", f"{sobra + fin - inicio + 1:.3f}", *entrada]
+        trozo = f"start={sobra:.3f}:duration={fin - inicio:.3f}"
+        pasos.append(f"[{i}:v:0]trim={trozo},setpts=PTS-STARTPTS,crop=trunc(iw/2)*2:trunc(ih/2)*2[v{i}]")
+        if con_sonido:
+            pasos.append(f"[{i}:a:0]atrim={trozo},asetpts=PTS-STARTPTS[a{i}]")
+    pares = "".join(f"[v{i}][a{i}]" if con_sonido else f"[v{i}]" for i in range(len(piezas)))
+    salidas = ["-map", "[v]", *(["-map", "[a]"] if con_sonido else [])]
+    pasos.append(
+        f"{pares}concat=n={len(piezas)}:v=1:a={int(con_sonido)}[v]{'[a]' if con_sonido else ''}"
+    )
+    return entradas, ";".join(pasos), salidas
 
 
 def _seguir(orden: Sequence[str], segundos: float, avisar: Callable[[float], None]) -> int:
@@ -126,22 +282,23 @@ def _seguir(orden: Sequence[str], segundos: float, avisar: Callable[[float], Non
 
 
 def _incorporar(
-    almacen: Almacen, ajustes: Configuracion, origen: Archivo, intervalo: Intervalo, ruta: Path,
-    destino: int | None,
+    almacen: Almacen, ajustes: Configuracion, origen: Archivo, piezas: Sequence[Intervalo], ruta: Path,
+    destino: int | None, detalle: str,
 ) -> int:
-    """Indexa el clip y lo mete en el grupo. Devuelve cuál, por si es nuevo."""
-    clip = indexar_uno(almacen, ruta, ajustes.extraccion)
-    grupo = grupos.obtener(almacen, destino) if destino is not None else None
-    vecinos = [f.archivo for f in grupo.fichas] if grupo else []
-    return grupos.agregar(
-        almacen, clip.id, destino, f"recortado de {origen.ruta}, de {_leible(intervalo)}",
-        medir_solo(almacen, ajustes, clip),
-        _relacionar(almacen, ajustes, origen, intervalo, clip, vecinos),
-    )
+    """Indexa el video y lo mete en el grupo. Devuelve cuál, por si es nuevo."""
+    with _sin_dejar_restos(ruta):
+        clip = indexar_uno(almacen, ruta, VIDEO, ajustes.extraccion)
+        grupo = grupos.obtener(almacen, destino) if destino is not None else None
+        vecinos = [f.archivo for f in grupo.fichas if f.archivo.tipo == VIDEO] if grupo else []
+        return grupos.agregar(
+            almacen, clip.id, destino, f"recortado de {origen.ruta}, {detalle}",
+            medir_solo(almacen, ajustes, clip),
+            _relacionar(almacen, ajustes, origen, piezas, clip, vecinos),
+        )
 
 
-def _colocar(provisional: Path, origen: Path, tramo: str) -> Path:
-    base = origen.with_name(f"{origen.stem}_clip_{tramo}.mp4")
+def _colocar(provisional: Path, origen: Path, nombre: str) -> Path:
+    base = origen.with_name(f"{origen.stem}_{nombre}{provisional.suffix}")
     for n in range(1, 1000):
         ruta = base if n == 1 else base.with_stem(f"{base.stem}_{n}")
         try:
@@ -152,37 +309,43 @@ def _colocar(provisional: Path, origen: Path, tramo: str) -> Path:
         provisional.replace(ruta)
         ruta.chmod(origen.stat().st_mode & 0o666)
         return ruta
-    raise ErrorOperacion("Ya hay demasiados clips de esa misma parte.")
+    raise ErrorOperacion("Ya hay demasiados archivos de esa misma parte.")
 
 
-def _en_nombre(segundos: float) -> str:
+def _instante_en_nombre(segundos: float) -> str:
     decimas = round(segundos * 10)
     return f"{decimas // 600:02d}m{decimas % 600 // 10:02d}s{decimas % 10}"
 
 
+def _en_nombre(intervalo: Intervalo) -> str:
+    return "-".join(map(_instante_en_nombre, intervalo))
+
+
+def _instante_leible(segundos: float) -> str:
+    return f"{int(segundos // 60)}:{segundos % 60:04.1f}"
+
+
 def _leible(intervalo: Intervalo) -> str:
-    return " a ".join(f"{int(t // 60)}:{t % 60:04.1f}" for t in intervalo)
+    return " a ".join(map(_instante_leible, intervalo))
 
 
 def _relacionar(
-    almacen: Almacen, ajustes: Configuracion, origen: Archivo, intervalo: Intervalo, clip: Archivo,
-    vecinos: Collection[Archivo],
+    almacen: Almacen, ajustes: Configuracion, origen: Archivo, piezas: Sequence[Intervalo],
+    clip: Archivo, vecinos: Collection[Archivo],
 ) -> list[Relacion]:
-    """Con el original no hay nada que buscar: se sabe qué parte es. De ahí sale lo que comparte con
+    """Con el original no hay nada que buscar: se sabe qué partes son. De ahí sale lo que comparte con
     los que ya se parecían a él; con los demás del grupo se comparan las huellas."""
-    inicio, fin = intervalo
-    largo = clip.metadatos.duracion
-    propio = Segmento(inicio, fin, 0.0, largo, 1.0, 0.0)
+    situadas = _situar(piezas, clip.metadatos.duracion)
+    propios = [Segmento(inicio, fin, b0, b1, 1.0, 0.0) for inicio, fin, b0, b1 in situadas]
     total = max(origen.metadatos.duracion, 0.1)
     relaciones = {origen.id: Relacion(
-        origen.id, clip.id, CONTENIDO, min(1.0, (fin - inicio) / total), 1.0, 0.0, segmentos=[propio],
+        origen.id, clip.id, CONTENIDO, min(1.0, sum(s.duracion for s in propios) / total), 1.0, 0.0,
+        segmentos=propios,
     )}
-    for r in almacen.relaciones(origen.id):
-        r = r if r.a == origen.id else r.invertida()
-        otro = almacen.archivo(r.b)
-        if otro is None or otro.id == clip.id or otro.tipo != VIDEO:
+    for r, otro in _parientes(almacen, origen):
+        if otro.id == clip.id:
             continue
-        heredada = _heredar(r, origen, otro, intervalo, clip, ajustes)
+        heredada = _heredar(r, otro, situadas, clip, ajustes)
         if heredada:
             relaciones[otro.id] = heredada
     firma = almacen.firma(clip.contenido)
@@ -196,26 +359,42 @@ def _relacionar(
     return list(relaciones.values())
 
 
+def _situar(piezas: Sequence[Intervalo], duracion: float) -> list[tuple[float, float, float, float]]:
+    """Qué parte del original es cada pieza y dónde ha quedado en el video nuevo."""
+    situadas, hasta = [], 0.0
+    for inicio, fin in piezas:
+        situadas.append((inicio, fin, hasta, hasta + fin - inicio))
+        hasta += fin - inicio
+    # Lo que se ha escrito acaba en un fotograma entero, no en el instante pedido.
+    inicio, fin, desde, _ = situadas[-1]
+    situadas[-1] = (inicio, fin, desde, max(desde, duracion))
+    return situadas
+
+
 def _heredar(
-    r: Relacion, origen: Archivo, otro: Archivo, intervalo: Intervalo, clip: Archivo,
+    r: Relacion, otro: Archivo, situadas: Sequence[tuple[float, float, float, float]], clip: Archivo,
     ajustes: Configuracion,
 ) -> Relacion | None:
-    inicio, fin = intervalo
-    largos = {origen.id: origen.metadatos.duracion, otro.id: otro.metadatos.duracion}
     segmentos = []
-    for s in con_segmentos(r, largos).segmentos:
-        a0, a1 = max(s.a0, inicio), min(s.a1, fin)
-        if a1 - a0 < min(COMUN_MINIMO_S, fin - inicio):
-            continue
-        ritmo = (s.b1 - s.b0) / s.duracion
-        b0, b1 = (s.b0 + (t - s.a0) * ritmo for t in (a0, a1))
-        # Vista desde el otro archivo: el clip es siempre el lado B.
-        segmentos.append(replace(
-            s, a0=b0, a1=b1, b0=a0 - inicio, b1=a1 - inicio, velocidad=1 / s.velocidad,
-        ))
+    for inicio, fin, desde, _ in situadas:
+        for s in r.segmentos:
+            a0, a1 = max(s.a0, inicio), min(s.a1, fin)
+            un_instante = s.duracion <= 0 and inicio <= s.a0 < fin
+            if not un_instante and a1 - a0 < min(COMUN_MINIMO_S, fin - inicio):
+                continue
+            ritmo = 0.0 if un_instante else (s.b1 - s.b0) / s.duracion
+            b0, b1 = (s.b0 + (t - s.a0) * ritmo for t in (a0, a1))
+            # Vista desde el otro archivo: el clip es siempre el lado B.
+            segmentos.append(replace(
+                s, a0=b0, a1=b1, b0=desde + a0 - inicio, b1=desde + a1 - inicio,
+                velocidad=1 / s.velocidad,
+            ))
     segundos = sum(s.b1 - s.b0 for s in segmentos)
     if not segmentos:
         return None
+    if otro.tipo == IMAGEN:
+        parte = min(1.0, segundos / max(clip.metadatos.duracion, 0.1))
+        return Relacion(otro.id, clip.id, CONTENIDO, 1.0, parte, r.distancia, r.espejo, segmentos)
     del_otro = min(1.0, sum(s.duracion for s in segmentos) / max(otro.metadatos.duracion, 0.1))
     del_clip = min(1.0, segundos / max(clip.metadatos.duracion, 0.1))
     tipo = clasificar(del_otro, del_clip, segundos, ajustes.alineacion) or SOLAPADO

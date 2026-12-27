@@ -73,26 +73,29 @@ def test_la_copia_que_mas_cubre_lleva_estrella_aunque_no_sea_la_mejor(indice: Al
     assert not fichas(indice)["a.mp4"].conviene
 
 
-def test_un_video_pasa_a_ser_compilado_y_vuelve(raiz: Path, indice: Almacen):
+def test_solo_la_seccion_compilados_trata_a_un_video_como_tal(raiz: Path, indice: Almacen):
     f = fichas(indice)
-    propio, a = f["suma.mp4"].archivo.id, f["a.mp4"].grupo
-    nuevo = grupos.mover(indice, propio, None)
-    grupo = grupos.obtener(indice, nuevo)
-    assert grupo.de_compilados and not grupo.desactualizado
-    assert not grupos.obtener(indice, a).desactualizado
-    assert cobertura(indice).huecos == 1
-    b = f["b.mp4"].archivo.id
-    grupos.mover(indice, b, nuevo)
-    assert {x.archivo.ruta for x in grupos.obtener(indice, nuevo).fichas} == {"suma.mp4", "b.mp4"}
-    # Un compilado no es fuente de otro.
+    suma, b = f["suma.mp4"].archivo.id, f["b.mp4"].archivo.id
+
+    def en_la_seccion():
+        return {x.archivo.ruta for x in grupos.obtener(indice, COMPILADOS).fichas}
+
+    grupos.mover(indice, b, COMPILADOS)
+    assert en_la_seccion() == {"suma.mp4", "b.mp4"} and not fichas(indice)["a.mp4"].grupo < 0
+    # A los dos se les da el mismo trato: buscar en otros grupos lo que muestran.
     assert [s.clase for s in cobertura(indice).secciones] == [CUBIERTA, HUECO, VACIA, HUECO]
+    assert cobertura(indice, "b.mp4").falta == pytest.approx(8, abs=0.5)
     assert cli.principal(["analizar", str(raiz)]) == 0
-    assert {x.archivo.ruta for x in grupos.obtener(indice, nuevo).fichas} == {"suma.mp4", "b.mp4"}
-    suelto = grupos.mover(indice, b, None)
-    assert grupos.obtener(indice, suelto).de_compilados, "un grupo nuevo hereda la categoría"
-    grupos.mover(indice, b, a)
-    assert not grupos.obtener(indice, a).de_compilados
-    assert fichas(indice)["b.mp4"].motivo == f"estaba en Grupo {suelto}"
+    assert en_la_seccion() == {"suma.mp4", "b.mp4"}
+    # Fuera de ella es un video más, aunque el análisis lo detectara, y sirve de fuente.
+    nuevo = grupos.mover(indice, suma, None)
+    assert grupos.obtener(indice, nuevo).tipo == "video" and grupos.obtener(indice, nuevo).compite
+    assert fichas(indice)["suma.mp4"].motivo == "estaba en Compilados"
+    assert [s.clase for s in cobertura(indice, "b.mp4").secciones] == [HUECO, CUBIERTA, HUECO]
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    assert fichas(indice)["suma.mp4"].grupo == nuevo and en_la_seccion() == {"b.mp4"}
+    grupos.mover_varios(indice, [suma], COMPILADOS)
+    grupos.mover(indice, b, nuevo)
     assert [s.clase for s in cobertura(indice).secciones][:2] == [CUBIERTA, CUBIERTA]
 
 
@@ -108,7 +111,7 @@ def test_en_espera_no_se_compite(indice: Almacen, raiz: Path):
     assert cifras and all(c["marca"] is None and not c["rango"] for c in cifras)
     with pytest.raises(ErrorOperacion, match="en espera"):
         grupos.limpiar(indice, VIDEOS_EN_ESPERA, [])
-    with pytest.raises(ErrorOperacion, match="mismo tipo"):
+    with pytest.raises(ErrorOperacion, match="solo admite imágenes"):
         grupos.mover(indice, f["a.mp4"].archivo.id, IMAGENES_EN_ESPERA)
     with pytest.raises(ErrorOperacion):
         grupos.eliminar(indice, IMAGENES_EN_ESPERA)
@@ -117,8 +120,10 @@ def test_en_espera_no_se_compite(indice: Almacen, raiz: Path):
     shutil.copy(raiz / "b.mp4", raiz / "b_nuevo.mp4")
     assert cli.principal(["analizar", str(raiz)]) == 0
     nuevas = fichas(indice)
-    assert nuevas["b.mp4"].grupo == nuevas["a_baja.mp4"].grupo == VIDEOS_EN_ESPERA
-    assert nuevas["b_nuevo.mp4"].grupo > 0, "los grupos fijos no atraen a sus copias"
+    assert nuevas["a_baja.mp4"].grupo == VIDEOS_EN_ESPERA, "alguien la llevó"
+    assert nuevas["a.mp4"].grupo > 0, "los grupos fijos no atraen a sus copias"
+    # B estaba ahí porque no era de ningún grupo. Ahora tiene una copia.
+    assert nuevas["b.mp4"].grupo == nuevas["b_nuevo.mp4"].grupo > 0
 
 
 def test_lo_que_espera_no_forma_una_familia_al_exportar(dataset: Path, almacen: Almacen, tmp_path: Path):

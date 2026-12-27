@@ -1,8 +1,11 @@
-"""Coloca los videos de un grupo en una línea de tiempo común, para verlos coordinados."""
+"""Coloca los videos de un grupo en una línea de tiempo común, para verlos coordinados.
+
+Las imágenes ocupan un solo instante: el del fotograma del que salieron.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from tamiz.alineacion import IDENTICO, Relacion, Segmento
@@ -25,7 +28,8 @@ class Tramo:
 
     @property
     def escala(self) -> float:
-        return (self.fin - self.inicio) / (self.hasta - self.desde)
+        largo = self.hasta - self.desde
+        return (self.fin - self.inicio) / largo if largo else 1.0
 
     def situar(self, t: float) -> float:
         return self.inicio + (t - self.desde) * self.escala
@@ -88,6 +92,43 @@ def ordenar_pistas(duraciones: Mapping[int, float], relaciones: Sequence[Relacio
             ),
         )
     return pistas
+
+
+def situar_imagenes(
+    imagenes: Collection[int], pistas: Sequence[Pista], relaciones: Sequence[Relacion]
+) -> list[Pista]:
+    """Una pista de un instante por imagen: donde la muestra un video o, si no, donde esté otra igual."""
+    vinculos: dict[int, list[Relacion]] = {n: [] for n in imagenes}
+    for r in sorted(relaciones, key=lambda r: r.distancia):
+        for x in (r, r.invertida()):
+            if x.a in vinculos:
+                vinculos[x.a].append(x)
+    colocadas = {p.archivo: p for p in pistas}
+    propias: dict[int, Pista] = {}
+    # Primero las que tienen video. Las demás heredan el sitio de su copia, y esta de la suya.
+    avanza = True
+    while avanza:
+        avanza = False
+        for n in vinculos.keys() - propias.keys():
+            apoyos = [(r, colocadas[r.b]) for r in vinculos[n] if r.b in colocadas]
+            if not apoyos:
+                continue
+            r, apoyo = min(apoyos, key=lambda x: (not x[1].alineada, x[0].distancia))
+            # Si el video la enseña un rato, en mitad de él.
+            t = r.instantes(1)[0][1] if r.segmentos else apoyo.tramos[0].desde
+            instante = apoyo.situar(t)
+            instante = apoyo.fin if instante is None else instante
+            propias[n] = Pista(
+                n, [Tramo(0.0, 0.0, instante, instante)], apoyo.espejo != r.espejo, apoyo.alineada
+            )
+            avanza = True
+        colocadas |= propias
+    sueltas = [
+        Pista(n, [Tramo(0.0, 0.0, 0.0, 0.0)], alineada=False) for n in vinculos.keys() - propias.keys()
+    ]
+    return sorted(
+        [*propias.values(), *sueltas], key=lambda p: (not p.alineada, p.inicio, p.archivo)
+    )
 
 
 def con_segmentos(r: Relacion, duraciones: Mapping[int, float]) -> Relacion:

@@ -137,6 +137,73 @@ def con_compilados_analizado(tmp_path_factory) -> Path:
     return raiz
 
 
+@pytest.fixture(scope="session")
+def con_fotos_analizado(tmp_path_factory) -> Path:
+    """`suma` monta A, una foto fija, B, una foto que se acerca y un plano quieto donde algo se mueve."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("hace falta ffmpeg")
+    raiz = tmp_path_factory.mktemp("fotos")
+    a, b = escena(1), escena(2)
+    fija, cercana, fondo = (lienzo(n)[:720, :1100] for n in (21, 22, 23))
+    reducida = cv2.resize(fija, (ANCHO, ALTO), interpolation=cv2.INTER_AREA)
+    acercada = []
+    for i in range(3 * FPS):
+        parte = 1 - 0.004 * i
+        alto, ancho = round(parte * cercana.shape[0]), round(parte * cercana.shape[1])
+        y, x = (cercana.shape[0] - alto) // 2, (cercana.shape[1] - ancho) // 2
+        trozo = cercana[y : y + alto, x : x + ancho]
+        acercada.append(cv2.resize(trozo, (ANCHO, ALTO), interpolation=cv2.INTER_AREA))
+    quieto = np.stack([cv2.resize(fondo, (ANCHO, ALTO), interpolation=cv2.INTER_AREA)] * 4 * FPS)
+    for i, cuadro in enumerate(quieto):
+        cv2.circle(cuadro, (300 + i, 180), 12, (0, 0, 255), -1)
+    suma = np.concatenate([
+        cortar(a, 1, 6), np.stack([reducida] * 4 * FPS), cortar(b, 2, 7), np.stack(acercada), quieto,
+    ])
+    guardar_video(raiz / "suma.mp4", suma, 22)
+    guardar_video(raiz / "a.mp4", a, 18)
+    guardar_video(raiz / "b.mp4", b, 18)
+    cv2.imwrite(str(raiz / "fija.jpg"), fija)
+    cv2.imwrite(str(raiz / "cercana.png"), cercana)
+    cv2.imwrite(str(raiz / "de_a.png"), a[40])
+    cv2.imwrite(str(raiz / "del_plano.png"), quieto[24])
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    return raiz
+
+
+@pytest.fixture
+def con_fotos(con_fotos_analizado: Path, tmp_path: Path) -> Almacen:
+    destino = tmp_path / "dataset"
+    shutil.copytree(con_fotos_analizado, destino)
+    return Almacen(destino)
+
+
+@pytest.fixture(scope="session")
+def con_fotogramas_analizado(tmp_path_factory) -> Path:
+    """Imágenes sacadas de un video, junto a otras que no lo son."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("hace falta ffmpeg")
+    raiz = tmp_path_factory.mktemp("fotogramas")
+    a, b = escena(1), escena(2)
+    guardar_video(raiz / "a.mp4", a, 18)
+    guardar_video(raiz / "a_baja.mp4", a, 28, "scale=400:-2")
+    guardar_video(raiz / "b.mp4", b, 18)
+    # El fotograma 40 es el segundo 3,33, que no cae en ninguna muestra de las huellas.
+    cv2.imwrite(str(raiz / "captura.png"), a[40])
+    reducida = cv2.resize(a[40], (320, 180), interpolation=cv2.INTER_AREA)
+    cv2.imwrite(str(raiz / "captura_baja.jpg"), reducida)
+    cv2.imwrite(str(raiz / "de_b.jpg"), cv2.flip(b[70], 1))
+    cv2.imwrite(str(raiz / "ajena.jpg"), lienzo(10)[:480, :800])
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    return raiz
+
+
+@pytest.fixture
+def mixto(con_fotogramas_analizado: Path, tmp_path: Path) -> Almacen:
+    destino = tmp_path / "dataset"
+    shutil.copytree(con_fotogramas_analizado, destino)
+    return Almacen(destino)
+
+
 @pytest.fixture
 def raiz(con_compilados_analizado: Path, tmp_path: Path) -> Path:
     destino = tmp_path / "dataset"

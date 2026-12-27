@@ -1,10 +1,12 @@
-/* Recortar clips de un compilado: la última pista de su línea de tiempo.
+/* Recortar un compilado: la última pista de su línea de tiempo.
 
    Muestra todas las secciones, cubiertas o no, y encima los intervalos elegidos. Pulsar una sección la
    elige, arrastrar en un hueco traza un intervalo libre y sus asas lo ajustan; cerca de un borde se
    pegan solas. Dentro de la pista, el intervalo se mueve; si se saca de ella, viaja como cualquier
    archivo y al soltarlo en un grupo se crea el clip. Todo se puede hacer también desde los campos y
-   los botones de abajo, sin ratón. */
+   los botones de abajo, sin ratón.
+
+   Con lo elegido se puede hacer lo contrario: una copia del compilado sin esas partes. */
 
 import { iniciarViaje, seguirPuntero } from "./arrastre.js";
 import { $, crear } from "./comun.js";
@@ -27,8 +29,8 @@ let linea = null;
 let cabecera = null;
 
 /* `herramientas` son las de la línea de tiempo: { ubicar, colorear, ventana, posicion, irA, reproducir,
-   describir(seccion), crearClips(archivo, intervalos, destino) }. Si es el mismo compilado tras un
-   cambio, siguen los intervalos. */
+   describir(seccion), crearClips(archivo, intervalos, destino), quitarPartes(archivo, intervalos) }. Si
+   es el mismo compilado tras un cambio, siguen los intervalos. */
 export function pistaDeRecorte(compilado, herramientas) {
   const previos = c?.id === compilado.id ? intervalos : [];
   c = compilado;
@@ -43,7 +45,7 @@ export function pistaDeRecorte(compilado, herramientas) {
   cabecera = crear("small");
   const nodo = crear("div", { className: "carril recorte" },
     crear("div", { className: "cabeza" },
-      crear("span", { className: "nombre", textContent: "Recortar clips" }), cabecera), via);
+      crear("span", { className: "nombre", textContent: "Recortar" }), cabecera), via);
   intervalos = [];
   actual = null;
   for (const { inicio, fin } of previos) anadir(inicio, fin);
@@ -127,7 +129,8 @@ function refrescar() {
   }
   $("recorte-duracion").textContent = actual ? `${(actual.fin - actual.inicio).toFixed(1)} s` : "";
   $("recorte-reproducir").disabled = $("recorte-quitar").disabled = !n;
-  $("recorte-crear").disabled = !n || creando;
+  $("recorte-crear").disabled = $("recorte-eliminar").disabled = !n || creando;
+  $("recorte-eliminar").textContent = n > 1 ? `Eliminar ${n} partes` : "Eliminar del video";
   $("recorte-crear").textContent = creando ? "Creando…" : n > 1 ? `Crear ${n} clips` : "Crear clip";
 }
 
@@ -265,7 +268,7 @@ function mover(e, x) {
         [x.inicio, x.fin] = [previo, previo + largo];
         refrescar();
         viaje = iniciarViaje({
-          imagen: c.archivo.miniatura, tipo: "video", alAbierto: true,
+          imagen: c.archivo.miniatura, tipos: ["video"], alAbierto: true,
           texto: intervalos.length > 1 ? `${intervalos.length} clips` : `Clip de ${largo.toFixed(1)} s`,
         });
       }
@@ -350,12 +353,16 @@ $("recorte-quitar").onclick = () => {
   refrescar();
 };
 $("recorte-crear").onclick = () => crearClips($("recorte-destino").value);
+$("recorte-eliminar").onclick = () => usarIntervalos(h.quitarPartes);
 
-async function crearClips(destino) {
+const crearClips = (destino) => usarIntervalos((...datos) => h.crearClips(...datos, destino));
+
+/* `hacer(archivo, intervalos)` crea archivos con ellos y dice si ha salido bien. */
+async function usarIntervalos(hacer) {
   const deQuien = c;
   creando = true;
   refrescar();
-  const hecho = await h.crearClips(c.archivo, enOrden().map((x) => [x.inicio, x.fin]), destino);
+  const hecho = await hacer(c.archivo, enOrden().map((x) => [x.inicio, x.fin]));
   creando = false;
   // Mientras tanto se puede haber pasado a otro.
   if (!c) return;

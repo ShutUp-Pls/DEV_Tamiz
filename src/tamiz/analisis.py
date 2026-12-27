@@ -18,21 +18,32 @@ from tqdm import tqdm
 
 from tamiz import calidad, geometria, grupos, registro
 from tamiz.agrupacion import Agrupacion, agrupar, es_debil
-from tamiz.alineacion import IDENTICO, Relacion, relacionar
+from tamiz.alineacion import FOTO_MINIMA_S, IDENTICO, Relacion, Segmento, relacionar
 from tamiz.almacen import COMPILADOS, Almacen, Archivo
-from tamiz.calidad import Medicion, Prueba
+from tamiz.calidad import Medicion, Prueba, quitar_bandas
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR, DESCARTAR, SIN_COPIAS, Miembro, Veredicto, decidir
 from tamiz.errores import ErrorConfiguracion, ErrorMedio
 from tamiz.huellas import COMPLETO, REGIONES, Firma, distancia
 from tamiz.indexado import firmar, receta, recorrer
-from tamiz.medios import VIDEO, detectar_tipo, fps_reales, leer_fotogramas
+from tamiz.medios import IMAGEN, VIDEO, detectar_tipo, fps_reales, leer_fotograma, leer_fotogramas
 
 DISTANCIA_PLANTILLA = 6
 LADO_TOMA = 960
 ENCAJE_SOLIDO = 60
 MAX_TOMAS = 256
+MARGEN_AL_AFINAR_S = 0.4
+FPS_AL_AFINAR = 30.0
+ANCHO_AL_AFINAR = 256
+CORRELACION_CLARA = 0.8
+PASO_DE_FOTO_S = 0.25
+MARGEN_DE_FOTO_S = 3.0
+"""Cuánto se mira a cada lado de donde las huellas ven la foto: si se acerca, dejan de reconocerla."""
+MAX_FOTOGRAMAS_DE_FOTO = 96
+ANCHO_DE_FOTO = 320
+HILOS_DE_FOTOS = 8
+VIDEOS_POR_IMAGEN = 8
 HILOS = max(2, (os.cpu_count() or 4) - 2)
 _log = registro.obtener("analisis")
 
@@ -166,10 +177,10 @@ class Analizador:
         }
 
     def _compilados_a_mano(self) -> set[int]:
-        dedicados, fijos = self.almacen.grupos_de_compilados(), self.almacen.miembros()
+        fijos = self.almacen.miembros()
         return {
             i for i, a in enumerate(self.archivos)
-            if any(fijos.get(x.id) in dedicados for x in (a, *self.copias[i]))
+            if any(fijos.get(x.id) == COMPILADOS for x in (a, *self.copias[i]))
         }
 
     def ruta(self, numero: int) -> Path:
@@ -195,8 +206,9 @@ class Analizador:
         return [listas[t] for t in instantes]
 
     def _preparar(self, numero: int, crudo: np.ndarray) -> Toma:
-        util = calidad.quitar_bandas(crudo, self.firmas[numero].caja)
-        return Toma(geometria.reducir(util, LADO_TOMA), calidad.probar_detalle(util))
+        util = quitar_bandas(crudo, self.firmas[numero].caja)
+        bordes = calidad.trazar_bordes(util)
+        return Toma(geometria.reducir(util, LADO_TOMA), calidad.medir_bordes(bordes), bordes)
 
     def pares_de_tomas(self, relacion: Relacion) -> list[tuple[Toma, Toma]]:
         cantidad = self.configuracion.geometria.fotogramas if relacion.segundos else 1
@@ -215,10 +227,55 @@ class Analizador:
 
     def verificar(self, relacion: Relacion) -> bool:
         """Confirma una relación dudosa mirando los fotogramas originales."""
-        par = (relacion.a, relacion.b)
+        par = (min(relacion.a, relacion.b), max(relacion.a, relacion.b))
         if par not in self._verificadas:
+            # La guardada y no una copia suya vista del otro lado: al comprobarla se afina.
+            relacion = self.relaciones.get(par) or relacion
+            if relacion.es_un_instante:
+                self._afinar(relacion)
             self._verificadas[par] = self._comprobar(relacion)
         return self._verificadas[par]
+
+    def _afinar(self, relacion: Relacion) -> None:
+        """Da con el fotograma exacto del que salió una imagen: las huellas van de cuarto en cuarto.
+
+        Con otro cercano, lo que se mueve parecería un rótulo añadido. Si el video la enseña un rato,
+        cualquiera vale.
+        """
+        s = relacion.segmentos[0]
+        if len(relacion.segmentos) > 1 or max(s.a1 - s.a0, s.b1 - s.b0) > 0:
+            return
+        imagen, video, t = (
+            (relacion.b, relacion.a, s.a0) if self.archivos[relacion.a].tipo == VIDEO
+            else (relacion.a, relacion.b, s.b0)
+        )
+        metadatos = self.archivos[video].metadatos
+        paso = 1 / min(max(metadatos.fps, 4.0), FPS_AL_AFINAR)
+        cuantos = round(MARGEN_AL_AFINAR_S / paso)
+        # Se lee el primer fotograma desde cada instante: medio antes, un redondeo no lo cambia.
+        numeros = (round(t / paso) + i for i in range(-cuantos, cuantos + 1))
+        tiempos = [max(0.0, (n - 0.5) * paso) for n in numeros if n >= 0]
+        tiempos = [x for x in tiempos if x < metadatos.duracion - 0.1] or [t]
+        try:
+            propia = quitar_bandas(
+                leer_fotograma(self.ruta(imagen), IMAGEN), self.firmas[imagen].caja
+            )
+            fotogramas = leer_fotogramas(self.ruta(video), VIDEO, tiempos, ANCHO_AL_AFINAR)
+        except ErrorMedio as error:
+            _log.debug("No se puede afinar: %s", error)
+            return
+        parecidos = [
+            geometria.correlacion(
+                propia, quitar_bandas(f, self.firmas[video].caja), relacion.espejo
+            ) for f in fotogramas
+        ]
+        if max(parecidos) < CORRELACION_CLARA:
+            return  # Está recortada: comparar a marco completo no dice nada.
+        exacto = round(tiempos[int(np.argmax(parecidos))], 3)
+        if imagen == relacion.b:
+            s.a0 = s.a1 = exacto
+        else:
+            s.b0 = s.b1 = exacto
 
     def _comprobar(self, relacion: Relacion) -> bool:
         ajustes = self.configuracion.geometria
@@ -251,6 +308,65 @@ class Analizador:
             return relacion if self.verificar(relacion) else None
         return relacion
 
+    def _situar_fotos(self) -> None:
+        """Da su duración a las imágenes que un video enseña fijas, que antes eran un solo instante.
+
+        Es lo que permite a una foto cubrir su parte de un compilado. Se hace con todos los videos y no
+        solo con los compilados, para que uno llevado a mano a su sección ya sepa qué fotos tiene.
+        """
+        pendientes = [(par, r) for par, r in self.relaciones.items() if r and r.quietos]
+        with ThreadPoolExecutor(HILOS_DE_FOTOS) as hilos:
+            encontrados = hilos.map(self._ratos_de_foto, [r for _, r in pendientes])
+            for (par, r), segmentos in zip(pendientes, encontrados, strict=True):
+                if not segmentos:
+                    continue
+                video = r.a if self.archivos[r.a].tipo == VIDEO else r.b
+                total = max(self.archivos[video].metadatos.duracion, 0.1)
+                parte = min(1.0, sum(max(s.a1 - s.a0, s.b1 - s.b0) for s in segmentos) / total)
+                coberturas = (parte, 1.0) if video == r.a else (1.0, parte)
+                self.relaciones[par] = Relacion(
+                    r.a, r.b, r.tipo, *coberturas, r.distancia, r.espejo, segmentos, r.recorte
+                )
+                self._verificadas[par] = True
+
+    def _ratos_de_foto(self, r: Relacion) -> list[Segmento]:
+        es_a = self.archivos[r.a].tipo == VIDEO
+        imagen, video = (r.b, r.a) if es_a else (r.a, r.b)
+        duracion = self.archivos[video].metadatos.duracion
+        segmentos: list[Segmento] = []
+
+        def segmento(inicio: float, fin: float) -> Segmento:
+            suyo = Segmento(0.0, 0.0, inicio, fin, 1.0, r.distancia)
+            return suyo.invertido() if es_a else suyo
+
+        try:
+            for inicio, fin in r.quietos:
+                centro = min((inicio + fin) / 2, duracion - 0.1)
+                if any(max(s.a0, s.b0) <= centro <= max(s.a1, s.b1) for s in segmentos):
+                    continue  # Es el mismo rato: las huellas lo habían partido.
+                instante = segmento(centro, centro)
+                if not self._comprobar(replace(r, segmentos=[instante], quietos=[])):
+                    continue
+                antes = max(0.0, inicio - MARGEN_DE_FOTO_S)
+                despues = min(duracion, fin + MARGEN_DE_FOTO_S)
+                paso = max(PASO_DE_FOTO_S, (despues - antes) / MAX_FOTOGRAMAS_DE_FOTO)
+                tiempos = [t for t in np.arange(antes + paso / 2, despues, paso).tolist()
+                           if t < duracion - 0.05] or [centro]
+                foto = quitar_bandas(leer_fotograma(self.ruta(imagen), IMAGEN), self.firmas[imagen].caja)
+                fotogramas = leer_fotogramas(self.ruta(video), VIDEO, tiempos, ANCHO_DE_FOTO)
+                medio = int(np.argmin([abs(t - centro) for t in tiempos]))
+                i, j = geometria.rato_fijo(
+                    foto, fotogramas, medio, r.espejo, self.configuracion.geometria
+                )
+                # Cada muestra habla de medio paso a cada lado.
+                desde = tiempos[i] - paso / 2
+                hasta = duracion if tiempos[j] + paso > duracion else tiempos[j] + paso / 2
+                if hasta - desde >= FOTO_MINIMA_S:
+                    segmentos.append(segmento(desde, hasta))
+        except ErrorMedio as error:
+            _log.debug("No se puede situar la foto: %s", error)
+        return sorted(segmentos, key=lambda s: s.a0 + s.b0)
+
     def _resolver(self, agrupacion: Agrupacion) -> Resumen:
         multiples = [g for g in agrupacion.grupos if len(g) > 1]
         with ThreadPoolExecutor(HILOS) as hilos:
@@ -271,6 +387,7 @@ class Analizador:
                 resultado = veredictos[tuple(grupo)]
             filas += self._filas(COMPILADOS if compilado else next(numeros), resultado)
         filas = grupos.respetar(self.almacen, filas)
+        self._situar_fotos()
         self.almacen.guardar_analisis(
             self._relaciones_finales(self._relaciones_firmes(agrupacion)), filas
         )
@@ -300,13 +417,17 @@ class Analizador:
         self.almacen.sellar([(n, sello) for n, sello in sellos if sello in juzgados])
 
     def _relaciones_firmes(self, agrupacion: Agrupacion) -> list[Relacion]:
-        """Descarta las rechazadas y las dudosas que nadie comprobó entre grupos distintos."""
+        """Descarta las rechazadas y las dudosas que nadie comprobó entre grupos distintos.
+
+        El instante de una imagen solo es exacto si se ha comprobado.
+        """
         grupo_de = {n: i for i, grupo in enumerate(agrupacion.grupos) for n in grupo}
         ajustes = self.configuracion.alineacion
         return [
             r for par, r in self.relaciones.items()
             if r is not None and self._verificadas.get(
-                par, grupo_de[r.a] == grupo_de[r.b] or not es_debil(r, ajustes)
+                par, not r.es_un_instante
+                and (grupo_de[r.a] == grupo_de[r.b] or not es_debil(r, ajustes))
             )
         ]
 
@@ -345,10 +466,12 @@ class Analizador:
                 relacionados[a] += 1
                 relacionados[b] += 1
 
-        def valor(n: int) -> tuple[int, float]:
+        def valor(n: int) -> tuple[bool, int, float]:
             m = self.archivos[n].metadatos
             util = float(self.firmas[n].utiles.sum()) / (self.firmas[n].fps or 1.0)
-            return min(relacionados[n], len(grupo) - 1), m.ancho * m.alto * util
+            # Una imagen solo se puede comparar con un instante de cada video.
+            es_video = self.archivos[n].tipo == VIDEO
+            return es_video, min(relacionados[n], len(grupo) - 1), m.ancho * m.alto * util
 
         return max(grupo, key=valor)
 
@@ -357,6 +480,7 @@ class Analizador:
         comparaciones = {
             n: self._comparar(referencia, n) for n in grupo if n != referencia
         }
+        self._situar_imagenes(grupo)
         propias = self._medir_referencia(referencia, list(comparaciones.values()))
         mediciones = {referencia: propias}
         for numero, comparacion in comparaciones.items():
@@ -381,6 +505,14 @@ class Analizador:
 
         veredictos = decidir(miembros, relacionar_miembros, self.configuracion.decision)
         return [(v, mediciones[v.archivo]) for v in veredictos]
+
+    def _situar_imagenes(self, grupo: Sequence[int]) -> None:
+        """Comprueba cada imagen con los videos del grupo que la muestran: si falta uno, queda otro."""
+        for imagen in (n for n in grupo if self.archivos[n].tipo == IMAGEN):
+            conocidas = [self.relaciones.get((min(imagen, n), max(imagen, n))) for n in grupo]
+            suyas = [r for r in conocidas if r and r.es_un_instante]
+            for r in sorted(suyas, key=lambda r: r.distancia)[:VIDEOS_POR_IMAGEN]:
+                self.verificar(r)
 
     def _medir(self, numero: int, tomas: Sequence[Toma]) -> Medicion:
         archivo = self.archivos[numero]
@@ -411,7 +543,9 @@ class Analizador:
             relacion = relacion.invertida()
         ajustes = self.configuracion.geometria
         pares = self.pares_de_tomas(relacion)
-        comparacion = Comparacion([a for a, _ in pares], [b for _, b in pares], relacion.espejo)
+        comparacion = Comparacion(
+            [a for a, _ in pares], [b for _, b in pares], relacion.espejo, relacion.es_un_instante
+        )
         # El encaje entre dos copias no cambia con el tiempo: vale el primero sólido.
         for a, b in pares:
             encaje = geometria.encajar(a.imagen, b.imagen, relacion.espejo, ajustes)
@@ -427,7 +561,15 @@ class Analizador:
         assert c.encaje is not None
         propios = [t.imagen for t in c.propios]
         ajenos = [t.imagen for t in c.ajenos]
-        c.exceso_referencia, c.exceso_miembro = geometria.superposiciones(
+        c.exceso_referencia, c.exceso_miembro, igual = geometria.superposiciones(
+            list(zip(propios, ajenos, strict=True)), c.encaje, espejo
+        )
+        if igual is not None:
+            # El detalle se compara donde las dos muestran lo mismo: un logo es más nítido que la escena.
+            propia, ajena = geometria.en_cada_copia(igual, c.encaje, espejo)
+            c.propios = [t.solo_en(propia) for t in c.propios]
+            c.ajenos = [t.solo_en(ajena) for t in c.ajenos]
+        c.ruido = geometria.diferencia_de_ruido(
             list(zip(propios, ajenos, strict=True)), c.encaje, espejo
         )
         if c.encaje.encuadre_a < 0.95:
@@ -439,26 +581,36 @@ class Analizador:
             c.relleno_miembro = geometria.es_relleno(ajenos, zona)
 
     def _medir_referencia(self, numero: int, comparaciones: Sequence[Comparacion]) -> Medicion:
+        # Un solo fotograma no dice qué se queda quieto: una imagen no juzga al video si hay otro.
+        comparaciones = [c for c in comparaciones if not c.un_instante] or comparaciones
         muestra = next((c.propios for c in comparaciones if c.propios), [])
         medicion = self._medir(numero, muestra)
         medicion.referencia = self.archivos[numero].id
+        medicion.ruido = 0.0
         excesos = sorted((c.exceso_referencia for c in comparaciones if c.encaje), reverse=True)
         if excesos:
             # Una sola discrepante puede ser ella la rara; dos ya señalan a la referencia.
             medicion.superposicion += excesos[1] if len(excesos) > 2 else excesos[0]
-        rellenos = [c.encaje.encuadre_a for c in comparaciones if c.encaje and c.relleno_referencia]
+        rellenos = [c.encaje.encuadre_a for c in comparaciones if c.encaje and c.relleno_referencia
+                    and not c.un_instante]
         if rellenos:
             medicion.relleno = True
             medicion.pixeles *= max(rellenos)
         return medicion
 
     def _medir_miembro(self, numero: int, c: Comparacion, referencia: Medicion) -> Medicion:
-        medicion = self._medir(numero, c.ajenos)
+        # Una escena sin bordes que medir en una de las dos no sirve para compararlas.
+        medibles = [
+            (a, b) for a, b in zip(c.propios, c.ajenos, strict=True)
+            if a.prueba.borde is not None and b.prueba.borde is not None
+        ] or list(zip(c.propios, c.ajenos, strict=True))
+        medicion = self._medir(numero, [b for _, b in medibles])
         medicion.referencia = referencia.referencia
-        if c.propios:
-            misma_escena = float(np.median([t.prueba.escala for t in c.propios]))
+        medicion.ruido = c.ruido
+        if medibles:
+            misma_escena = float(np.median([a.prueba.escala for a, _ in medibles]))
             medicion.ajuste = referencia.detalle / misma_escena
-            medicion.detalle *= medicion.ajuste
+            medicion.detalle = min(1.0, medicion.detalle * medicion.ajuste)
         if c.encaje is None:
             return medicion
         # Si la referencia lleva una marca que este miembro no delata como diferencia,
@@ -560,6 +712,10 @@ def medir_solo(almacen: Almacen, configuracion: Configuracion, archivo: Archivo)
 class Toma:
     imagen: np.ndarray
     prueba: Prueba
+    bordes: calidad.Bordes | None = None
+
+    def solo_en(self, zona: np.ndarray) -> Toma:
+        return replace(self, prueba=calidad.medir_bordes(self.bordes, zona))
 
 
 @dataclass
@@ -569,11 +725,13 @@ class Comparacion:
     propios: list[Toma] = field(default_factory=list)
     ajenos: list[Toma] = field(default_factory=list)
     espejo: bool = False
+    un_instante: bool = False
     encaje: geometria.Encaje | None = None
     exceso_referencia: float = 0.0
     exceso_miembro: float = 0.0
     relleno_referencia: bool = False
     relleno_miembro: bool = False
+    ruido: float | None = None
 
     def cambio_de_tono(self) -> np.ndarray | None:
         if self.encaje is None or min(self.encaje.encuadre_a, self.encaje.encuadre_b) < 0.95:

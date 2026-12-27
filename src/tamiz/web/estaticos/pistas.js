@@ -1,12 +1,15 @@
-/* Pistas: todos los videos del grupo sobre una línea de tiempo común.
+/* Pistas: todos los videos del grupo sobre una línea de tiempo común, y sus imágenes en el instante del
+   que son.
 
    Manda un reloj propio y cada video lo sigue. Ninguno hace de guía, porque cualquiera
    puede empezar tarde, acabar antes o tener un corte. */
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, describir, enLinea, equis, insignias, ocultarGlobo, ordenar, recolocar,
+import { $, alDobleClic, crear, crearImagen, describir, enLinea, equis, insignias, ocultarGlobo, ordenar, recolocar,
   reflejable, rotuloDeConversion } from "./comun.js";
+import { botonFotograma } from "./fotograma.js";
+import { botonParecidos } from "./parecidos.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
 import { deslizador, limitar, marcasDeRegla, minutos, ritmo, situar as situarEn } from "./tiempo.js";
@@ -20,6 +23,7 @@ const DESVIO_GRAVE = 0.3;
 const MARGEN = 0.25;
 const PACIENCIA_MS = 4000;
 // Las demás cifras están en la tarjeta de cálculo.
+const SIN_SITUAR = "no se sabe de qué instante es";
 const EN_LA_PISTA = ["duracion", "resolucion", "fps", "bitrate"];
 
 let pistas = [];
@@ -48,7 +52,7 @@ export function abrirPistas(numero, nuevas, archivos, nuevasAcciones, mantener) 
   const porId = new Map(archivos.map((a) => [a.id, a]));
   pistas = nuevas.map((p, i) => ({ ...p, numero: i + 1, archivo: porId.get(p.id) }));
   enTeles = ordenar([...pistas], colocados.get(grupo));
-  total = Math.max(...pistas.map((p) => p.tramos.at(-1).fin));
+  total = Math.max(...pistas.map((p) => p.tramos.at(-1).fin)) || 1;
   posicion = mantener ? Math.min(posicion, total) : 0;
   $("carriles").replaceChildren(...pistas.map(carril));
   $("pistas").hidden = false;
@@ -89,22 +93,27 @@ export function refrescarCifras() {
 
 const cifrasDe = (p) => enLinea(p.cifras.filter((c) => EN_LA_PISTA.includes(c.clave)));
 const situar = (nodo, inicio, fin, origen = 0, largo = total) => situarEn(nodo, inicio, fin, origen, largo);
-const soltar = (m) => soltarVideo(m.video);
+const soltar = (m) => { if (m.video) soltarVideo(m.video); };
+const esImagen = (p) => p.archivo.tipo === "imagen";
+const instanteDe = (p) => `fotograma en ${minutos(p.tramos[0].inicio)}`;
 
 function carril(p) {
   const { ruta } = p.archivo;
   const corte = ruta.lastIndexOf("/") + 1;
   const rasgos = [];
-  const velocidad = ritmo(p.tramos[0]);
+  const velocidad = esImagen(p) ? 1 : ritmo(p.tramos[0]);
   if (Math.abs(velocidad - 1) > 0.02) rasgos.push(`va a ×${(1 / velocidad).toFixed(2)}`);
   if (p.espejo) rasgos.push("espejo");
-  if (!p.alineada) rasgos.push("sin alinear");
+  if (esImagen(p)) rasgos.push(p.alineada ? instanteDe(p) : SIN_SITUAR);
+  else if (!p.alineada && !p.archivo.enEspera) rasgos.push("sin alinear");
   if (corte) rasgos.push(ruta.slice(0, corte - 1));
   const cabeza = crear("div", { className: "cabeza" },
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,
       crear("small", { textContent: rasgos.join(" · ") })),
     crear("div", { className: "controles" },
-      insignias(p.archivo, acciones.irAUso), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
+      insignias(p.archivo, acciones.irAUso),
+      ...(esImagen(p) ? [] : [botonFotograma(p.archivo, () => instanteEnSuVideo(p))]),
+      botonParecidos(p.archivo), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
     crear("small", { className: "cifras" }, ...cifrasDe(p)));
   cabeza.onpointerenter = () => {
     cabeza.title = [ruta, rasgos.join(" · "), describir(p.archivo), p.archivo.motivo].join("\n");
@@ -112,12 +121,25 @@ function carril(p) {
   arrastrable(cabeza, p.archivo, acciones.trasladar, {
     ...HACIA_OTRO_TELEVISOR, orden: () => pistas.map((x) => x.archivo),
   });
-  const clips = p.tramos.map((x) => situar(crear("div", { className: "clip" },
+  const clips = esImagen(p) ? marcaDeInstante(p) : p.tramos.map((x) => situar(crear("div", { className: "clip" },
     ...p.coincide.filter(([a, b]) => b > x.inicio && a < x.fin).map(([a, b]) => situar(
       crear("div", { className: "coincide" }),
       Math.max(a, x.inicio), Math.min(b, x.fin), x.inicio, x.fin - x.inicio))), x.inicio, x.fin));
   const nodo = crear("div", { className: "carril" }, cabeza, crear("div", { className: "via" }, ...clips));
   return elegible(reflejable(nodo, p.archivo), p.archivo);
+}
+
+/* Dónde está la imagen en la línea. Al pulsarla se va a ese instante, para compararla con los videos. */
+function marcaDeInstante(p) {
+  if (!p.alineada) return [];
+  const { inicio } = p.tramos[0];
+  const marca = crear("button", {
+    type: "button", className: "instante", title: `Ir a ${minutos(inicio)}`,
+    ariaLabel: `Ir al instante de ${p.archivo.ruta}, ${minutos(inicio)}`, onclick: () => irA(inicio),
+  }, crear("img", { src: p.archivo.miniatura, alt: "", draggable: false, loading: "lazy" }));
+  marca.style.left = `${(100 * inicio) / total}%`;
+  marca.classList.toggle("al-final", inicio > total / 2);
+  return [marca];
 }
 
 function pintarCursor() {
@@ -213,12 +235,14 @@ function encajar() {
 function crearMonitor(pista) {
   const conversion = rotuloDeConversion();
   const simbolos = crear("div");
-  const video = crearVideo(pista.id, () => { m.fallo = true; }, conversion.mostrar);
+  const imagen = esImagen(pista) && crearImagen(pista.archivo);
+  const video = imagen ? null : crearVideo(pista.id, () => { m.fallo = true; }, conversion.mostrar);
+  const abrir = imagen ? "abrirla en tu visor de imágenes" : "abrirlo en tu reproductor";
   const aviso = crear("span", { className: "aviso" });
   const numero = crear("span");
   const situacion = crear("small");
   const figura = crear("figure", {},
-    crear("div", { className: "pantalla", title: "Doble clic para abrirlo en tu reproductor" }, video, aviso,
+    crear("div", { className: "pantalla", title: `Doble clic para ${abrir}` }, video ?? imagen, aviso,
       simbolos, conversion.nodo,
       crear("div", { className: "controles" },
         botonCalculo(pista.archivo), equis(pista.archivo, acciones.decidir))),
@@ -229,7 +253,7 @@ function crearMonitor(pista) {
     ...HACIA_OTRO_TELEVISOR, orden: () => enTeles.map((p) => p.archivo),
   });
   const m = {
-    pista, video, aviso, numero, situacion, figura, simbolos,
+    pista, video, medio: video ?? imagen, aviso, numero, situacion, figura, simbolos,
     fallo: false, pedido: null, espera: 0, rezagado: false,
   };
   return m;
@@ -243,8 +267,16 @@ function sintonizar(m, pista) {
   const nuevos = insignias(pista.archivo, acciones.irAUso);
   m.simbolos.replaceWith(nuevos);
   m.simbolos = nuevos;
-  m.video.classList.toggle("espejo", pista.espejo);
+  m.medio.classList.toggle("espejo", pista.espejo);
   return m;
+}
+
+/* Lo que se ve de un video en este momento de la línea, en segundos suyos. Fuera de sus tramos, el
+   borde más cercano. */
+function instanteEnSuVideo({ tramos }) {
+  const lejos = (x) => Math.max(x.inicio - posicion, posicion - x.fin, 0);
+  const x = tramos.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+  return x.desde + (limitar(posicion, x.inicio, x.fin) - x.inicio) * ritmo(x);
 }
 
 function anunciar(m, texto, clase) {
@@ -253,9 +285,15 @@ function anunciar(m, texto, clase) {
   m.aviso.textContent = clase === "apagado" ? texto : "";
 }
 
-/* Deja el monitor donde toca. Devuelve su tramo activo o null si ahora está apagado. */
+/* Deja el monitor donde toca. Devuelve su tramo activo o null si ahora está apagado. Una imagen se ve
+   siempre: solo se dice de qué instante es y si es el que se está viendo. */
 function colocar(m) {
-  const { tramos, coincide } = m.pista;
+  const { tramos, coincide, alineada } = m.pista;
+  if (!m.video) {
+    const aqui = alineada && Math.abs(posicion - tramos[0].inicio) <= MARGEN;
+    anunciar(m, alineada ? instanteDe(m.pista) : SIN_SITUAR, aqui ? "coordinado" : "");
+    return null;
+  }
   if (m.fallo) {
     anunciar(m, "no se ha podido leer este video", "apagado");
     return null;
@@ -309,17 +347,20 @@ function seguir(m, activo) {
   if (video.paused && !video.ended) video.play().catch(() => {});
 }
 
+/* Los que hay que mover, con su tramo. */
+const colocarTodos = () => monitores.map((m) => [m, colocar(m)]).filter(([m]) => m.video);
+
 function latir(ahora) {
   latiendo = monitores.length > 0;
   if (!latiendo) return;
   const paso = Math.min((ahora - anterior) / 1000, 0.25);
   anterior = ahora;
-  let activos = monitores.map((m) => [m, colocar(m)]);
+  let activos = colocarTodos();
   const listos = activos.filter(([m, x]) => x && !preparado(m, ahora)).length === 0;
   if (tocando && listos) {
     posicion = Math.min(total, posicion + paso);
     if (posicion >= total) tocando = false;
-    activos = monitores.map((m) => [m, colocar(m)]);
+    activos = colocarTodos();
   }
   for (const [m, activo] of activos) {
     if (tocando && listos && activo) {
@@ -365,6 +406,6 @@ document.addEventListener("detener", detener);
 
 function detener() {
   tocando = false;
-  for (const m of monitores) m.video.pause();
+  for (const m of monitores) m.video?.pause();
   if (monitores.length) pintarCursor();
 }

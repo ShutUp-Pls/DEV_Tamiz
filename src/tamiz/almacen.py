@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -19,7 +19,7 @@ from tamiz.medios import Metadatos
 VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA, COMPILADOS = -1, -2, -3
 """Los grupos que existen siempre. En negativo no se cruzan con la serie de los demás."""
 
-ESQUEMA = f"""
+ESQUEMA = """
 CREATE TABLE IF NOT EXISTS archivos (
     id INTEGER PRIMARY KEY,
     ruta TEXT NOT NULL UNIQUE,
@@ -73,8 +73,6 @@ CREATE TABLE IF NOT EXISTS miembros (
 );
 CREATE TABLE IF NOT EXISTS fijados (grupo INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS evaluados (grupo INTEGER PRIMARY KEY, sello TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS grupos_de_compilados (grupo INTEGER PRIMARY KEY);
-INSERT OR IGNORE INTO grupos_de_compilados VALUES ({COMPILADOS});
 CREATE TABLE IF NOT EXISTS operaciones (
     id INTEGER PRIMARY KEY,
     lote TEXT NOT NULL,
@@ -155,9 +153,6 @@ class Consultas:
     SELLOS = "SELECT grupo, sello FROM evaluados"
     SELLAR = "INSERT OR REPLACE INTO evaluados VALUES (?, ?)"
     ROMPER_SELLO = "DELETE FROM evaluados WHERE grupo = ?"
-    GRUPOS_DE_COMPILADOS = "SELECT grupo FROM grupos_de_compilados"
-    MARCAR_COMPILADOS = "INSERT OR IGNORE INTO grupos_de_compilados VALUES (?)"
-    DESMARCAR_COMPILADOS = "DELETE FROM grupos_de_compilados WHERE grupo = ?"
     # Los índices anteriores dejaban cada compilado en un grupo propio.
     REUNIR_COMPILADOS = f"""
         UPDATE veredictos SET grupo = {COMPILADOS} WHERE grupo IN (
@@ -165,8 +160,8 @@ class Consultas:
             EXCEPT SELECT grupo FROM ediciones
         )
     """
-    RELACIONES_DE_COMPILADOS = """
-        WITH c AS (SELECT archivo FROM veredictos JOIN grupos_de_compilados USING (grupo))
+    RELACIONES_DE_COMPILADOS = f"""
+        WITH c AS (SELECT archivo FROM veredictos WHERE grupo = {COMPILADOS})
         SELECT * FROM relaciones WHERE a IN c OR b IN c
     """
     FIRMA = "SELECT datos FROM firmas WHERE contenido = ?"
@@ -185,6 +180,7 @@ class Consultas:
     """
     GUARDAR_INCRUSTACION = "INSERT OR REPLACE INTO incrustaciones VALUES (?, ?, ?)"
     INCRUSTACIONES = "SELECT contenido, datos FROM incrustaciones WHERE modelo = ?"
+    INCRUSTACION = f"{INCRUSTACIONES} AND contenido = ?"
 
 
 @dataclass
@@ -239,7 +235,8 @@ class Ficha:
         """Por qué lo necesita un compilado. En los grupos fijos no se compite: ahí no es una razón."""
         if not self.usos or self.grupo < 0:
             return ""
-        return self.usos[0].texto + (f" y de otros {len(self.usos) - 1}" if len(self.usos) > 1 else "")
+        otros = len(self.usos) - 1
+        return self.usos[0].texto + (f" y de otros {otros}" if otros > 1 else " y de otro más" * otros)
 
     @property
     def conviene(self) -> bool:
@@ -429,7 +426,6 @@ class Almacen:
             c.execute(Consultas.BORRAR_EDICION, (grupo,))
             c.execute(Consultas.OLVIDAR_MIEMBROS, (grupo,))
             c.execute(Consultas.SOLTAR, (grupo,))
-            c.execute(Consultas.DESMARCAR_COMPILADOS, (grupo,))
 
     def fijados(self) -> set[int]:
         return {f["grupo"] for f in self._leer(Consultas.FIJADOS)}
@@ -446,13 +442,6 @@ class Almacen:
 
     def romper_sello(self, grupo: int) -> None:
         self._escribir(Consultas.ROMPER_SELLO, [(grupo,)])
-
-    def grupos_de_compilados(self) -> set[int]:
-        return {f["grupo"] for f in self._leer(Consultas.GRUPOS_DE_COMPILADOS)}
-
-    def dedicar_a_compilados(self, grupo: int, si: bool) -> None:
-        consulta = Consultas.MARCAR_COMPILADOS if si else Consultas.DESMARCAR_COMPILADOS
-        self._escribir(consulta, [(grupo,)])
 
     def miembros(self) -> dict[int, int]:
         """Archivo y grupo editado al que pertenece."""
@@ -495,5 +484,10 @@ class Almacen:
     def guardar_incrustacion(self, contenido: str, modelo: str, datos: bytes) -> None:
         self._escribir(Consultas.GUARDAR_INCRUSTACION, [(contenido, modelo, datos)])
 
-    def incrustaciones(self, modelo: str) -> dict[str, bytes]:
-        return {f["contenido"]: f["datos"] for f in self._leer(Consultas.INCRUSTACIONES, modelo)}
+    def incrustaciones(self, modelo: str, de: Collection[str] | None = None) -> dict[str, bytes]:
+        """Las de un modelo: todas, o las de esos contenidos."""
+        if de is not None and len(de) == 1:
+            filas = self._leer(Consultas.INCRUSTACION, modelo, *de)
+        else:
+            filas = self._leer(Consultas.INCRUSTACIONES, modelo)
+        return {f["contenido"]: f["datos"] for f in filas if de is None or f["contenido"] in de}

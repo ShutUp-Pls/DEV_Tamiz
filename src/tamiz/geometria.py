@@ -16,6 +16,23 @@ import numpy as np
 from tamiz.configuracion import Geometria
 
 AREA_MINIMA = 0.002
+RUIDO_DE_TEXTURA = 4.0
+"""Si las dos copias varían más que esto en un sitio, lo que hay ahí es textura."""
+EN_CASI_TODAS = 20
+"""El porcentaje de zonas lisas en las que puede faltar el grano.
+
+Medido con 16 escenas de una película: un original frente a una copia muy comprimida, que ha perdido
+texturas, da menos de 0,5 en la mitad de ellas, y con un grano leve añadido, 1,2. Con la media de todas
+las zonas salían 1,3 y 1,7: no se distinguían.
+"""
+CAMBIO_QUIETO, CAMBIO_SUPERPUESTO = 2.0, 5.0
+"""Niveles de gris que puede cambiar el bloque que más cambia si se está viendo una foto fija.
+
+Medido con una película: una foto recomprimida no pasa de 0,6 y el plano más quieto cambia 5,9 en un
+segundo. Con la foto acercándose despacio hay que superponer los fotogramas: 2,5 frente a 15.
+"""
+FOTO_ENTERA = 0.9
+"""Parte del fotograma que debe estar en la foto para darla por la misma aunque se mueva."""
 
 
 @dataclass
@@ -42,6 +59,13 @@ def _rasgos(gris: np.ndarray) -> tuple[np.ndarray, np.ndarray | None]:
     descriptores = np.sqrt(descriptores / (descriptores.sum(axis=1, keepdims=True) + 1e-7))
     coordenadas = np.array([p.pt for p in puntos], np.float32) / np.array(gris.shape[::-1])
     return coordenadas.astype(np.float32), descriptores.astype(np.float32)
+
+
+def correlacion(a: np.ndarray, b: np.ndarray, espejo: bool) -> float:
+    """Cuánto se parecen dos imágenes con el mismo encuadre, de -1 a 1, tengan el tamaño que tengan."""
+    ga, gb = (cv2.resize(_gris(x), (96, 96), interpolation=cv2.INTER_AREA) for x in (a, b))
+    ga = cv2.flip(ga, 1) if espejo else ga
+    return float(cv2.matchTemplate(ga, gb, cv2.TM_CCOEFF_NORMED)[0, 0])
 
 
 def encajar(a: np.ndarray, b: np.ndarray, espejo: bool, ajustes: Geometria) -> Encaje | None:
@@ -175,8 +199,7 @@ def _superponer(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A y B en grises sobre el lienzo de A, y la máscara de lo que ambos muestran."""
     ancho = int(np.clip(round(alto * a.shape[1] / a.shape[0]), alto // 3, alto * 3))
-    escala = np.diag([ancho, alto, 1.0])
-    directa = (escala @ np.vstack([encaje.matriz, [0, 0, 1]]) @ np.linalg.inv(escala))[:2]
+    directa = _en_pixeles(encaje, (alto, ancho))
     opciones = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
     ga = cv2.resize(_gris(a), (ancho, alto), interpolation=cv2.INTER_AREA)
     ga = cv2.flip(ga, 1) if espejo else ga
@@ -189,10 +212,62 @@ def _superponer(
     return ga, gb, comun.astype(bool)
 
 
+def rato_fijo(
+    foto: np.ndarray, fotogramas: Sequence[np.ndarray], centro: int, espejo: bool, ajustes: Geometria
+) -> tuple[int, int]:
+    """Del primero al último de los fotogramas seguidos, alrededor de `centro`, que son la misma foto.
+
+    Un video quieto también se parece a uno de sus fotogramas, y darlo por visto con una foto perdería
+    lo que se mueve. Por eso se mira el bloque que más cambia, y no la media.
+    """
+    grises = [cv2.GaussianBlur(_gris(f), (0, 0), 1.5) for f in fotogramas]
+    capas: dict[int, tuple[np.ndarray, np.ndarray] | None] = {}
+
+    def superpuesto(i: int) -> tuple[np.ndarray, np.ndarray] | None:
+        if i not in capas:
+            encaje = encajar(foto, fotogramas[i], espejo, ajustes)
+            capas[i] = None
+            if encaje and encaje.encuadre_b >= FOTO_ENTERA:
+                _, gris, comun = _superponer(foto, fotogramas[i], encaje, espejo, 256)
+                capas[i] = cv2.GaussianBlur(gris, (0, 0), 2.0), comun
+        return capas[i]
+
+    def es_la_misma(i: int) -> bool:
+        todo = np.ones(grises[i].shape, bool)
+        if _mayor_cambio(grises[centro], grises[i], todo) <= CAMBIO_QUIETO:
+            return True
+        una, otra = superpuesto(centro), superpuesto(i)
+        if not una or not otra:
+            return False
+        return _mayor_cambio(una[0], otra[0], una[1] & otra[1]) <= CAMBIO_SUPERPUESTO
+
+    primero = ultimo = centro
+    while primero > 0 and es_la_misma(primero - 1):
+        primero -= 1
+    while ultimo + 1 < len(fotogramas) and es_la_misma(ultimo + 1):
+        ultimo += 1
+    return primero, ultimo
+
+
+def _mayor_cambio(a: np.ndarray, b: np.ndarray, donde: np.ndarray, lado: int = 8) -> float:
+    """La diferencia media del bloque que más cambia, sin los que casi no se ven."""
+    alto, ancho = (x // lado for x in a.shape)
+    diferencia = cv2.absdiff(a, b).astype(np.float32) * donde
+
+    def por_bloque(x: np.ndarray) -> np.ndarray:
+        return x[: alto * lado, : ancho * lado].reshape(alto, lado, ancho, lado).sum((1, 3))
+
+    vistos = por_bloque(donde.astype(np.float32))
+    sirven = vistos > lado * lado / 2
+    return float((por_bloque(diferencia)[sirven] / vistos[sirven]).max()) if sirven.any() else np.inf
+
+
 def superposiciones(
     parejas: list[tuple[np.ndarray, np.ndarray]], encaje: Encaje, espejo: bool
-) -> tuple[float, float]:
+) -> tuple[float, float, np.ndarray | None]:
     """Fracción de A y de B ocupada por elementos que la otra copia no tiene.
+
+    Lo último es dónde muestran las dos lo mismo, sobre el lienzo de A; None si apenas hay zona común.
 
     Se comparan bordes, no colores: un filtro o una recompresión altera todo el
     fotograma, mientras que un rótulo cambia los bordes de una zona concreta. Un rótulo
@@ -202,7 +277,7 @@ def superposiciones(
     capas = [_superponer(a, b, encaje, espejo, 360) for a, b in parejas]
     comun = capas[0][2]
     if comun.sum() < 0.05 * comun.size:
-        return 0.0, 0.0
+        return 0.0, 0.0, None
     bordes_a = np.median([_energia_de_bordes(ga) for ga, _, _ in capas], axis=0)
     bordes_b = np.median([_energia_de_bordes(gb) for _, gb, _ in capas], axis=0)
     ganancia = np.median(bordes_a[comun] + 1) / np.median(bordes_b[comun] + 1)
@@ -213,18 +288,90 @@ def superposiciones(
     movimiento_a = np.std([ga.astype(np.float32) for ga, _, _ in capas], axis=0)
     movimiento_b = np.std([gb.astype(np.float32) for _, gb, _ in capas], axis=0)
     areas = [0.0, 0.0]
+    igual = comun.copy()
     cantidad, etiquetas, datos, _ = cv2.connectedComponentsWithStats(mascara)
     for zona in range(1, cantidad):
         area = datos[zona, cv2.CC_STAT_AREA] / comun.sum()
         if area < AREA_MINIMA:
             continue
         dentro = etiquetas == zona
+        igual &= cv2.dilate(dentro.astype(np.uint8), np.ones((15, 15))) == 0
         ma, mb = movimiento_a[dentro].mean(), movimiento_b[dentro].mean()
         if min(ma, mb) < 0.5 * max(ma, mb) and max(ma, mb) > 6:
             areas[0 if ma < mb else 1] += area  # el rótulo es lo que se queda quieto
         else:
             areas[0 if bordes_a[dentro].mean() > bordes_b[dentro].mean() else 1] += area
-    return min(1.0, areas[0]), min(1.0, areas[1])
+    return min(1.0, areas[0]), min(1.0, areas[1]), igual
+
+
+def en_cada_copia(
+    zona: np.ndarray, encaje: Encaje, espejo: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """Una zona del lienzo de A, tal como cae en el fotograma de A y en el de B."""
+    zona = zona.astype(np.uint8)
+    propia = cv2.flip(zona, 1) if espejo else zona
+    ajena = cv2.warpAffine(
+        zona, _en_pixeles(encaje, zona.shape), zona.shape[::-1], flags=cv2.INTER_NEAREST
+    )
+    return propia, ajena
+
+
+def _en_pixeles(encaje: Encaje, forma: tuple[int, ...]) -> np.ndarray:
+    escala = np.diag([forma[1], forma[0], 1.0])
+    return (escala @ np.vstack([encaje.matriz, [0, 0, 1]]) @ np.linalg.inv(escala))[:2]
+
+
+def diferencia_de_ruido(
+    parejas: Sequence[tuple[np.ndarray, np.ndarray]], encaje: Encaje, espejo: bool
+) -> float | None:
+    """Cuánto más varían las zonas lisas de B que las de A, en niveles de gris al cuadrado.
+
+    Es negativo si la del grano es A, y None si no hay zonas lisas que comparar. El grano está en todas:
+    si solo varían algunas, es una textura que la compresión borró de la otra, y no cuenta.
+
+    Cada una se recorta por su lado: superponerlas suavizaría solo la que se deforma, y parecería la más
+    limpia.
+    """
+    valores = []
+    for a, b in parejas:
+        a = cv2.flip(a, 1) if espejo else a
+        zonas = [_recortar(a, encaje, en_a=True), _recortar(b, encaje, en_a=False)]
+        lado = min(480, *(min(z.shape[:2]) for z in zonas))
+        if lado < 120:
+            continue
+        alto, ancho = zonas[0].shape[:2]
+        tamano = (round(lado * ancho / min(alto, ancho)), round(lado * alto / min(alto, ancho)))
+        lisura, energia = zip(*(_por_bloques(z, tamano) for z in zonas), strict=True)
+        relieve = np.maximum(*lisura)
+        lisos = (relieve <= np.percentile(relieve, 40)) & (np.minimum(*energia) < RUIDO_DE_TEXTURA)
+        if lisos.mean() < 0.05:
+            continue
+        diferencias = (energia[1] - energia[0])[lisos]
+        menor, mayor = np.percentile(diferencias, [EN_CASI_TODAS, 100 - EN_CASI_TODAS])
+        valores.append(float(max(menor, 0) + min(mayor, 0)))
+    return float(np.median(valores)) if valores else None
+
+
+def _recortar(imagen: np.ndarray, encaje: Encaje, en_a: bool) -> np.ndarray:
+    """La parte que también se ve en la otra copia, con un margen por si el encaje no es exacto."""
+    zona = zona_comun(encaje.matriz, en_a)
+    (x0, y0), (x1, y1) = np.sort(zona, axis=0)[[1, 2]] + [[0.02, 0.02], [-0.02, -0.02]]
+    alto, ancho = imagen.shape[:2]
+    recorte = imagen[round(y0 * alto) : round(y1 * alto), round(x0 * ancho) : round(x1 * ancho)]
+    return recorte if min(recorte.shape[:2]) else imagen
+
+
+def _por_bloques(imagen: np.ndarray, tamano: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """El relieve de cada bloque visto de lejos, y lo que varía de cerca."""
+    gris = _gris(cv2.resize(imagen, tamano, interpolation=cv2.INTER_AREA)).astype(np.float32)
+    lejos = cv2.GaussianBlur(gris, (0, 0), 3.0)
+    relieve = cv2.magnitude(cv2.Sobel(lejos, cv2.CV_32F, 1, 0), cv2.Sobel(lejos, cv2.CV_32F, 0, 1))
+    cerca = (gris - cv2.GaussianBlur(gris, (0, 0), 1.5)) ** 2
+    rejilla = (tamano[0] // 16, tamano[1] // 16)
+    return (
+        cv2.resize(relieve, rejilla, interpolation=cv2.INTER_AREA),
+        cv2.resize(cerca, rejilla, interpolation=cv2.INTER_AREA),
+    )
 
 
 def _gris(imagen: np.ndarray) -> np.ndarray:

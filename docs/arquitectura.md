@@ -34,22 +34,25 @@ Las relaciones firmes unen directamente. Las dudosas (poco contraste, pocos segu
 
 La confirmación superpone un fotograma sobre otro (SIFT + RANSAC) y compara **lo que se mueve**. Sin ese matiz, dos videos distintos en la misma plantilla pasarían por copias.
 
+Las imágenes se unen al final. Cada una, con sus copias, va al grupo del video que más se le parece y que la geometría confirma. Así una imagen nunca funde dos videos distintos, que es lo que haría una portada o un meme que sale en muchos.
+
 Los compilados se detectan aparte y no unen grupos, tampoco los que alguien señaló a mano. En los prototipos, uno solo fundía todas sus fuentes en un grupo.
 
 ### 5. Calidad (`calidad`, `geometria`)
 
 Todo se mide contra una referencia del grupo y nunca entre contenidos distintos:
 
-- **Detalle**: la menor escala a la que un fotograma se reduce y reconstruye sin pérdida. Delata los reescalados. La varianza del Laplaciano, habitual para esto, premia el ruido, los rótulos y el exceso de enfoque.
+- **Detalle**: cuántos píxeles ocupan los bordes al pasar de un lado a otro, promediando los más nítidos y los típicos. Un reescalado los ensancha tanto como amplía. La primera versión reducía el fotograma y miraba cuánto se perdía al reconstruirlo, y la varianza del Laplaciano, habitual para esto, tiene el mismo defecto: las dos toman el grano por detalle. Entre dos copias solo se comparan los bordes de la zona que muestran igual: un logo es más nítido que la escena y haría ganar a la copia que lo lleva.
+- **Grano**: lo que varía una copia en las zonas que las otras muestran lisas. El grano está en todas; una textura que la otra perdió al comprimirse, solo en algunas. Por eso cuenta lo que se repite en casi todas (percentil 20) y no la media. Resta en la limpieza, y cuenta menos cuanto menos definida esté la otra, porque puede ser textura de verdad que ha perdido.
 - **Rótulos**: bordes que están en una copia y no en la otra, atribuidos a la que los mantiene quietos.
 - **Encuadre**: fracción de la escena visible, sin contar los fondos borrosos de relleno.
-- **Fluidez**: fotogramas únicos por segundo, no los declarados.
+- **Fluidez**: fotogramas únicos por segundo, no los declarados. A una imagen no se le aplica.
 
-La compresión no puntúa. Lo que estropea la imagen ya se nota en el detalle, y lo que no, solo cambia lo que ocupa el archivo. Los índices que la llevaban en la nota se corrigen al leerlos, porque guardan cada parte por separado.
+La compresión no puntúa. Lo que estropea la imagen ya se nota en el detalle, y lo que no, solo cambia lo que ocupa el archivo. El peso no se compara ni se enseña: solo sirve para sumar lo que se libera. Los índices que la llevaban en la nota se corrigen al leerlos, porque guardan cada parte por separado.
 
 ### 6. Decisión (`decision`)
 
-Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad. Si la geometría no confirma que es copia, se conserva, pero no sirve de respaldo para descartar otras.
+Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad. Si la geometría no confirma que es copia, se conserva, pero no sirve de respaldo para descartar otras. Una imagen tampoco respalda a un video.
 
 El resultado es solo una **sugerencia**. Se guarda aparte de lo que alguien marca, que es lo único que mueve archivos o los deja fuera de la exportación.
 
@@ -63,6 +66,8 @@ La web limpia un grupo mandando lo marcado a la papelera del sistema. La petici�
 
 Para ver un grupo de videos coordinado, se parte del más largo y los demás se cuelgan, uno a uno, de quien más segundos comparta con ellos. Así se ordenan también partes que solo se tocan en cadena. Un archivo se parte en dos únicamente si le falta un trozo que otros tienen; nunca se omite ni se repite nada suyo. Si un tramo común no cabe sin solaparse, se queda sin coordinar.
 
+La pista de una imagen es un solo instante: el del fotograma que mejor encaja, buscado alrededor de donde dicen las huellas, que solo tienen cuatro por segundo.
+
 En el navegador manda un reloj propio y cada video lo sigue, porque cualquiera puede empezar tarde o acabar antes. El servidor entrega los videos en trozos de 1 MB: los navegadores solo abren seis conexiones a la vez, y con respuestas largas el séptimo video no arrancaría. Además los pide por el otro nombre local (`localhost` si la página está en `127.0.0.1`, y al revés), que tiene sus propias seis conexiones; si compartieran cola, guardar una decisión mientras se reproduce podría tardar varios segundos.
 
 #### Lo que el navegador no lee (`reproduccion`)
@@ -75,13 +80,15 @@ TS y MPEG no llevan índice y un salto cae entre dos fotogramas clave, donde aú
 
 ### 9. Comparativa (`comparativa`)
 
-Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate en los videos, resolución y peso en las imágenes, y en ambos el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
+Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate entre los videos, y entre todos la resolución, el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
 
 Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo y de ella salió la sugerencia. Se calcula en cada consulta, así que al marcar basta con volver a pedir las cifras; solo si el grupo estaba congelado hay que actualizarlo antes.
 
 ### 10. Grupos editados (`grupos`)
 
 El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
+
+Un archivo solo en un grupo sin editar se enseña en espera. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
 
 Al mover o limpiar se congelan las estadísticas de los grupos afectados. Actualizar las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al actualizar, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
 
@@ -97,13 +104,15 @@ Los tres grupos que existen siempre llevan número negativo, para no cruzarse co
 
 ### 11. Compilados (`compilados`)
 
-Ser un compilado es propio del grupo, no del archivo: basta con moverlo para corregir al análisis, y un grupo nunca mezcla las dos cosas.
+Ningún archivo está etiquetado como compilado. Lo es lo que esté en ese grupo, el único que recibe este trato, y basta con mover un video para corregir al análisis. En cualquier otro grupo es un video como los demás.
 
-La cobertura sale de las relaciones ya guardadas. De cada grupo se toma la copia que más segundos cubre y, después, solo las que añadan al menos uno. Con todas se parte el compilado en secciones; donde coinciden dos fuentes manda la del tramo más largo. Lo que no cubre nadie es un hueco, salvo que dure menos de un segundo o que las huellas digan que ahí no hay imagen.
+La cobertura sale de las relaciones ya guardadas, con videos y con imágenes. De cada grupo se toma la copia que más segundos cubre y, después, solo las que añadan al menos uno. Con todas se parte el compilado en secciones; donde coinciden dos fuentes manda la del tramo más largo. Lo que no cubre nadie es un hueco, salvo que dure menos de un segundo o que las huellas digan que ahí no hay imagen.
 
 A diferencia de las estadísticas de un grupo, esto no se guarda ni se congela: se rehace en cada consulta. Una fuente que se mueve, se marca o va a la papelera deja de cubrir al instante, y el servidor lo vuelve a comprobar antes de disolver nada. Un compilado tampoco sirve de respaldo para descartar un video: dejaría a cada uno dependiendo del otro.
 
 En el navegador manda el video del compilado y la fuente lo sigue. La de la sección siguiente ya está cargada y en su sitio, para que el cambio no se note.
+
+Con una imagen, la relación solo dice en qué instante coincide. El rato que cubre se busca abriendo el compilado alrededor de ese instante (`geometria.rato_fijo`): dura mientras la pantalla siga quieta y siga siendo esa foto. Una foto en movimiento o con texto animado encima no pasa la prueba, y es a propósito: antes un hueco de más que perder algo.
 
 #### Con cuál quedarse (`cotejo`)
 
@@ -112,6 +121,16 @@ Para cada pareja se repite, solo en los segundos comunes, lo que se hace con un 
 #### Clips (`clips`)
 
 Un clip entra en el índice al crearse, con su huella y sus medidas. Sus relaciones no se buscan: se sabe de qué parte del compilado sale, y de ahí se deduce lo que comparte con todo lo que ya se parecía a él. Solo se comparan huellas con los demás videos del grupo de destino. El análisis siguiente las rehace desde cero, como las demás.
+
+Quitar partes es lo mismo al revés: se montan seguidos los trozos que quedan, y cada uno hereda lo suyo con el desfase que le toca.
+
+Un fotograma extraído es un PNG, para no perder nada, y hereda del video la relación con él en ese instante. Se mide como cualquier imagen, pero no lleva nota: aún no se ha comparado con nadie. Si algo falla a medias, el archivo y su fila se retiran.
+
+### 13. Parecidos (`parecidos`)
+
+Ordena los grupos por lo que se parecen a un archivo, sin decidir ni guardar nada sobre ellos. De cada archivo se guarda una descripción pequeña de unos pocos fotogramas: huella, colores, composición y 128 puntos SIFT. Cada grupo vale lo que su archivo más parecido.
+
+Los detalles exigen que los puntos encajen con una misma transformación: sin eso, dos hojas de texto o dos ladrillos cualesquiera se parecerían. El criterio general es, a partes iguales, la prueba más fuerte (huella o detalles) y la media de todas, para que una copia segura gane a varias semejanzas vagas.
 
 ### 12. Explicación (`explicacion`)
 
@@ -124,6 +143,7 @@ Es opcional y nunca decide sola.
 - **Rescate**: SSCD, una red entrenada para detectar copias, propone parejas. La geometría localiza la zona común, se recalculan las huellas dentro de ella y la pareja entra solo si el tiempo se alinea.
 - **Atraer**: afinidad con los tres ejemplos más cercanos. El umbral sale de comparar cada ejemplo con los demás, así que un ejemplo raro no lo arruina.
 - **Clasificar**: reglas en cascada con CLIP.
+- **Lo que aparece**: el criterio de `parecidos` que compara significados, también con CLIP.
 
 ## Exportación sin fugas
 

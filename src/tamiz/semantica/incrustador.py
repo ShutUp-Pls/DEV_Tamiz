@@ -114,9 +114,13 @@ def leer_muestras(ruta: Path, archivo: Archivo, cantidad: int) -> list[np.ndarra
 
 
 def incrustar_archivos(
-    almacen: Almacen, archivos: Iterable[Archivo], red: Red, modelo: str, ajustes: Semantica
+    almacen: Almacen, archivos: Iterable[Archivo], red: Red, modelo: str, ajustes: Semantica,
+    avisar: Callable[[int, int], None] = lambda *_: None,
 ) -> dict[str, np.ndarray]:
-    """Matriz (fotogramas, dimensión) de cada contenido legible."""
+    """Matriz (fotogramas, dimensión) de cada contenido legible.
+
+    `avisar` recibe cuántos van y de cuántos, si hay que calcular alguna.
+    """
     clave = f"{modelo}|{ajustes.fotogramas}"
     por_contenido = {a.contenido: a for a in archivos if not a.error}
     listas = {
@@ -135,6 +139,7 @@ def incrustar_archivos(
     with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) // 2)) as hilos:
         # De 64 en 64: `map` leería todos los archivos por delante de la GPU.
         for i in tqdm(range(0, len(faltan), 64), desc="Incrustando", disable=not faltan):
+            avisar(i, len(faltan))
             tanda = faltan[i : i + 64]
             muestras = list(hilos.map(muestrear, tanda))
             fotogramas = [f for m in muestras for f in m]

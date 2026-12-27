@@ -1,6 +1,11 @@
-"""Qué parte de cada compilado está ya en otros videos, y en cuáles.
+"""Qué parte de cada video de la sección Compilados está ya en otros grupos, y en cuáles.
 
-Un compilado sobra cuando todo lo que muestra está, por separado, en videos que se quedan. Mientras
+Las partes pueden ser videos o fotos: un montaje a veces enseña una imagen fija unos segundos.
+
+Ser compilado no es una propiedad del archivo: aquí llega lo que el análisis supone que es un montaje, o
+lo que alguien trae a mano, y a todo se le da el mismo trato.
+
+Un compilado sobra cuando todo lo que muestra está, por separado, en archivos que se quedan. Mientras
 le falte un trozo, no: puede ser lo único que queda de él.
 
 Todo sale de las relaciones que guardó el análisis y se rehace en cada consulta. Es lo prudente:
@@ -10,21 +15,21 @@ una fuente que se marca o se va a la papelera deja de cubrir en ese mismo moment
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 
-from tamiz.almacen import Almacen, Ficha, Uso
+from tamiz.almacen import COMPILADOS, Almacen, Ficha, Uso
 from tamiz.comparativa import MAYOR, MENOR, bitrate_de, comparar
 from tamiz.decision import CONSERVAR, DESCARTAR
-from tamiz.medios import VIDEO
+from tamiz.medios import IMAGEN
 from tamiz.pistas import Pista, Tramo, con_segmentos
 
 COMPILADO = "compilado"
-"""La categoría de sus grupos. El archivo sigue siendo un video."""
+"""La categoría de la sección. Sus archivos siguen siendo videos."""
 
 JUNTA_S = 1.0
 """Lo que puede quedar entre dos secciones sin contar como contenido: el corte entre ellas y lo que
@@ -39,7 +44,10 @@ Zona = tuple[float, float]
 
 @dataclass
 class Fuente:
-    """Un video que contiene trozos del compilado: `inicio` y `fin` de sus tramos son del compilado."""
+    """Un archivo que contiene trozos del compilado: `inicio` y `fin` de sus tramos son del compilado.
+
+    Si es una imagen, `desde` y `hasta` valen cero: se ve la misma todo el tramo.
+    """
 
     ficha: Ficha
     tramos: list[Tramo]
@@ -128,11 +136,10 @@ def elegir(candidatas: Sequence[Fuente]) -> list[Fuente]:
 
 def completar(almacen: Almacen, fichas: Sequence[Ficha]) -> None:
     """Pone a cada compilado su sugerencia, y señala las copias que necesita alguno."""
-    dedicados = almacen.grupos_de_compilados()
-    propios = [f for f in fichas if f.grupo in dedicados]
+    propios = [f for f in fichas if f.grupo == COMPILADOS]
     if not propios:
         return
-    todas = _reunir_fuentes(almacen, propios, fichas, dedicados)
+    todas = _reunir_fuentes(almacen, propios, fichas)
     vistos: dict[str, Ficha] = {}
     for ficha in propios:
         ficha.representante = False
@@ -143,13 +150,13 @@ def completar(almacen: Almacen, fichas: Sequence[Ficha]) -> None:
         if cobertura.completo:
             cuantos = len(cobertura.fuentes)
             ficha.sugerencia = DESCARTAR
-            ficha.motivo = f"ya está entero en {cuantos} {'video' if cuantos == 1 else 'videos'}"
+            ficha.motivo = f"ya está entero en {cuantos} {'archivo' if cuantos == 1 else 'archivos'}"
         elif gemelo:
             ficha.sugerencia = DESCARTAR
             ficha.motivo = f"copia exacta de {gemelo.archivo.ruta}"
         else:
             ficha.sugerencia = CONSERVAR
-            ficha.motivo = f"{cobertura.falta:.1f} s no están en ningún otro video"
+            ficha.motivo = f"{cobertura.falta:.1f} s no están en ningún otro archivo"
         if not ficha.descartado:
             vistos.setdefault(ficha.archivo.contenido, ficha)
         nombre = Path(ficha.archivo.ruta).name
@@ -164,7 +171,7 @@ def cubrir(
     almacen: Almacen, propios: Sequence[Ficha], fichas: Sequence[Ficha]
 ) -> dict[int, Cobertura]:
     """La cobertura de los compilados `propios`. `fichas` son todas las del dataset."""
-    todas = _reunir_fuentes(almacen, propios, fichas, almacen.grupos_de_compilados())
+    todas = _reunir_fuentes(almacen, propios, fichas)
     coberturas = {
         f.archivo.id: _cubrir(almacen, f, todas[f.archivo.id]) for f in propios
     }
@@ -175,13 +182,16 @@ def cubrir(
 def enfrentar(ficha: Ficha, fuente: Ficha) -> tuple[list[dict], list[dict]]:
     """Resolución, fps y bitrate de los dos, con el color de cuál tiene más.
 
-    Del compilado no se mide el detalle real, así que se dice que es solo lo que declara.
+    Del compilado no se mide el detalle real, así que se dice que es solo lo que declara. Con una imagen
+    solo se puede comparar la resolución.
     """
     m, o = ficha.archivo.metadatos, fuente.archivo.metadatos
     pares = {
         "resolucion": (m.ancho * m.alto, o.ancho * o.alto), "fps": (round(m.fps), round(o.fps)),
         "bitrate": (round(bitrate_de(ficha), -5), round(bitrate_de(fuente), -5)),
     }
+    if fuente.archivo.tipo == IMAGEN:
+        pares = {"resolucion": pares["resolucion"]}
     lados = []
     for lado, x in enumerate((ficha, fuente)):
         n, duracion = x.archivo.id, max(x.archivo.metadatos.duracion, 0.1)
@@ -203,12 +213,12 @@ def enfrentar(ficha: Ficha, fuente: Ficha) -> tuple[list[dict], list[dict]]:
 
 
 def _reunir_fuentes(
-    almacen: Almacen, propios: Iterable[Ficha], fichas: Iterable[Ficha], dedicados: Collection[int]
+    almacen: Almacen, propios: Iterable[Ficha], fichas: Iterable[Ficha]
 ) -> dict[int, list[Fuente]]:
-    """Los videos presentes que comparten algo con cada compilado, estén marcados o no."""
+    """Los archivos presentes que comparten algo con cada compilado, estén marcados o no."""
     normales = {
         f.archivo.id: f for f in fichas
-        if f.presente and f.archivo.tipo == VIDEO and f.grupo not in dedicados
+        if f.presente and f.grupo != COMPILADOS
     }
     duraciones = {f.archivo.id: f.archivo.metadatos.duracion for f in propios}
     fuentes: dict[int, list[Fuente]] = {n: [] for n in duraciones}
@@ -218,9 +228,10 @@ def _reunir_fuentes(
             if r.a not in duraciones or ficha is None:
                 continue
             largo = {r.a: duraciones[r.a], r.b: ficha.archivo.metadatos.duracion}
+            es_imagen = ficha.archivo.tipo == IMAGEN
             tramos = [
                 Tramo(s.b0, s.b1, s.a0, s.a1) for s in con_segmentos(r, largo).segmentos
-                if s.a1 > s.a0 and s.b1 > s.b0
+                if s.a1 > s.a0 and (es_imagen or s.b1 > s.b0)
             ]
             if tramos:
                 fuentes[r.a].append(Fuente(ficha, sorted(tramos, key=lambda x: x.inicio), r.espejo))
@@ -228,7 +239,7 @@ def _reunir_fuentes(
 
 
 def _por_grupo(fuentes: Iterable[Fuente]) -> list[list[Fuente]]:
-    """En los grupos fijos se juntan videos sin relación: ahí cada uno va por su cuenta."""
+    """En los grupos fijos se juntan archivos sin relación: ahí cada uno va por su cuenta."""
     grupos: dict[tuple[int, int], list[Fuente]] = defaultdict(list)
     for f in fuentes:
         grupos[f.ficha.grupo, 0 if f.ficha.grupo > 0 else f.ficha.archivo.id].append(f)
@@ -319,8 +330,7 @@ def _buscar_en_otros(
     almacen: Almacen, coberturas: dict[int, Cobertura], fichas: Iterable[Ficha]
 ) -> None:
     """Un hueco puede salir también en otro compilado: sirve de pista para dar con el original."""
-    dedicados = almacen.grupos_de_compilados()
-    compilados = {f.archivo.id: f for f in fichas if f.grupo in dedicados and f.presente}
+    compilados = {f.archivo.id: f for f in fichas if f.grupo == COMPILADOS and f.presente}
     for relacion in almacen.relaciones_de_compilados():
         for r in (relacion, relacion.invertida()):
             if r.a not in coberturas or r.b not in compilados:

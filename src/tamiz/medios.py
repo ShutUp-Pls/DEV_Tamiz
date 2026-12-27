@@ -144,6 +144,17 @@ def sondear_video(ruta: Path) -> Metadatos:
     )
 
 
+def tiene_sonido(ruta: Path) -> bool:
+    orden = [
+        "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type",
+        "-of", "csv=p=0", f"file:{ruta}",
+    ]
+    try:
+        return bool(subprocess.run(orden, capture_output=True, timeout=60, check=False).stdout.strip())
+    except subprocess.TimeoutExpired as error:
+        raise ErrorMedio("tiempo de lectura agotado") from error
+
+
 def _rotacion(flujo: dict) -> int:
     for dato in flujo.get("side_data_list", []):
         if "rotation" in dato:
@@ -211,8 +222,12 @@ def saltar(ruta: Path, inicio: float) -> tuple[list[str], float]:
     return ["-ss", f"{entrada:.3f}", "-i", f"file:{ruta}"], inicio - entrada
 
 
-def leer_fotogramas(ruta: Path, tipo: str, segundos: Sequence[float]) -> list[np.ndarray]:
-    """Fotogramas BGR a resolución nativa, uno por cada instante (en orden creciente).
+def leer_fotogramas(
+    ruta: Path, tipo: str, segundos: Sequence[float], ancho: int = 0
+) -> list[np.ndarray]:
+    """Fotogramas BGR, uno por cada instante (en orden creciente).
+
+    Van a resolución nativa salvo que se pida otro `ancho`, para leer muchos sin llenar la memoria.
 
     Los instantes cercanos se leen en una sola pasada: buscar cada uno por separado
     obliga a decodificar varias veces desde el mismo fotograma clave.
@@ -224,9 +239,9 @@ def leer_fotogramas(ruta: Path, tipo: str, segundos: Sequence[float]) -> list[np
     tanda: list[float] = []
     for segundo in [*segundos, float("inf")]:
         if tanda and segundo - tanda[-1] > SALTO_RENTABLE_S:
-            leidos = _leer_tanda(ruta, tanda)
+            leidos = _leer_tanda(ruta, tanda, ancho)
             if len(leidos) != len(tanda):
-                leidos = [f for t in tanda for f in _leer_tanda(ruta, [t])]
+                leidos = [f for t in tanda for f in _leer_tanda(ruta, [t], ancho)]
             if len(leidos) != len(tanda):
                 raise ErrorMedio(f"no se pudo leer algún fotograma en {tanda}")
             fotogramas += leidos
@@ -235,7 +250,7 @@ def leer_fotogramas(ruta: Path, tipo: str, segundos: Sequence[float]) -> list[np
     return fotogramas
 
 
-def _leer_tanda(ruta: Path, segundos: Sequence[float]) -> list[np.ndarray]:
+def _leer_tanda(ruta: Path, segundos: Sequence[float], ancho: int) -> list[np.ndarray]:
     inicio = max(0.0, segundos[0])
     entrada, sobra = saltar(ruta, inicio)
     inicio -= sobra
@@ -246,7 +261,7 @@ def _leer_tanda(ruta: Path, segundos: Sequence[float]) -> list[np.ndarray]:
     )
     orden = [
         "ffmpeg", "-v", "error", "-nostdin", "-threads", "1", *entrada,
-        "-map", "0:v:0", "-vf", f"select='{condicion}'",
+        "-map", "0:v:0", "-vf", f"select='{condicion}'" + (f",scale={ancho}:-2" if ancho else ""),
         "-fps_mode", "passthrough", "-frames:v", str(len(segundos)),
         "-f", "image2pipe", "-c:v", "bmp", "-pix_fmt", "bgr24", "-",
     ]

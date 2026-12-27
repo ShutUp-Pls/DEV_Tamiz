@@ -19,6 +19,8 @@ SOLAPADO = "solapado"
 MAX_CELDAS = 6_000_000
 MAX_SEGMENTOS = 8
 SIN_COINCIDENCIA = 64
+FOTO_MINIMA_S = 1.0
+"""Lo que debe durar una imagen fija en un video para contar como parte de él."""
 CONTRASTE_CLARO = 4.0
 
 
@@ -56,6 +58,8 @@ class Relacion:
     espejo: bool = False
     segmentos: list[Segmento] = field(default_factory=list)
     recorte: bool = False
+    quietos: list[tuple[float, float]] = field(default_factory=list)
+    """Entre una imagen y un video, los ratos en los que él podría estar enseñándola fija."""
 
     @property
     def contraste(self) -> float:
@@ -67,15 +71,24 @@ class Relacion:
     def segundos(self) -> float:
         return sum(s.duracion for s in self.segmentos)
 
+    @property
+    def es_un_instante(self) -> bool:
+        """Entre una imagen y un video: comparten un solo fotograma, aunque él lo muestre un rato."""
+        del_otro = sum(s.b1 - s.b0 for s in self.segmentos)
+        return bool(self.segmentos) and min(self.segundos, del_otro) <= 0
+
     def instantes(self, cantidad: int) -> list[tuple[float, float]]:
         """Pares de tiempos equivalentes, repartidos por los tramos comunes.
 
         Los de A caen en múltiplos de medio segundo cuando se puede, para que quien
         compare A con muchos archivos relea siempre los mismos fotogramas.
         """
+        if self.es_un_instante:
+            s = max(self.segmentos, key=lambda s: max(s.a1 - s.a0, s.b1 - s.b0))
+            return [((s.a0 + s.a1) / 2, (s.b0 + s.b1) / 2)]
         total = self.segundos
         if total <= 0:
-            return [(s.a0, s.b0) for s in self.segmentos[:1]] or [(0.0, 0.0)]
+            return [(0.0, 0.0)]
         pares = []
         for objetivo in (np.arange(cantidad) + 0.5) / cantidad * total:
             resto = float(objetivo)
@@ -92,7 +105,7 @@ class Relacion:
         return Relacion(
             self.b, self.a, self.tipo, self.cobertura_b, self.cobertura_a, self.distancia,
             self.espejo, sorted((s.invertido() for s in self.segmentos), key=lambda s: s.a0),
-            self.recorte,
+            self.recorte, self.quietos,
         )
 
 
@@ -342,7 +355,18 @@ def _con_imagen(
     ta, tb = float(i / a.fps if a.fps else 0), float(j / b.fps if b.fps else 0)
     instante = Segmento(ta, ta, tb, tb, 1.0, menor)
     ca, cb = (1.0, 0.0) if a.fps == 0 else (0.0, 1.0)
-    return Relacion(ia, ib, CONTENIDO, ca, cb, menor, espejo, [instante])
+    por_muestra = d.min(axis=0 if a.fps == 0 else 1)
+    quietos = _ratos_parecidos(por_muestra <= ajustes.distancia_imagen, a.fps or b.fps)
+    return Relacion(ia, ib, CONTENIDO, ca, cb, menor, espejo, [instante], quietos=quietos)
+
+
+def _ratos_parecidos(parecidas: np.ndarray, fps: float) -> list[tuple[float, float]]:
+    """Donde el video se parece a la imagen el tiempo suficiente. Un fallo suelto no corta."""
+    nada = np.zeros(len(parecidas), bool)
+    return [
+        (i / fps, (j + 1) / fps) for i, j in _tramos(parecidas, nada, nada, 1)
+        if (j + 1 - i) / fps >= FOTO_MINIMA_S
+    ]
 
 
 def clasificar(ca: float, cb: float, segundos: float, ajustes: Alineacion) -> str | None:

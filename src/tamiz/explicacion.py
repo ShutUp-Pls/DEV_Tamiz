@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from statistics import median
 
 from tamiz import calidad, grupos
 from tamiz.almacen import Almacen, Ficha
@@ -24,7 +25,6 @@ from tamiz.comparativa import (
     texto_bitrate,
     texto_mp,
     texto_pct,
-    texto_peso,
 )
 from tamiz.configuracion import Configuracion
 from tamiz.decision import CONSERVAR
@@ -35,10 +35,11 @@ from tamiz.medios import VIDEO
 RESPALDOS = 3
 BITS_DE_HUELLA = 64
 CUADRO = (
-    "nota", "resolucion", "detalle", "efectivos", "fps", "bitrate", "peso", "duracion", "limpieza",
-    "encuadre",
+    "nota", "resolucion", "detalle", "efectivos", "fps", "bitrate", "duracion", "limpieza", "encuadre",
 )
 """El orden del cuadro: antes lo que más pesa al decidir."""
+ANCHO_VISIBLE = 2.56
+"""Píxeles que ocupa un borde, del 10 al 90 % de su altura, por cada uno de desviación."""
 _TINTE = re.compile("\x02(\\w+)\x1f(.*?)\x03", re.DOTALL)
 
 Cifras = Mapping[str, dict]
@@ -72,8 +73,8 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
             _resolucion(grupo, ficha, del_grupo),
         ]
         if es_video:
-            apartados.append(_fotogramas(ficha, cifras))
-        apartados += [_gasto(ficha, cifras), _limpieza(ficha, ajustes, cifras)]
+            apartados += [_fotogramas(ficha, cifras), _bitrate(ficha, cifras)]
+        apartados.append(_limpieza(ficha, ajustes, cifras))
         if es_video:
             apartados.append(_duracion(ficha, cifras))
     return {
@@ -85,13 +86,13 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
 
 def _sin_comparar(almacen: Almacen, grupo: Grupo, ficha: Ficha, cifras: Cifras) -> dict:
     """Lo que se midió del archivo por sí solo, sin nota ni sugerencia."""
-    avisos = ["Es un compilado: lo que cuenta es qué partes suyas están en otros videos."
+    avisos = ["Está en Compilados: lo que cuenta es qué partes suyas están en otros archivos."
               if grupo.de_compilados else "En este grupo no se compara nada: son sus propias medidas."]
     apartados = []
     if ficha.medicion.pixeles:
-        apartados = [_detalle(almacen, ficha, cifras), _gasto(ficha, cifras)]
+        apartados = [_detalle(almacen, ficha, cifras)]
         if ficha.archivo.tipo == VIDEO:
-            apartados.insert(1, _fotogramas(ficha, cifras))
+            apartados += [_fotogramas(ficha, cifras), _bitrate(ficha, cifras)]
     else:
         avisos += _avisos(grupo, ficha)
     return {
@@ -281,7 +282,7 @@ def _nota(grupo: Grupo, ficha: Ficha, ajustes: Configuracion, cifras: Cifras) ->
             f"({_tinte(texto_pct(m.encuadre), cifras, 'encuadre')}), "
             "para que un recorte no gane por ir ampliado."
         )
-    apartado.tabla = [["Parte", "Cuenta", "Valor", "Peso", "Suma"]] + [
+    apartado.tabla = [["Parte", "Cuenta", "Valor", "Porcentaje", "Suma"]] + [
         [parte, cuenta, limpieza if parte == "Limpieza" else f"{valor:.2f}", texto_pct(peso),
          f"{valor * peso:.3f}"]
         for (parte, cuenta, valor), peso in zip(cuentas, n.pesos, strict=True)
@@ -298,10 +299,12 @@ def _nota(grupo: Grupo, ficha: Ficha, ajustes: Configuracion, cifras: Cifras) ->
 def _detalle(almacen: Almacen, ficha: Ficha, cifras: Cifras) -> Apartado:
     m = ficha.medicion
     detalle = _tinte(texto_pct(m.detalle), cifras, "detalle")
-    sin_ajustar = _tinte_si_es(texto_pct(m.detalle / m.ajuste), cifras, "detalle")
+    medido = median(m.detalles) if m.detalles else m.detalle / m.ajuste
+    sin_ajustar = _tinte_si_es(texto_pct(medido), cifras, "detalle")
     apartado = Apartado("Detalle real", f"{detalle} por lado", [
-        "Se reduce el fotograma, se vuelve a ampliar y se mira cuánto se pierde. La menor escala que "
-        "sobrevive es el detalle que había de verdad: un 540p ampliado a 1080p aguanta hasta el 50 %.",
+        "Se mira cuántos píxeles ocupan los bordes más marcados al pasar de un lado a otro: un 540p "
+        "ampliado a 1080p declara el doble por lado, pero sus bordes ocupan el doble. Ni el grano ni "
+        "los rótulos cuentan como detalle.",
     ])
     if m.prueba:
         medidas = ", ".join(map(texto_pct, m.detalles))
@@ -309,13 +312,14 @@ def _detalle(almacen: Almacen, ficha: Ficha, cifras: Cifras) -> Apartado:
             f"Medido en {len(m.detalles)} fotogramas: {medidas}. Mediana: {sin_ajustar}."
             if len(m.detalles) > 1 else f"Medido en este archivo: {sin_ajustar}."
         )
-        apartado.lineas += _curva(m, apartado, cifras)
+        apartado.lineas.append(_bordes(m, cifras))
         if abs(m.ajuste - 1) >= 0.005:
             referencia = almacen.archivo(m.referencia) if m.referencia else None
             apartado.lineas.append(
                 "Unas escenas tienen más detalle que otras. Se corrige con la referencia del grupo"
                 f"{f' ({referencia.ruta})' if referencia else ''}, medida en las mismas: "
-                f"{sin_ajustar} × {m.ajuste:.2f} = {detalle}."
+                f"{sin_ajustar} × {m.ajuste:.2f} = {detalle}"
+                f"{', que es el máximo' if medido * m.ajuste > 1.005 else ''}."
             )
     util = _zona_util(ficha)
     contenido = m.pixeles / max(1.0, ficha.archivo.metadatos.ancho * ficha.archivo.metadatos.alto * util)
@@ -330,24 +334,14 @@ def _detalle(almacen: Almacen, ficha: Ficha, cifras: Cifras) -> Apartado:
     return apartado
 
 
-def _curva(m: Medicion, apartado: Apartado, cifras: Cifras) -> list[str]:
+def _bordes(m: Medicion, cifras: Cifras) -> str:
     p = m.prueba
-    if not p or not p.errores:
-        return ["Es demasiado pequeña para medirla: se da por buena al 100 %."]
-    apartado.tabla = [["Reducido a", "Error al volver", f"Límite {p.limite:.2f}"]] + [
-        [texto_pct(escala), f"{error:.2f}", "se nota" if error > p.limite else "no se nota"]
-        for escala, error in p.errores
-    ]
-    cual = "La tabla es de esa medida"
-    if len(m.detalles) > 1:
-        cual = "La tabla es del más cercano a la mediana"
-    if p.errores[-1][1] <= p.limite:
-        return [f"{cual}: ni al {texto_pct(p.escala)}, la menor escala que se prueba, "
-                "se nota la pérdida."]
-    previa = p.errores[-2][0] if len(p.errores) > 1 else 1.0
-    return [f"{cual}: el error cruza el límite entre el {texto_pct(previa)} y el "
-            f"{texto_pct(p.errores[-1][0])}, "
-            f"y en proporción sale el {_tinte_si_es(texto_pct(p.escala), cifras, 'detalle')}."]
+    if not p or p.borde is None:
+        return "No tiene bordes marcados que medir: se da por bueno al 100 %."
+    ocupan, nitido = (ANCHO_VISIBLE * max(x, calidad.BORDE_NITIDO) for x in (p.borde, 0.0))
+    cual = "En el más cercano a la mediana" if len(m.detalles) > 1 else "En esa medida"
+    return (f"{cual}, ocupan {ocupan:.1f} píxeles; sin ninguna pérdida serían {nitido:.1f}: "
+            f"{nitido:.1f} / {ocupan:.1f} = {_tinte_si_es(texto_pct(p.escala), cifras, 'detalle')}.")
 
 
 def _resolucion(grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]) -> Apartado:
@@ -390,44 +384,49 @@ def _fotogramas(ficha: Ficha, cifras: Cifras) -> Apartado:
     ])
 
 
-def _gasto(ficha: Ficha, cifras: Cifras) -> Apartado:
-    a, codec = ficha.archivo, ficha.archivo.metadatos.codec
+def _bitrate(ficha: Ficha, cifras: Cifras) -> Apartado:
+    codec, bitrate = ficha.archivo.metadatos.codec, bitrate_de(ficha)
     eficiencia = EFICIENCIA_CODEC.get(codec, 1.0)
-    if a.tipo == VIDEO:
-        clave, titulo, bitrate = "bitrate", "Bitrate", bitrate_de(ficha)
-        resultado = _tinte(texto_bitrate(bitrate), cifras, clave)
-        lineas = [f"El códec {codec} cuenta ×{eficiencia:g} respecto a h264: "
-                  f"rinde como {texto_bitrate(bitrate * eficiencia)}.",
-                  f"Engaña si otra copia con menos bitrate tiene más de {VENTAJA_CLARA} veces su "
-                  "detalle real, o rinde esas veces más por usar un códec mejor."]
-    else:
-        clave, titulo = "peso", "Peso"
-        resultado = f"{_tinte(texto_peso(a.tamano), cifras, clave)} en {codec}"
-        lineas = [f"El formato {codec} cuenta ×{eficiencia:g} respecto a jpg.",
-                  f"Un peso engaña si otra copia más ligera tiene más de {VENTAJA_CLARA} veces su "
-                  "detalle real, o rinde esas veces más por usar un formato mejor."]
-    return Apartado(titulo, resultado, [
-        "Solo informa: no cuenta en la nota.", *lineas, *_conclusion(cifras, clave),
+    return Apartado("Bitrate", _tinte(texto_bitrate(bitrate), cifras, "bitrate"), [
+        "Solo informa: no cuenta en la nota.",
+        f"El códec {codec} cuenta ×{eficiencia:g} respecto a h264: "
+        f"rinde como {texto_bitrate(bitrate * eficiencia)}.",
+        f"Engaña si otra copia con menos bitrate tiene más de {VENTAJA_CLARA} veces su "
+        "detalle real, o rinde esas veces más por usar un códec mejor.",
+        *_conclusion(cifras, "bitrate"),
     ])
+
+
+def _de_grano(m: Medicion, grano: float, parte: float) -> str:
+    if m.ruido is None:
+        return "Grano: no se ha podido comparar con el de otras copias."
+    limites = (f"Por debajo de {calidad.GRANO_INVISIBLE:g} no se nota y desde {calidad.GRANO_MAXIMO:g} "
+               "ya no puede empeorar")
+    return (f"Grano: sus zonas lisas varían {grano:.1f} niveles de gris más que las de copias igual de "
+            f"definidas. {limites}: resta el {_fino(parte)}.")
 
 
 def _limpieza(ficha: Ficha, ajustes: Configuracion, cifras: Cifras) -> Apartado:
     m, tope = ficha.medicion, ajustes.calidad.superposicion_maxima
     bandas = 1 - _zona_util(ficha)
     rotulos = max(0.0, m.superposicion - calidad.PENALIZACION_BANDAS * bandas)
-    limpieza = 0.0 if m.relleno else 1 - min(1.0, m.superposicion / tope)
+    grano = m.nota.grano if m.nota else 0.0
+    por_grano = calidad.parte_de_grano(grano)
+    limpieza = 0.0 if m.relleno else (1 - min(1.0, m.superposicion / tope)) * (1 - por_grano)
     limpia = _tinte(texto_pct(limpieza), cifras, "limpieza")
     encuadre = _tinte(texto_pct(m.encuadre), cifras, "encuadre")
     apartado = Apartado("Limpieza y encuadre", f"{limpia} y {encuadre}", [
         f"Rótulos o marcas que otras copias no llevan: {_fino(rotulos)} de la imagen.",
         f"Bandas alrededor: {_fino(bandas)} de la imagen, que cuenta la décima parte.",
+        _de_grano(m, grano, por_grano),
     ])
     if m.relleno:
         apartado.lineas.append("Rellena el marco con un fondo borroso o fijo: "
                                f"la limpieza queda en el {limpia}.")
     else:
         apartado.lineas.append(
-            f"1 − {_fino(m.superposicion)} / {_fino(tope)} = {limpia}, con mínimo 0."
+            f"(1 − {_fino(m.superposicion)} / {_fino(tope)}) × (1 − {_fino(por_grano)}) = {limpia}, "
+            "con mínimo 0."
         )
     apartado.lineas.append(
         f"Muestra el {encuadre} de la escena que se ve en la referencia del grupo."

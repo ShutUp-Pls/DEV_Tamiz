@@ -84,7 +84,7 @@ def codificar(fuente: Path, inicio: float, dura: float, filtro: str, crf: int, s
 
 
 def generar(fuente: Path, destino: Path, escenas: int, desde: float, dura: float, semilla: int) -> None:
-    """El nombre `NNN_variante` es la verdad: mismo NNN, mismo contenido."""
+    """El nombre `NNN_variante` es la verdad: mismo NNN, mismo contenido. Las imágenes, 500 más."""
     azar = random.Random(semilla)
     destino.mkdir(parents=True)
     tareas: list[tuple] = []
@@ -123,13 +123,17 @@ def generar(fuente: Path, destino: Path, escenas: int, desde: float, dura: float
     sys.stdout.write(f"{len(tareas)} archivos en {destino}\n")
 
 
+def escena(nombre: str) -> int:
+    return int(nombre[:3]) % 500
+
+
 def pares_acertados(prediccion: dict[str, object]) -> dict[str, object]:
     """Precisión y exhaustividad sobre pares; las compilaciones se cuentan aparte."""
     normales = sorted(n for n in prediccion if "compilacion" not in n)
     aciertos = falsos = perdidos = 0
     fallos: dict[str, int] = defaultdict(int)
     for x, y in combinations(normales, 2):
-        real = x[:3] == y[:3]
+        real = escena(x) == escena(y)
         dicho = prediccion[x] == prediccion[y]
         aciertos += real and dicho
         falsos += dicho and not real
@@ -177,7 +181,8 @@ def medir(destino: Path, neuronal: bool) -> None:
     for g in multiples:
         elegidas[next(f for f in g if f.representante).archivo.ruta[4:]] += 1
     descartados = [
-        f.archivo.ruta for f in fichas if "original" in f.archivo.ruta and f.sugerencia == "descartar"
+        f.archivo.ruta for f in fichas
+        if f.archivo.ruta.endswith("original.mp4") and f.sugerencia == "descartar"
     ]
     hallazgo = sum(f.grupo == COMPILADOS for f in fichas if "compilacion" in f.archivo.ruta)
     total = sum("compilacion" in f.archivo.ruta for f in fichas)

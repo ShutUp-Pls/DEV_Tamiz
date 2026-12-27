@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from tamiz.almacen import Almacen
 from tamiz.analisis import medir_par
-from tamiz.calidad import Medicion
+from tamiz.calidad import Medicion, parte_de_grano
 from tamiz.comparativa import FPS_EQUIVALENTES, VENTAJA_CLARA, texto_mp, texto_pct
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorMedio, ErrorOperacion
@@ -18,6 +18,7 @@ from tamiz.pistas import con_segmentos
 
 COMPILADO, FUENTE = "compilado", "fuente"
 ROTULOS_VISIBLES = 0.01
+GRANO_VISIBLE = 0.1
 DIFERENCIA_DE_ENCUADRE = 0.95
 
 
@@ -84,10 +85,13 @@ def _ventajas(uno: Medicion, otro: Medicion) -> list[str]:
         ventajas.append(f"más detalle real ({cuanto})")
     if otro.superposicion - uno.superposicion > ROTULOS_VISIBLES:
         ventajas.append(f"menos rótulos o bandas encima ({texto_pct(otro.superposicion)} en el otro)")
+    de_uno, del_otro = (x.nota.grano if x.nota else 0.0 for x in (uno, otro))
+    if parte_de_grano(del_otro) - parte_de_grano(de_uno) > GRANO_VISIBLE:
+        ventajas.append("menos grano")
     if otro.relleno and not uno.relleno:
         ventajas.append("sin fondo de relleno")
     if otro.encuadre < DIFERENCIA_DE_ENCUADRE * uno.encuadre:
         ventajas.append(f"más encuadre (el otro muestra el {texto_pct(otro.encuadre / uno.encuadre)})")
-    if otro.fps < FPS_EQUIVALENTES * uno.fps:
+    if 0 < otro.fps < FPS_EQUIVALENTES * uno.fps:
         ventajas.append(f"más fluido ({uno.fps:.0f} fps distintos frente a {otro.fps:.0f})")
     return ventajas

@@ -14,7 +14,7 @@ Necesita Python 3.11 o posterior y `ffmpeg`.
 sudo apt install ffmpeg
 uv venv && source .venv/bin/activate
 uv pip install -e .            # lo esencial: funciona en CPU
-uv pip install -e ".[ia]"      # opcional: PyTorch, para --neuronal, atraer y clasificar
+uv pip install -e ".[ia]"      # opcional: PyTorch, para --neuronal, atraer, clasificar y «Lo que aparece»
 uv pip install -e ".[heif]"    # opcional: imágenes HEIC/HEIF
 ```
 
@@ -57,9 +57,9 @@ Se ven en los televisores, en las pistas, en las tarjetas y en la vista previa d
 
 Lo que no lleva ninguno se puede descartar, porque todo lo que muestra ya está en las señaladas, con calidad igual o mejor. Puede haber varias en un grupo: si la copia más nítida está recortada y otra peor muestra la escena entera, se quedan las dos. Lo mismo ocurre con dos fragmentos que se complementan.
 
-La nota de calidad no se fía de la resolución declarada: mide el detalle que hay de verdad (un 480p inflado a 1080p no engaña), los rótulos superpuestos y los fotogramas únicos por segundo. Lo que ocupa o lo comprimido que esté un archivo se enseña, pero no cuenta.
+La nota de calidad no se fía de la resolución declarada: mide cuánto ocupan los bordes al pasar de un lado a otro (un 480p inflado a 1080p no engaña), el grano, los rótulos superpuestos y los fotogramas únicos por segundo. Entre una copia lisa y definida y otra con más píxeles pero granulada, gana la lisa. Lo que pesa un archivo no cuenta ni se enseña: solo aparece al decir cuánto espacio vas a recuperar.
 
-El botón **!** de cada archivo empieza con un cuadro para decidir de un vistazo: sus cifras y, debajo de cada una, la menor y la mayor del grupo. En todas, más es mejor, así que el color siempre dice lo mismo: verde la mayor, rojo la menor y azul las que engañan o parecen peores de lo que son. Después viene el cálculo completo, donde las mismas cifras llevan el mismo color: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps, un bitrate o un peso engañan.
+El botón **!** de cada archivo empieza con un cuadro para decidir de un vistazo: sus cifras y, debajo de cada una, la menor y la mayor del grupo. En todas, más es mejor, así que el color siempre dice lo mismo: verde la mayor, rojo la menor y azul las que engañan o parecen peores de lo que son. Después viene el cálculo completo, donde las mismas cifras llevan el mismo color: de dónde sale el detalle real, cada parte de la nota y por qué una resolución, unos fps o un bitrate engañan.
 
 La menor y la mayor de cada cifra se pueden pulsar: la tarjeta pasa al archivo que la tiene y lo selecciona. La flecha ← vuelve al archivo del que partiste.
 
@@ -72,48 +72,74 @@ Nada sale marcado: por defecto todo se queda. En cada grupo:
 1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar los que sobran» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia señalada de la que dependían otras, antes hay que actualizar el grupo con ↻.
 2. Pulsa «Mover N a la papelera». Solo afecta a ese grupo.
 
-Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Un grupo que se queda con un solo archivo sale de la lista.
+Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Si un grupo se queda con un solo archivo, ese archivo pasa a estar en espera y el grupo sale de la lista, salvo que lo hayas editado o fijado.
 
 Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
 
-La lista de grupos se puede limitar a un tipo y ordenar por número, nombre, archivos o espacio recuperable. La chincheta de cada grupo lo fija arriba, siempre a la vista, sea cual sea el filtro; puedes fijar los que quieras.
+El **buscador** encuentra un grupo por lo que recuerdes de él: su número («162» lo pone el primero), un trozo de su nombre, aunque le falten tildes o tenga una errata, o el nombre de un archivo que contenga. Busca en todos los grupos mientras escribes, e Intro abre el primero. Si ha salido por un archivo, al abrir el grupo se va directo a él.
 
-También puedes crear grupos, renombrarlos y mover archivos entre los del mismo tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados. Seleccionar no marca nada para descartar.
+La lista se puede limitar a los grupos de solo videos, de solo imágenes o con las dos cosas, y ordenar por número, nombre, archivos o espacio recuperable. La chincheta de cada grupo lo fija arriba, siempre a la vista, sea cual sea el filtro; puedes fijar los que quieras.
+
+También puedes crear grupos, renombrarlos y mover archivos entre ellos. En un grupo caben videos e imágenes juntos; solo los tres que existen siempre son de un tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Mayús y las flechas para ir ampliando o encogiendo la selección, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados. Seleccionar no marca nada para descartar.
 
 Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus cifras destacadas, sus pistas y su nota siguen como estaban hasta que pulses ↻ o marques algo en ellos. Los grupos que edites o fijes se respetan en los análisis siguientes.
 
 Los símbolos hablan de los compañeros que tenía cada archivo al analizar. El botón **↻ junto a «Tamiz»** los rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada ni tocar lo marcado. Como tiene que abrirlos, puede tardar; mientras tanto la página queda bloqueada y una barra dice por dónde va.
 
-Hay tres grupos que existen siempre. **Videos en espera** e **Imágenes en espera** sirven para apartar archivos mientras decides: se ven sus medidas, pero no compiten, no llevan sugerencias y no se limpian. El tercero es **Compilados**.
+Hay tres grupos que existen siempre. A **Videos en espera** e **Imágenes en espera** llega solo todo lo que no es de ningún grupo, y también sirven para apartar archivos mientras decides: se ven sus medidas, pero no compiten, no llevan sugerencias y no se limpian. Si en un análisis posterior aparece una copia de algo que llegó solo, forma grupo con ella; lo que apartaste tú se queda. El tercero es **Compilados**.
 
 Los grupos de videos se ven como **pistas**: cada video es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Encima se ven todos los videos, y se reproducen a la vez. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Bajo cada nombre, las cifras que destacan van en color: verde la mayor, rojo la menor y azul las que engañan, como un 1080p con menos detalle real que un 720p. Al pasar el ratón se explica por qué. Si falta el video completo, las partes que se solapan dibujan su recorrido.
+
+Una imagen que es un fotograma de un video va al **grupo de ese video**, aunque esté reducida, recortada o en espejo. Tiene su televisor, siempre encendido, y en su pista, una miniatura en el instante del que salió: al pulsarla, los videos van a ese punto y se pueden comparar. Una imagen nunca basta para descartar un video.
 
 Los formatos que el navegador no sabe leer (HEVC, AVI, WMV, FLV, TS, GIF…) se convierten sobre la marcha con ffmpeg, que lleva los mismos decodificadores que VLC, y se señalan con «convertido». Solo cambia lo que se ve: el archivo y sus medidas son los originales. Lo convertido se guarda en `<dataset>/.tamiz/reproducibles`, hasta 2 GB, y puedes borrarlo cuando quieras.
 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas; si arrastras varios, se colocan juntos a su lado (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
-En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su peso, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+
+### ¿En qué otro grupo encajaría?
+
+El botón de la esquina inferior derecha de cada tarjeta, el de cada pista y el de cada compilado ordenan el panel izquierdo por parecido con ese archivo: primero, el grupo en el que habría entrado de no estar en el suyo. Sirve también con lo que está en espera, para descubrir que sí tenía grupo. Al elegir un grupo se abre por el archivo que más se le parece, y desde el panel se vuelve al orden de siempre.
+
+El menú es el criterio, y solo ofrece los que sirven para ese archivo:
+
+| Criterio | Qué compara |
+|---|---|
+| Parecido general | Todo lo demás a la vez |
+| Lo que aparece | El significado de la escena, aunque sea otra toma. Necesita `.[ia]` |
+| La misma imagen | La huella que usa el análisis para encontrar copias |
+| Los mismos detalles | Objetos, texturas o rótulos que coinciden, aunque esté recortado, ampliado o en espejo |
+| La misma composición | Formas y luces en los mismos sitios |
+| Los mismos colores | La paleta, sin mirar qué se ve |
+
+Solo cambia el orden de la lista: no mueve ni marca nada. La primera vez mira todos los archivos del dataset y puede tardar (medio minuto con 3.300); lo guarda, y después es inmediato.
+
+### Sacar un fotograma de un video
+
+A veces el video es la propia foto, con más calidad que la captura que alguien le hizo. La cámara de cada pista abre el fotograma que se está viendo, a su tamaño original. Puedes recortarlo arrastrando sobre él o guardarlo entero. Sale un PNG junto al video, que no cambia, y cae en «Imágenes en espera» ya medido, como un archivo más del dataset.
 
 ### Compilados
 
-Un compilado monta trozos de varios videos, así que no compite con ninguno. Lo que importa es otra cosa: qué partes suyas están ya en otros grupos. Cuando están todas, sobra.
+Un compilado monta trozos de varios videos, a veces con fotos entre medias, así que no compite con ninguno. Lo que importa es otra cosa: qué partes suyas están ya en otros grupos. Cuando están todas, sobra.
 
-Los que reconoce el análisis caen en el grupo «Compilados». Si se le escapa alguno, arrástralo hasta allí; si se equivoca, arrástralo a un grupo de videos. También puedes repartirlos en grupos propios.
+Los que reconoce el análisis caen en el grupo «Compilados». Si se le escapa alguno, arrástralo hasta allí; si se equivoca, arrástralo a cualquier otro. Esa sección es lo único que los distingue: todo video que esté en ella se mira igual, buscando qué grupos tienen sus partes, y fuera de ella es un video más.
 
 Cada compilado es una línea de tiempo partida en secciones:
 
 - Cada sección lleva la letra y el color del grupo que ya la tiene. Lo rayado en rojo no lo tiene nadie, y se dice si también sale en otro compilado.
 - Al pulsar una sección se reproduce junto a la copia que la cubre, las dos en el mismo instante. «Hueco ›» salta a lo que falta.
-- Debajo hay una fila por cada video que aporta algo. Su nombre abre el grupo.
+- Una foto que sale quieta un rato cubre ese rato, si su imagen está en algún grupo.
+- Debajo hay una fila por cada archivo que aporta algo. Su nombre abre el grupo.
 - Ctrl y la rueda, o los botones − y ＋, acercan la línea para trabajar con detalle.
 
 Encima de los dos videos, una ★ dice **con cuál se quedaría Tamiz** en esa parte, y el ratón encima, por qué. Los compara solo en los segundos que comparten, con la misma nota que a las copias de un grupo. Es una opinión: no marca nada para descartar.
 
 De cada grupo se elige la copia que más cubre, y esa lleva siempre el símbolo de la película, aunque otra tenga mejor nota: con la más completa hacen falta menos piezas para reunir el compilado entero. Si dos cubren lo mismo, gana la de mejor calidad.
 
-Se sugiere disolver un compilado solo cuando está **entero** en otros videos. Con un 90 % no basta, y lo que marques para descartar deja de contar como fuente en ese momento. No cuentan como hueco los fundidos ni los cortes de menos de un segundo.
+Se sugiere disolver un compilado solo cuando está **entero** en otros archivos. Con un 90 % no basta, y lo que marques para descartar deja de contar como fuente en ese momento. No cuentan como hueco los fundidos ni los cortes de menos de un segundo.
 
-#### Sacar clips
+#### Sacar clips y quitar partes
 
 La última pista, «Recortar clips», muestra todas las secciones, cubiertas o no. Para elegir qué recortar:
 
@@ -122,9 +148,11 @@ La última pista, «Recortar clips», muestra todas las secciones, cubiertas o n
 - Ajusta los bordes con las asas, que se pegan a los de las secciones (Alt o la casilla «Imán» lo evitan), escribiendo los tiempos o con «Aquí», que usa el instante que se está viendo.
 - Con el teclado, sobre un asa o el intervalo: flechas para 0,1 s, con Mayús 1 s; AvPág y RePág van al borde siguiente y anterior; Intro lo reproduce y Supr lo quita.
 
-Después saca el intervalo de la pista y suéltalo en un grupo: «Videos en espera», cualquiera de videos, uno de compilados o «Nuevo grupo». También puedes elegirlo abajo y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
+Después saca el intervalo de la pista y suéltalo en un grupo: cualquiera menos «Imágenes en espera», o «Nuevo grupo». También puedes elegirlo abajo y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
 
 El clip es un MP4 nuevo junto al compilado, que no cambia, y lleva en el nombre los tiempos de los que sale. Se recodifica con una calidad muy alta, porque es la única forma de cortar en el fotograma exacto. Cuenta desde ese momento: si era lo que le faltaba al compilado, ya se puede disolver.
+
+Con la misma selección puedes hacer lo contrario: **«Eliminar del video»** crea otro sin esas partes. Así te quedas solo con lo que ningún grupo tiene: si sobra del segundo 3 al 7, selecciónalo y elimínalo. El resultado cae en «Videos en espera» y sigue relacionado con el compilado, que no se toca. Desde ahí, arrástralo a donde quieras.
 
 ## Resultados medidos
 
@@ -139,11 +167,12 @@ El clip es un MP4 nuevo junto al compilado, que no cambia, y lleva en el nombre 
 
 ¹ Solo admite video, así que se mide solo con los videos.
 
-En un i7-11800H, el banco 1 tarda unos 13 s en indexarse y 46 s en analizarse. Buscar coincidencias entre 4.000 videos cortos (con huellas sintéticas) lleva unos 8 s. El coste que manda es decodificar, y crece en proporción a las horas de video.
+En un i7-11800H, el banco 1 tarda unos 13 s en indexarse y 2 minutos en analizarse, buscando también de qué video sale cada imagen. Buscar coincidencias entre 4.000 videos cortos (con huellas sintéticas) lleva unos 8 s. El coste que manda es decodificar, y crece en proporción a las horas de video.
 
 Ten en cuenta al leer la tabla:
 
 - Todas las escenas salen de una sola película (*Tears of Steel*) y las variantes son artificiales. Un dataset real traerá casos peores; revisa una muestra antes de confirmar.
+- La tabla es de antes de que las imágenes se agruparan con los videos, y no cuenta esas parejas. `banco.py` ya las cuenta: con los bancos 1 y 2 generados de nuevo desde una copia a 720p sale P 1,000 en los dos y E 0,922 y 0,829. Entre archivos del mismo tipo, lo que se escapa son zooms fuertes; entre imagen y video, además, fotogramas que no se llegan a reconocer.
 - Sin `--neuronal` se pierden los recortes que dejan alrededor de la mitad del ancho o menos.
 - `--neuronal` tardó unas cinco veces más en analizar el banco 3.
 
@@ -177,9 +206,14 @@ En cada nivel gana la primera regla que se cumple. CLIP funciona mejor con frase
 ## Límites conocidos
 
 - Un filtro de color o un espejo solo se detecta como alteración si la mayoría de las copias no lo lleva.
+- El grano se mide por comparación con las otras copias. Si es leve, o si la escena ya era suave o granulada de origen, la copia con más píxeles puede seguir por delante.
+- El grano se mide en casi todas las zonas lisas a la vez, para no confundirlo con una textura. En una escena con mucho desenfoque de movimiento, una copia muy comprimida todavía puede quedar por delante del original.
+- Una imagen que aparece en varios videos sin relación entre sí va solo con el más parecido.
+- Una imagen sacada en pleno movimiento rápido puede quedarse en «Imágenes en espera», porque de cada video se guardan cuatro huellas por segundo. En el banco de pruebas se reunieron con su video las de 29 de 32 escenas. Las demás, arrástralas a su grupo.
 - Dos cortes distintos de una misma toma fija, sin nada que se mueva, son indistinguibles.
 - Las pistas se alinean con huellas tomadas cada cuarto de segundo, así que entre dos copias puede quedar un desfase de una o dos décimas.
-- Para reconocer solo un compilado hacen falta al menos dos de sus fuentes en el dataset, y que no tengan nada en común. Los demás hay que arrastrarlos a «Compilados».
+- Para reconocer solo un compilado hacen falta al menos dos de sus fuentes en el dataset, y que no tengan nada en común. Las fotos cubren partes de un compilado, pero no cuentan para reconocerlo. Los demás hay que arrastrarlos a «Compilados».
+- Una foto que en el compilado lleva texto animado encima, o que se acerca o se desplaza, queda como hueco.
 - La presentación o la despedida de un compilado cuentan como contenido: si nadie más las tiene, no se ofrece disolverlo. Puedes marcarlo tú; antes de moverlo se avisa de que se pierde algo.
 - Saltar a un punto nuevo de un video convertido tarda alrededor de un segundo; una vez convertido, es inmediato.
 - El audio no se compara: dos doblajes del mismo video se consideran copias.

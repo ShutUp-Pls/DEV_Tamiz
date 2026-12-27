@@ -8,8 +8,13 @@ depende del grupo (pistas, cifras que destacan, nota) se congela como estaba has
 pide actualizarlo. Las razones para conservar cada uno sí exigen volver a mirar los archivos: de
 eso se encarga `reevaluacion`.
 
-Tres grupos existen siempre. En dos se dejan videos e imágenes en espera, sin que compitan: solo se ve
-lo que mide cada uno. En el tercero caen los compilados, que se rigen por `compilados`.
+Un grupo puede tener videos, imágenes o las dos cosas. Tres existen siempre y son la excepción. En dos
+esperan los videos y las imágenes que no son de ningún grupo, sin que compitan: solo se ve lo que mide
+cada uno. En el tercero caen los compilados, que se rigen por `compilados`: ningún otro grupo sabe de
+ellos.
+
+Quien está solo no se guarda como en espera: se deduce cada vez. Si aparece una copia suya, o se
+restaura la que había, vuelve a tener grupo sin que nadie lo mueva.
 """
 
 from __future__ import annotations
@@ -35,20 +40,23 @@ from tamiz.calidad import Medicion
 from tamiz.comparativa import Cifra, comparar
 from tamiz.compilados import COMPILADO
 from tamiz.configuracion import Calidad, Configuracion
-from tamiz.decision import CONSERVAR, tramos_de
+from tamiz.decision import CONSERVAR, SIN_COPIAS, tramos_de
 from tamiz.errores import ErrorOperacion
 from tamiz.medios import IMAGEN, VIDEO
-from tamiz.pistas import Pista, Tramo, ordenar_pistas
+from tamiz.pistas import Pista, Tramo, ordenar_pistas, situar_imagenes
 
 LARGO_MAXIMO = 80
 COBERTURA_SIN_ANALISIS = 0.9
-REGLAS = 1
+REGLAS = 2
 """Se sube al cambiar cómo se puntúa o se decide: así los grupos ya evaluados se vuelven a evaluar."""
 POR_DEFECTO = {
     VIDEOS_EN_ESPERA: ("Videos en espera", VIDEO),
     IMAGENES_EN_ESPERA: ("Imágenes en espera", IMAGEN),
     COMPILADOS: ("Compilados", COMPILADO),
 }
+MIXTO = "mixto"
+ADMITEN = {VIDEOS_EN_ESPERA: VIDEO, IMAGENES_EN_ESPERA: IMAGEN, COMPILADOS: VIDEO}
+"""De qué tipo son los archivos de los grupos que no los admiten todos."""
 
 
 @dataclass
@@ -64,8 +72,6 @@ class Grupo:
     fichas: list[Ficha]
     edicion: Edicion | None = None
     ausentes: int = 0
-    dedicado: bool = False
-    """A compilados. Uno vacío lo sigue estando hasta que le llega otra cosa."""
     fijado: bool = False
 
     @property
@@ -82,16 +88,15 @@ class Grupo:
 
     @property
     def tipo(self) -> str | None:
-        """La categoría: la de sus archivos, salvo que sean compilados."""
+        """La categoría: la de sus archivos, o la suya si es de los que existen siempre."""
         if self.por_defecto:
             return POR_DEFECTO[self.numero][1]
-        if not self.fichas:
-            return None
-        return COMPILADO if self.dedicado else self.fichas[0].archivo.tipo
+        tipos = {f.archivo.tipo for f in self.fichas}
+        return MIXTO if len(tipos) > 1 else next(iter(tipos), None)
 
     @property
     def de_compilados(self) -> bool:
-        return self.tipo == COMPILADO
+        return self.numero == COMPILADOS
 
     @property
     def en_espera(self) -> bool:
@@ -100,7 +105,7 @@ class Grupo:
     @property
     def compite(self) -> bool:
         """¿Se comparan sus archivos entre sí para quedarse con los mejores?"""
-        return not self.por_defecto and not self.de_compilados
+        return not self.por_defecto
 
     @property
     def desactualizado(self) -> bool:
@@ -113,26 +118,41 @@ class Grupo:
 
     @property
     def a_la_vista(self) -> bool:
-        return self.por_defecto or self.edicion is not None or len(self.fichas) > 1
+        return self.por_defecto or self.edicion is not None or bool(self.fichas)
+
+    def comprobar_admision(self, tipos: Iterable[str]) -> None:
+        admitido = ADMITEN.get(self.numero)
+        if admitido and set(tipos) - {admitido}:
+            cuales = "videos" if admitido == VIDEO else "imágenes"
+            raise ErrorOperacion(f"«{self.nombre}» solo admite {cuales}.")
 
 
 def todos(almacen: Almacen) -> dict[int, Grupo]:
-    ediciones, dedicados, fijados = (
-        almacen.ediciones(), almacen.grupos_de_compilados(), almacen.fijados()
-    )
+    ediciones, fijados = almacen.ediciones(), almacen.fijados()
     grupos = {
-        n: Grupo(n, [], ediciones.get(n), dedicado=n in dedicados, fijado=n in fijados)
-        for n in {*POR_DEFECTO, *ediciones}
+        n: Grupo(n, [], ediciones.get(n), fijado=n in fijados) for n in {*POR_DEFECTO, *ediciones}
     }
     fichas = almacen.fichas()
     compilados.completar(almacen, fichas)
+    presentes = Counter(f.grupo for f in fichas if f.presente)
     for ficha in fichas:
         grupo = grupos.setdefault(ficha.grupo, Grupo(ficha.grupo, []))
-        if ficha.presente:
+        if not ficha.presente:
+            grupo.ausentes += 1
+        elif presentes[ficha.grupo] > 1 or grupo.edicion or grupo.por_defecto or ficha.descartado:
             grupo.fichas.append(ficha)
         else:
-            grupo.ausentes += 1
+            grupos[_poner_en_espera(ficha)].fichas.append(ficha)
+    for n in (VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA):
+        grupos[n].fichas.sort(key=lambda f: f.archivo.ruta)
     return dict(sorted(grupos.items()))
+
+
+def _poner_en_espera(ficha: Ficha) -> int:
+    """A quien se ha quedado solo. Lo que se dijo de él hablaba de unas copias que ya no están."""
+    ficha.grupo = VIDEOS_EN_ESPERA if ficha.archivo.tipo == VIDEO else IMAGENES_EN_ESPERA
+    ficha.sugerencia, ficha.motivo, ficha.representante = CONSERVAR, SIN_COPIAS, True
+    return ficha.grupo
 
 
 def obtener(almacen: Almacen, numero: int) -> Grupo:
@@ -183,10 +203,8 @@ def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
 def mover_varios(almacen: Almacen, archivos: Collection[int], destino: int | None) -> int:
     """Traslada los archivos, a un grupo nuevo si no hay destino. Los grupos quedan desactualizados.
 
-    O van todos o no va ninguno: se comprueba antes de tocar nada.
-
-    Un video que entra en un grupo de compilados pasa a serlo, y al revés: así se corrige lo que
-    el análisis no supo ver.
+    O van todos o no va ninguno: se comprueba antes de tocar nada. Llevar un video a Compilados, o
+    sacarlo, corrige lo que el análisis no supo ver.
     """
     pedidos = set(archivos)
     traslados = [
@@ -194,19 +212,15 @@ def mover_varios(almacen: Almacen, archivos: Collection[int], destino: int | Non
     ]
     if not pedidos or len(traslados) != len(pedidos):
         raise ErrorOperacion("El archivo no está en ningún grupo.")
-    tipos = {g.tipo == IMAGEN for g, _ in traslados}
     if destino is not None:
-        receptor = obtener(almacen, destino)
-        tipos |= {receptor.tipo == IMAGEN} if receptor.tipo else set()
-    if len(tipos) > 1:
-        raise ErrorOperacion("Solo se puede mover entre grupos del mismo tipo.")
+        obtener(almacen, destino).comprobar_admision(f.archivo.tipo for _, f in traslados)
     traslados = [(g, f) for g, f in traslados if g.numero != destino]
     if not traslados:
         return destino
     for origen in {g.numero: g for g, _ in traslados}.values():
         if origen.compite:
             _congelar(almacen, origen)
-    receptor = _preparar_receptor(almacen, destino, traslados[0][0].de_compilados)
+    receptor = _preparar_receptor(almacen, destino)
     for origen, ficha in traslados:
         _trasladar(almacen, origen, ficha, receptor)
     return receptor.numero
@@ -216,30 +230,26 @@ def agregar(
     almacen: Almacen, archivo: int, destino: int | None, motivo: str, medicion: Medicion,
     relaciones: Collection[Relacion],
 ) -> int:
-    """Mete en un grupo un video que acaba de crearse. Sin destino, en uno nuevo."""
-    receptor = _preparar_receptor(almacen, destino, dedicado=False)
+    """Mete en un grupo un archivo que acaba de crearse. Sin destino, en uno nuevo."""
+    receptor = _preparar_receptor(almacen, destino)
     almacen.agregar(archivo, receptor.numero, motivo, medicion, relaciones)
     return receptor.numero
 
 
-def _preparar_receptor(almacen: Almacen, destino: int | None, dedicado: bool) -> Grupo:
-    """`dedicado` decide si es de compilados un grupo que aún está vacío."""
+def _preparar_receptor(almacen: Almacen, destino: int | None) -> Grupo:
     receptor = obtener(almacen, crear(almacen) if destino is None else destino)
-    if receptor.tipo is None:
-        receptor.dedicado = dedicado
-        almacen.dedicar_a_compilados(receptor.numero, dedicado)
-    if not receptor.dedicado and receptor.compite:
+    if receptor.compite:
         _congelar(almacen, receptor)
     return receptor
 
 
 def _trasladar(almacen: Almacen, origen: Grupo, ficha: Ficha, receptor: Grupo) -> None:
-    if origen.de_compilados:
+    if origen.de_compilados or (origen.en_espera and ficha.motivo == SIN_COPIAS):
         motivo = f"estaba en {origen.nombre}"
     else:
         # El motivo hablaba de sus antiguos compañeros.
         motivo = ficha.motivo if " (en " in ficha.motivo else f"{ficha.motivo} (en {origen.nombre})"
-    if receptor.en_espera or receptor.dedicado != origen.de_compilados:
+    if receptor.por_defecto or origen.de_compilados:
         # Se marcó para descartar por razones que aquí ya no valen.
         almacen.decidir(conservar=[ficha.archivo.id])
     almacen.trasladar(ficha.archivo.id, receptor.numero, motivo)
@@ -287,7 +297,10 @@ def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
         or [f for f in grupo.fichas if f.sugerencia == CONSERVAR]
         or grupo.fichas
     )
-    titular = max(titulares, key=lambda f: f.medicion.puntaje, default=None)
+    # Un video enseña más que cualquiera de sus fotogramas.
+    titular = max(
+        titulares, key=lambda f: (f.archivo.tipo == VIDEO, f.medicion.puntaje), default=None
+    )
     for ficha in grupo.fichas:
         ficha.representante = ficha is titular
     for ficha in huerfanos:
@@ -369,6 +382,8 @@ def _esta_cubierto(almacen: Almacen, ficha: Ficha, respaldos: Mapping[int, str])
             continue
         if not r.segmentos or not propio.metadatos.duracion:
             return True
+        if r.es_un_instante:
+            continue  # Una imagen no puede sustituir a un video, ni en parte.
         tramos += tramos_de(r, propio.id)
     cubierto, hasta = 0.0, 0.0
     for inicio, fin in sorted(tramos):
@@ -378,7 +393,7 @@ def _esta_cubierto(almacen: Almacen, ficha: Ficha, respaldos: Mapping[int, str])
 
 
 def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
-    """Lo que depende del grupo: las cifras de cada archivo y, si son videos, sus pistas.
+    """Lo que depende del grupo: las cifras de cada archivo y, si hay algún video, sus pistas.
 
     Si está desactualizado, es lo congelado.
     """
@@ -391,18 +406,30 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
             # El que la tenía puede haberse ido, y antes no se guardaba quién era.
             extremo[2:] = [extremo[2] if len(extremo) > 2 and extremo[2] in fichas else None]
         llegados = fichas.keys() - {p["id"] for p in previas}
-        return [_completar(p, fichas[p["id"]]) for p in previas] + [
+        trazado = [_completar(p, fichas[p["id"]]) for p in previas] + [
             _sin_comparar(f) for n, f in fichas.items() if n in llegados
         ]
-    if grupo.tipo != VIDEO and grupo.en_espera:
+        # A un grupo de imágenes le puede haber llegado un video, y entonces todas llevan pista.
+        return trazado if grupo.tipo == IMAGEN else [_sin_colocar() | p for p in trazado]
+    duraciones = {
+        n: max(f.archivo.metadatos.duracion, 0.1)
+        for n, f in fichas.items() if f.archivo.tipo == VIDEO
+    }
+    if not duraciones and grupo.en_espera:
         return [_sin_comparar(f) for f in grupo.fichas]
-    if grupo.tipo != VIDEO:
+    if not duraciones:
         return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas).items()]
     relaciones = [r for r in almacen.relaciones() if r.a in fichas and r.b in fichas]
-    pistas = ordenar_pistas({n: f.archivo.metadatos.duracion for n, f in fichas.items()}, relaciones)
     if grupo.en_espera:
-        return [_a_dict(p.archivo, comparar([fichas[p.archivo]], [p])[p.archivo], p) for p in pistas]
+        # Casi todos están solos: colocar solo los que comparten algo es lo que lo hace rápido.
+        juntos = {n for r in relaciones for n in (r.a, r.b)}
+        pistas = ordenar_pistas({n: d for n, d in duraciones.items() if n in juntos}, relaciones)
+        return [_a_dict(p.archivo, comparar([fichas[p.archivo]], [p])[p.archivo], p) for p in pistas] + [
+            _sin_comparar(f) for n, f in fichas.items() if n not in juntos
+        ]
+    pistas = ordenar_pistas(duraciones, relaciones)
     cifras = comparar(grupo.fichas, pistas)
+    pistas += situar_imagenes(fichas.keys() - duraciones.keys(), pistas, relaciones)
     return [_a_dict(p.archivo, cifras[p.archivo], p) for p in pistas]
 
 
@@ -460,6 +487,12 @@ def _a_dict(archivo: int, cifras: Sequence[Cifra], pista: Pista | None = None) -
         "espejo": pista.espejo, "alineada": pista.alineada,
         "tramos": [asdict(x) for x in pista.tramos], "coincide": pista.coincide,
     }
+
+
+def _sin_colocar() -> dict:
+    """La pista de una imagen de la que no se sabe a qué instante corresponde."""
+    suelta = _a_dict(0, [], Pista(0, [Tramo(0.0, 0.0, 0.0, 0.0)], alineada=False))
+    return {k: v for k, v in suelta.items() if k not in ("id", "cifras")}
 
 
 def _sin_comparar(ficha: Ficha) -> dict:

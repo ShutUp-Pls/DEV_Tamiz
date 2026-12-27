@@ -13,7 +13,7 @@ distancia_candidato = 8    # bits distintos (de 64) para proponer una pareja
 votos_minimos = 3
 max_cubeta = 400           # de una huella muy repetida se toma una muestra de este tamaño
 espejo = true
-cruzar_tipos = false       # true: relaciona una imagen con el video del que salió
+cruzar_tipos = true        # pone una imagen en el grupo del video del que salió
 
 [alineacion]
 distancia_fotograma = 14

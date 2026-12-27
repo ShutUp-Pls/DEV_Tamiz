@@ -1,6 +1,8 @@
+from tamiz import calidad
 from tamiz.almacen import Archivo, Ficha
 from tamiz.calidad import Medicion
 from tamiz.comparativa import comparar
+from tamiz.configuracion import Calidad
 from tamiz.medios import Metadatos
 from tamiz.pistas import Pista, Tramo
 
@@ -23,13 +25,15 @@ def marcas(columna, *videos):
 
 
 def de_imagenes(clave, *imagenes):
-    """Como `marcas`, con imágenes: cada una se aparta de una de 1000×1000 en jpg y de 1 MB."""
+    """Como `marcas`, con imágenes: cada una se aparta de una de 1000×1000 en jpg."""
     fichas = []
     for n, v in enumerate(imagenes):
         ancho, alto = v.get("medida", (1000, 1000))
         metadatos = Metadatos(ancho, alto, 0.0, 0.0, 0.0, v.get("codec", "jpg"))
-        medicion = Medicion(ancho * alto if v.get("medida_real", True) else 0.0, v.get("detalle", 1.0))
-        archivo = Archivo(n, f"{n}.jpg", "imagen", v.get("peso", 1_000_000), 0, str(n), metadatos)
+        medicion = Medicion(
+            ancho * alto if v.get("medida_real", True) else 0.0, v.get("detalle", 1.0), puntaje=0.5
+        )
+        archivo = Archivo(n, f"{n}.jpg", "imagen", 1_000_000, 0, str(n), metadatos)
         fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, v.get("marcada", False), medicion))
     cifras = [{c.clave: c for c in propias}.get(clave) for propias in comparar(fichas).values()]
     return [c and c.marca for c in cifras], cifras
@@ -41,11 +45,32 @@ def test_las_imagenes_se_marcan_como_los_videos():
     assert estado == ["especial", "mayor", "menor"]
     assert "800×800" in cifras[0].nota and "sin contar" in cifras[1].nota
     assert cifras[1].rango == [["500×500", "menor", 2], ["2000×2000", "especial", 0]]
-    assert de_imagenes("peso", {"peso": 3_000_000}, {}, {"peso": 200_000})[0] == ["mayor", None, "menor"]
-    png = {"peso": 3_000_000, "codec": "png"}
-    estado, cifras = de_imagenes("peso", png, {})
-    assert estado == ["especial", "especial"] and "en png rinde menos" in cifras[0].nota
-    assert cifras[0].nombre == "Peso · png" and cifras[0].texto == "3.0 MB"
+    assert de_imagenes("peso", {}, pequena)[1] == [None, None], "lo que ocupa no dice nada de la imagen"
+
+
+def test_una_imagen_y_un_video_se_comparan_en_lo_que_tienen_los_dos():
+    video = Ficha(Archivo(0, "0.mp4", "video", 1, 0, "0", Metadatos(1280, 720, 10.0, 30.0, 2e6, "h264")),
+                  1, "conservar", "", True, False, Medicion(1280 * 720, fps=30))
+    foto = Ficha(Archivo(1, "1.jpg", "imagen", 1, 0, "1", Metadatos(1920, 1080, codec="jpg")),
+                 1, "conservar", "", False, False, Medicion(1920 * 1080))
+    cifras = comparar([video, foto], [Pista(0, [Tramo(0, 10, 0, 10)])])
+    del_video, de_la_foto = ({c.clave: c for c in cifras[n]} for n in (0, 1))
+    assert (del_video["resolucion"].marca, de_la_foto["resolucion"].marca) == ("menor", "mayor")
+    assert del_video.keys() - de_la_foto.keys() == {"duracion", "fps", "bitrate"}
+    assert del_video["fps"].rango == [], "no tiene con quién compararse"
+
+
+def test_se_dice_si_es_por_el_grano():
+    limpia, granulada = Medicion(1e6, ruido=0.0), Medicion(1e6, ruido=1.5)
+    calidad.puntuar([limpia, granulada], Calidad())
+    assert granulada.puntaje < limpia.puntaje
+    fichas = [
+        Ficha(Archivo(n, f"{n}.jpg", "imagen", 1, 0, str(n), Metadatos(1000, 1000)), 1, "conservar", "",
+              n == 0, False, m)
+        for n, m in enumerate((limpia, granulada))
+    ]
+    cifras = {c.clave: c for c in comparar(fichas)[1]}
+    assert cifras["limpieza"].marca == "menor" and "más grano" in cifras["limpieza"].nota
 
 
 def test_el_porcentaje_de_detalle_engana_segun_el_tamano():
@@ -76,7 +101,7 @@ def test_lo_marcado_para_descartar_no_compite():
 
 
 def test_iguales_solas_o_sin_medir():
-    for clave in ("resolucion", "peso", "detalle", "efectivos", "encuadre", "nota"):
+    for clave in ("resolucion", "detalle", "efectivos", "encuadre", "nota"):
         estado, cifras = de_imagenes(clave, {}, {})
         assert estado == [None, None] and len(cifras[0].rango) == 1
         assert de_imagenes(clave, {})[1][0].rango == []

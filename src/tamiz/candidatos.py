@@ -7,15 +7,19 @@ sondean además los trozos vecinos a un bit, lo que garantiza hasta distancia 7.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from tamiz.configuracion import Busqueda
 from tamiz.huellas import COMPLETO, PRIMERA_DENSA, REGIONES, Firma, distancia
+from tamiz.medios import IMAGEN
 
 POCAS_MUESTRAS = 24
+TODAS = float("inf")
+HOLGURA_DE_IMAGEN = 2
+"""Cuánto más lejos se busca una imagen: no tiene otros fotogramas que voten por ella."""
 BLOQUE = 4_000_000
 _SONDAS = np.concatenate([[0], 1 << np.arange(16)]).astype(np.uint16)
 
@@ -41,11 +45,13 @@ class _Entradas:
 
 def _reunir(
     firmas: Sequence[Firma], por_segundo: float, espejo: bool = False,
-    regiones: Sequence[int] = range(len(REGIONES)),
+    regiones: Sequence[int] = range(len(REGIONES)), cuales: Collection[int] | None = None,
 ) -> _Entradas:
     """Muestras del índice, sin repetir los fotogramas consecutivos idénticos."""
     partes: list[tuple[np.ndarray, ...]] = []
     for numero, firma in enumerate(firmas):
+        if cuales is not None and numero not in cuales:
+            continue
         fuente = firma.espejos if espejo else firma.hashes
         paso = max(1, round(firma.fps / por_segundo)) if firma.fps else 1
         for region in regiones:
@@ -158,17 +164,24 @@ def _votar(
 
 
 def buscar(firmas: Sequence[Firma], tipos: Sequence[str], ajustes: Busqueda) -> list[Candidato]:
-    codigos = np.array([0 if t == "imagen" else 1 for t in tipos], np.int8)
+    codigos = np.array([0 if t == IMAGEN else 1 for t in tipos], np.int8)
     utiles = np.array([int(f.utiles.sum()) for f in firmas])
     votos: dict[tuple[int, int], dict[Combinacion, int]] = {}
     fijas, densas = _reunir(firmas, 1.0), _reunir_densas(firmas)
+    imagenes = {n for n, t in enumerate(tipos) if t == IMAGEN} if ajustes.cruzar_tipos else set()
+    videos = set(range(len(firmas))) - imagenes
+    # De una imagen solo hay una muestra: hay que dar con su fotograma, no con uno cercano.
+    todas = _reunir(firmas, TODAS, regiones=(COMPLETO,), cuales=videos if imagenes else ())
+    amplios = replace(ajustes, distancia_candidato=ajustes.distancia_candidato + HOLGURA_DE_IMAGEN)
     for espejo in (False, True) if ajustes.espejo else (False,):
-        pasadas = (
-            (_reunir(firmas, 2.0, espejo), fijas),
-            (_reunir(firmas, 2.0, espejo, (COMPLETO,)), densas),
-        )
-        for consulta, indice in pasadas:
-            filas = _votar(consulta, indice, utiles <= POCAS_MUESTRAS, codigos, ajustes)
+        pasadas = [
+            (_reunir(firmas, 2.0, espejo), fijas, ajustes),
+            (_reunir(firmas, 2.0, espejo, (COMPLETO,)), densas, ajustes),
+        ]
+        if imagenes and videos:
+            pasadas.append((_reunir(firmas, TODAS, espejo, cuales=imagenes), todas, amplios))
+        for consulta, indice, limites in pasadas:
+            filas = _votar(consulta, indice, utiles <= POCAS_MUESTRAS, codigos, limites)
             _acumular(votos, filas, espejo)
     candidatos = []
     for (a, b), por_combinacion in votos.items():

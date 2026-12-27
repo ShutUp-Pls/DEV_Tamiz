@@ -9,9 +9,11 @@ export const crear = (etiqueta, propiedades = {}, ...hijos) => {
 export const TIPOS = {
   video: { etiqueta: "Video", uno: "video", varios: "videos" },
   imagen: { etiqueta: "Imágenes", uno: "imagen", varios: "imágenes" },
+  mixto: { etiqueta: "Mixto", uno: "archivo", varios: "archivos" },
   compilado: { etiqueta: "Compilado", uno: "compilado", varios: "compilados" },
 };
 export const contar = (n, tipo) => `${n} ${n === 1 ? TIPOS[tipo].uno : TIPOS[tipo].varios}`;
+export const tipoDe = (archivos) => (new Set(archivos.map((a) => a.tipo)).size === 1 ? archivos[0].tipo : "mixto");
 export const mb = (octetos) => `${(octetos / 1e6).toFixed(1)} MB`;
 
 export async function pedir(ruta, cuerpo) {
@@ -48,6 +50,9 @@ export async function pedirConAvance(ruta, cuerpo, alAvanzar) {
   }
 }
 
+/* Con uno abierto, los atajos de la página no son para ella. */
+export const hayDialogo = () => document.querySelector("dialog[open]") !== null;
+
 /* Devuelve si ha salido bien. */
 export async function intentar(accion) {
   try {
@@ -81,7 +86,7 @@ export function recolocar(elementos, ids, destino) {
 }
 
 /* Las que se entienden sin decir qué son. */
-const CON_UNIDAD = ["duracion", "resolucion", "fps", "bitrate", "peso"];
+const CON_UNIDAD = ["duracion", "resolucion", "fps", "bitrate"];
 
 /* El valor, con el color de lo que es en su grupo. Lo especial se explica al instante; el resto,
    con el rótulo normal del navegador. */
@@ -101,7 +106,7 @@ export function enLinea(cifras, resto = []) {
   return partes.flatMap((parte, i) => [...(i ? [" · "] : []), ...parte]);
 }
 
-const SIEMPRE = ["resolucion", "peso", "detalle", "nota"];
+const SIEMPRE = ["resolucion", "detalle", "nota"];
 const SI_DESTACAN = ["limpieza", "encuadre"];
 
 /* Lo que se lee de una imagen, en su tarjeta y en la vista previa. */
@@ -116,7 +121,7 @@ export function cifrasDeImagen({ cifras, codec, medicion }) {
 
 export function describir(a) {
   const m = a.medicion;
-  const datos = [`${a.ancho}×${a.alto}`, a.codec, `${(a.tamano / 1e6).toFixed(1)} MB`];
+  const datos = [`${a.ancho}×${a.alto}`, a.codec];
   if (a.duracion) datos.splice(1, 0, `${a.duracion.toFixed(1)} s`);
   if (!m.puntaje) return datos.join(" · ");
   datos.push(`nota ${m.puntaje.toFixed(2)}`);
@@ -175,6 +180,8 @@ const SIMBOLOS = {
   encuadre: { nombre: "Más encuadre", trazo: "M1.3 6V1.3H6v2.2H3.5V6zM10 1.3h4.7V6h-2.2V3.5H10zM1.3 10h2.2v2.5H6v2.2H1.3zM12.5 10h2.2v4.7H10v-2.2h2.5z" },
   propio: { nombre: "Contenido propio", trazo: "M6.2 1.6h3.6v4.6h4.6v3.6H9.8v4.6H6.2V9.8H1.6V6.2h4.6z" },
   duda: { nombre: "Por confirmar", trazo: "M4 5.4C4 3 5.7 1.5 8.1 1.5s4 1.4 4 3.5c0 1.6-.8 2.4-1.9 3.2-.8.6-1 .9-1 1.7v.4H6.8v-.7c0-1.4.6-2.1 1.7-2.9.8-.6 1.1-.9 1.1-1.6 0-.8-.6-1.3-1.5-1.3-1 0-1.6.6-1.7 1.6zM6.7 11.8h2.6v2.6H6.7z" },
+  camara: { nombre: "Extraer el fotograma", trazo: "M5.4 2.6h5.2l1 1.9H15v9H1v-9h3.4zM8 5.8a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6zM8 7.3a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z" },
+  parecidos: { nombre: "Ordenar los grupos por parecido", trazo: "M6 3a5 5 0 1 0 0 10A5 5 0 0 0 6 3zm0 1.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10 3c-.5 0-1 .1-1.5.2A6 6 0 0 1 10 4.5a3.5 3.5 0 1 1 0 7 6 6 0 0 1-1.5 1.3A5 5 0 1 0 10 3z" },
   compilado: { nombre: "Cubre un compilado", trazo: "M1 2.5h14v11H1zM2.8 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM11.6 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM6 4.2v7.6h4V4.2z" },
 };
 
@@ -193,6 +200,24 @@ function dibujar(clase) {
 export function simbolo(clase, texto, etiqueta = "span", nombre = SIMBOLOS[clase].nombre) {
   const nodo = crear(etiqueta, { className: `simbolo ${clase}` }, dibujar(clase));
   return explicable(nodo, texto, nombre);
+}
+
+/* Un botón pequeño con su dibujo, junto a los de información y descartar. */
+export function utilidad(clase, titulo, alPulsar) {
+  const boton = crear("button", { type: "button", className: `utilidad ${clase}`, title: titulo, ariaLabel: titulo },
+    dibujar(clase));
+  boton.onclick = () => alPulsar(boton);
+  return boton;
+}
+
+/* Si el navegador no sabe abrirla, al menos su miniatura. */
+export function crearImagen({ id, ruta, miniatura }) {
+  const imagen = crear("img", { alt: ruta, draggable: false, src: `/medio/${id}` });
+  imagen.onerror = () => {
+    imagen.onerror = null;
+    imagen.src = miniatura;
+  };
+  return imagen;
 }
 
 /* Las razones para conservarlo y, si algún compilado lo necesita, el botón que lleva a esa parte.
@@ -219,17 +244,22 @@ function botonDeCompilado(usos, irAUso) {
   return boton;
 }
 
-/* Una lista corta junto al botón que la pide. Se cierra sola al pulsar fuera. */
-function abrirMenu(boton, opciones) {
+/* Una lista corta junto al botón que la pide. Se cierra sola al pulsar fuera. `elegida` señala la opción
+   que ya está puesta; `titulo` y `nota` van antes y después de la lista. */
+export function abrirMenu(boton, opciones, { titulo, nota } = {}) {
   const menu = $("menu");
-  menu.replaceChildren(...opciones.map(({ texto, detalle, alElegir }) => crear("button", {
-    type: "button", onclick: () => { menu.hidePopover(); alElegir(); },
-  }, texto, crear("small", { textContent: detalle }))));
+  menu.replaceChildren(
+    ...(titulo ? [crear("p", { className: "titulo", textContent: titulo })] : []),
+    ...opciones.map(({ texto, detalle, alElegir, elegida }) => crear("button", {
+      type: "button", ariaCurrent: elegida ? "true" : null, onclick: () => { menu.hidePopover(); alElegir(); },
+    }, texto, crear("small", { textContent: detalle }))),
+    ...(nota ? [crear("p", { textContent: nota })] : []),
+  );
   menu.showPopover();
   const caja = boton.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(caja.left, innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(caja.bottom + 4, innerHeight - menu.offsetHeight - 8))}px`;
-  menu.firstElementChild.focus();
+  menu.querySelector("button").focus();
 }
 
 /* Avisa de que lo que se ve no es el archivo tal cual. Oculto hasta que ocurre. */

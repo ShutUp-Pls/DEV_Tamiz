@@ -16,12 +16,16 @@
         title="Volver a evaluar los grupos tal como están ahora: rehace los símbolos y las notas de los que han cambiado">↻</button>
     </div>
     <p id="totales"></p>
+    <form id="buscador" role="search">
+      <input id="buscar" type="search" placeholder="Buscar por número, nombre o archivo" autocomplete="off"
+        spellcheck="false" aria-label="Buscar un grupo por su número, su nombre o un archivo que contenga">
+    </form>
     <div id="ajustes">
       <label>Ver <select id="filtro">
         <option value="">Todo</option>
-        <option value="imagen">Imágenes</option>
-        <option value="video">Videos</option>
-        <option value="compilado">Compilados</option>
+        <option value="video">Solo videos</option>
+        <option value="imagen">Solo imágenes</option>
+        <option value="mixto">Videos e imágenes</option>
       </select></label>
       <label>Orden <select id="orden">
         <option value="numero">Por número</option>
@@ -31,10 +35,11 @@
         <option value="recuperable">Más espacio recuperable</option>
       </select></label>
     </div>
-    <button id="nuevo" data-destino="nuevo" data-tipo=""
+    <button id="nuevo" data-destino="nuevo"
       title="Pulsa para crear un grupo vacío, o suelta aquí un archivo para crearlo con él">＋ Nuevo grupo</button>
   </header>
   <nav aria-label="Grupos">
+    <div id="resultados" hidden></div>
     <div id="fijados" hidden></div>
     <div id="lista"></div>
   </nav>
@@ -95,7 +100,7 @@
         <strong id="resumen-compilado"></strong>
         <button id="hueco-previo" title="Reproducir la parte sin cubrir anterior">‹ Hueco</button>
         <button id="hueco-siguiente" title="Reproducir la siguiente parte sin cubrir">Hueco ›</button>
-        <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún video</span>
+        <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún otro archivo</span>
         <span class="leyenda">Cifras: <b class="mayor">más</b> <b class="menor">menos</b> que el otro</span>
         <span id="aumento">
           <button id="alejar" title="Alejar la línea de tiempo (Ctrl y rueda)" aria-label="Alejar">−</button>
@@ -113,16 +118,17 @@
         </div>
       </div>
       <div id="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
-      <div id="recorte" role="group" aria-label="Recortar un clip">
+      <div id="recorte" role="group" aria-label="Recortar el compilado">
         <label>Inicio <input id="recorte-inicio" size="7" placeholder="0:00.0" autocomplete="off"></label>
         <button id="recorte-inicio-aqui" title="Empezar en el instante que se está viendo">Aquí</button>
         <label>Fin <input id="recorte-fin" size="7" placeholder="0:00.0" autocomplete="off"></label>
         <button id="recorte-fin-aqui" title="Terminar en el instante que se está viendo">Aquí</button>
         <span id="recorte-duracion" class="reloj"></span>
         <button id="recorte-reproducir" title="Reproducir solo el intervalo" aria-label="Reproducir el intervalo">▶</button>
-        <button id="recorte-quitar">Quitar</button>
+        <button id="recorte-quitar" title="Deja de elegir los intervalos. No toca ningún video">Quitar selección</button>
         <label title="Los bordes se pegan a los de las secciones. Con Alt pulsado, no"><input
           id="iman" type="checkbox" checked> Imán</label>
+        <button id="recorte-eliminar" title="Crea en Videos en espera una copia del compilado sin lo seleccionado. El original no cambia">Eliminar del video</button>
         <span class="llevar">
           <label>Llevar a <select id="recorte-destino"></select></label>
           <button id="recorte-crear" title="También puedes arrastrar el intervalo hasta un grupo">Crear clip</button>
@@ -151,6 +157,30 @@
   <h2 id="espera-titulo"></h2>
   <progress id="espera-barra" max="1" aria-labelledby="espera-titulo"></progress>
   <p id="espera-texto" class="datos" role="status"></p>
+</dialog>
+<dialog id="fotograma" aria-labelledby="fotograma-titulo">
+  <header>
+    <h2 id="fotograma-titulo">Extraer un fotograma</h2>
+    <span id="fotograma-nombre" class="datos"></span>
+  </header>
+  <div id="lamina">
+    <div id="hoja">
+      <img id="fotograma-imagen" alt="Fotograma elegido" draggable="false">
+      <div id="zona-recorte" tabindex="0" role="group" hidden
+        aria-label="Recorte. Las flechas lo mueven y, con Mayús, cambian su tamaño"></div>
+    </div>
+  </div>
+  <p class="datos">Arrastra sobre la imagen para recortarla. Se guarda sin perder calidad y el video no cambia.</p>
+  <div class="mandos">
+    <button id="fotograma-previo" title="Fotograma anterior" aria-label="Fotograma anterior">‹</button>
+    <span id="fotograma-reloj" class="reloj"></span>
+    <button id="fotograma-siguiente" title="Fotograma siguiente" aria-label="Fotograma siguiente">›</button>
+    <span id="fotograma-estado" class="reloj" role="status"></span>
+    <button id="fotograma-entero">Encuadre entero</button>
+    <span class="hueco-flexible"></span>
+    <button id="fotograma-cancelar">Cancelar</button>
+    <button id="fotograma-guardar">Guardar en Imágenes en espera</button>
+  </div>
 </dialog>
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
 <div id="menu" popover></div>

@@ -4,7 +4,8 @@
    se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
    la proporción y el encuadre. */
 
-import { $, cifrasDeImagen, crear, insignias } from "./comun.js";
+import { $, cifrasDeImagen, crear, hayDialogo, insignias } from "./comun.js";
+import { extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
 
 const CARGAS_A_LA_VEZ = 3;
 const PRECARGA_MAXIMA = 40;
@@ -13,12 +14,13 @@ const RECORRIDO_DE_RUEDA = 50;
 let capas = [];
 let vista = null;
 let rueda = 0;
-let abrirFuera = null;
+let acciones = {};
 
 /* `tarjetas` va en el mismo orden que `archivos`. Se ve una al pasar el ratón por su tarjeta, al
-   llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba. */
-export function abrirVisor(archivos, tarjetas, alAbrir) {
-  abrirFuera = alAbrir;
+   llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba.
+   De las acciones usa `abrirFuera` e `irAUso`. */
+export function abrirVisor(archivos, tarjetas, nuevasAcciones) {
+  acciones = nuevasAcciones;
   const ancho = Math.max(...archivos.map((a) => a.ancho));
   const alto = Math.max(...archivos.map((a) => a.alto));
   $("doble").style.setProperty("--razon", ancho / alto);
@@ -29,7 +31,7 @@ export function abrirVisor(archivos, tarjetas, alAbrir) {
       if (seHaMovido(e) && !document.body.dataset.rodeando) mostrar(c);
     };
   }
-  $("escenario").replaceChildren(...capas.map((c) => c.nodo));
+  $("escenario").replaceChildren();
   rueda = 0;
   mostrar(capas.find((c) => c.archivo.id === vista?.archivo.id) ?? capas[0]);
   precargar(capas);
@@ -52,16 +54,25 @@ export function cerrarVisor() {
   $("escenario").replaceChildren();
 }
 
+/* El nodo se crea la primera vez que hace falta: en espera puede haber miles. */
 function crearCapa(archivo, tarjeta, ancho, alto) {
+  return { archivo, tarjeta, ancho, alto, nodo: null, carga: null, fallo: false };
+}
+
+function montar(capa) {
+  if (capa.nodo) return;
+  const { archivo, ancho, alto } = capa;
   // La miniatura queda debajo: si la original aún se está abriendo, nunca se ve un hueco.
   const nodo = crear("div", { className: "capa" },
     crear("img", { src: archivo.miniatura, alt: "" }));
   nodo.style.width = `${(100 * archivo.ancho) / ancho}%`;
   nodo.style.height = `${(100 * archivo.alto) / alto}%`;
-  return { archivo, tarjeta, nodo, carga: null, fallo: false };
+  capa.nodo = nodo;
+  $("escenario").append(nodo);
 }
 
 function cargar(capa) {
+  montar(capa);
   capa.carga ??= (async () => {
     const original = crear("img", { src: `/medio/${capa.archivo.id}`, alt: capa.archivo.ruta });
     try {
@@ -85,14 +96,13 @@ async function precargar(estas) {
 }
 
 function mostrar(capa) {
+  vista?.nodo.classList.remove("visible");
+  vista?.tarjeta.classList.remove("a-la-vista");
   vista = capa;
-  for (const c of capas) {
-    c.nodo.classList.toggle("visible", c === capa);
-    c.tarjeta.classList.toggle("a-la-vista", c === capa);
-  }
   cargar(capa);
-  // Los compilados solo necesitan videos: aquí ningún símbolo lleva a otra parte.
-  $("simbolos").replaceChildren(insignias(capa.archivo, () => {}));
+  capa.nodo.classList.add("visible");
+  capa.tarjeta.classList.add("a-la-vista");
+  $("simbolos").replaceChildren(insignias(capa.archivo, acciones.irAUso));
   rotular();
 }
 
@@ -135,31 +145,35 @@ const seHaMovido = (e) => e.clientX !== ultimo.x || e.clientY !== ultimo.y;
 document.addEventListener("pointermove", (e) => { ultimo = { x: e.clientX, y: e.clientY }; });
 
 /* Las flechas recorren la rejilla tal como se ve, sin dar la vuelta al llegar a un borde. */
-function vecina(tecla) {
+function vecina(tecla, desde) {
   const columnas = getComputedStyle($("rejilla")).gridTemplateColumns.split(" ").length;
   const paso = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columnas, ArrowDown: columnas }[tecla];
   if (!paso) return null;
-  const i = capas.indexOf(vista);
+  const i = capas.indexOf(desde);
   const ultima = capas.length - 1;
   // La última fila puede estar a medias: desde encima de un hueco se baja a la última tarjeta.
   const hayFilaDebajo = Math.floor(i / columnas) < Math.floor(ultima / columnas);
   if (tecla === "ArrowDown" && hayFilaDebajo) return capas[Math.min(i + paso, ultima)];
-  return capas[i + paso] ?? vista;
+  return capas[i + paso] ?? desde;
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!vista || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.body.dataset.arrastrando) return;
+  if (!vista || e.ctrlKey || e.altKey || e.metaKey || document.body.dataset.arrastrando || hayDialogo()) return;
   // Donde las flechas ya sirven para algo, se quedan.
   if (e.target.closest?.("select, input:not([type=checkbox]), #calculo")) return;
   if (e.key === "Enter") {
-    if (e.repeat || e.target.closest?.("button")) return;
+    if (e.repeat || e.shiftKey || e.target.closest?.("button")) return;
     e.preventDefault();
-    abrirFuera(vista.archivo);
+    acciones.abrirFuera(vista.archivo);
     return;
   }
-  const destino = vecina(e.key);
+  // Con Mayús se sigue desde el último elegido, aunque el ratón haya enseñado otra mientras tanto.
+  const extremo = e.shiftKey && capas.find((c) => c.archivo.id === ultimoElegido());
+  const destino = vecina(e.key, extremo || vista);
   if (!destino) return;
   e.preventDefault();
+  if (e.shiftKey) extenderHasta(destino.archivo, capas.map((c) => c.archivo), (extremo || vista).archivo);
+  else reanclar(destino.archivo);
   $("calculo").hidePopover();
   mostrar(destino);
   enfocarTarjeta();

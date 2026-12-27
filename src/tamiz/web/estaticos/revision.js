@@ -2,16 +2,20 @@ import { arrastrable } from "./arrastre.js";
 import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
 import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias, intentar, mb, ocultarGlobo,
-  ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar } from "./comun.js";
+  ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
 import { bloquear } from "./espera.js";
+import { iniciarFotograma } from "./fotograma.js";
 import { abrirAlguno, bautizar, cargarLista, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
+import { botonParecidos } from "./parecidos.js";
 import { abrirPistas, cerrarPistas, mostrarPista, refrescarCifras } from "./pistas.js";
 import { ofrecerDestinos } from "./recortes.js";
 import { anunciar, conservarElegidos, elegible, elegirSolo, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
   reordenarVisor } from "./visor.js";
 import "./barras.js";
+
+const MUCHAS = 200;
 
 let abierto = null;
 let mostrados = [];
@@ -43,15 +47,16 @@ async function abrir(numero, mantener = false) {
   $("imagenes").hidden = !deImagen;
   const altura = mantener ? $("tarjetas").scrollTop : 0;
   const tarjetas = deImagen ? mostrados.map(tarjeta) : [];
+  $("rejilla").classList.toggle("muchas", tarjetas.length > MUCHAS);
   $("rejilla").replaceChildren(...tarjetas);
   $("tarjetas").scrollTop = altura;
   if (!mantener) vaciar();
-  const acciones = { decidir, trasladar, abrirFuera, irA, irAUso, crearClips };
+  const acciones = { decidir, trasladar, abrirFuera, irA, irAUso, crearClips, quitarPartes };
   if (deVideo) abrirPistas(numero, pistas, mostrados, acciones, mantener);
   else cerrarPistas();
   if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
   else cerrarCompilados();
-  if (deImagen) abrirVisor(mostrados, tarjetas, abrirFuera);
+  if (deImagen) abrirVisor(mostrados, tarjetas, acciones);
   else cerrarVisor();
   conservarElegidos(mostrados);
 }
@@ -61,10 +66,11 @@ function invitacion() {
     return "Aquí llegan solos los compilados que reconoce el análisis. Si se le escapa alguno, arrástralo hasta este grupo.";
   }
   if (enEspera) {
-    return `Aquí puedes apartar ${tipo === "video" ? "videos" : "imágenes"} de otros grupos: arrástralos hasta este. `
-      + "Se ven sus medidas, pero no compiten ni se descartan.";
+    const quienes = tipo === "video" ? "solos los videos que no son de ningún grupo y puedes apartar otros"
+      : "solas las imágenes que no son de ningún grupo y puedes apartar otras";
+    return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no compiten ni se descartan.`;
   }
-  return "Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos, imágenes o compilados de otro grupo.";
+  return "Este grupo está vacío. Arrastra hasta él, en el panel izquierdo, videos o imágenes de otro grupo.";
 }
 
 /* Desde un compilado, al grupo que cubre una de sus partes. */
@@ -73,7 +79,7 @@ const irA = (numero) => intentar(async () => {
   ensenar(numero);
 });
 
-/* Y al revés: desde un video, a la parte del compilado que cubre. */
+/* Y al revés: desde un archivo, a la parte del compilado que cubre. */
 const irAUso = (uso, fuente) => intentar(async () => {
   if (abierto !== uso.grupo) {
     await abrir(uso.grupo);
@@ -90,9 +96,7 @@ function crearClips(archivo, intervalos, destino) {
       const cuerpo = { archivo: archivo.id, intervalos, grupo: destino === "nuevo" ? null : Number(destino) };
       const hecho = await pedirConAvance("/api/clips", cuerpo,
         ({ parte, van, total }) => avanzar(parte, varios ? `Clip ${van} de ${total}` : "Recortando"));
-      await cargarLista();
-      // Puede ser justo lo que le faltaba al compilado que se está viendo.
-      await abrir(abierto, true);
+      await recargar();
       return hecho;
     });
     // Después del bloqueo, que no deja escribir el nombre.
@@ -100,6 +104,25 @@ function crearClips(archivo, intervalos, destino) {
     const donde = nombreDe(grupo);
     avisar(varios ? `${rutas.length} clips creados en «${donde}».` : `Clip creado en «${donde}»: ${rutas[0]}`);
   });
+}
+
+/* Una copia del video sin esos intervalos. Devuelve si se ha creado. */
+function quitarPartes(archivo, intervalos) {
+  return intentar(async () => {
+    const { rutas } = await bloquear("Creando una copia sin lo seleccionado", async (avanzar) => {
+      const hecho = await pedirConAvance("/api/clips", { archivo: archivo.id, intervalos, quitar: true },
+        ({ parte }) => avanzar(parte, "Uniendo lo que queda"));
+      await recargar();
+      return hecho;
+    });
+    avisar(`El video sin lo seleccionado está en «Videos en espera»: ${rutas[0]}`);
+  });
+}
+
+/* Hay un archivo nuevo, que puede ser justo lo que le faltaba al compilado que se está viendo. */
+async function recargar() {
+  await cargarLista();
+  await abrir(abierto, true);
 }
 
 /* Rehace los símbolos y las notas de los grupos que han cambiado, con lo que hay ahora en cada uno. */
@@ -119,7 +142,7 @@ $("reevaluar").onclick = () => intentar(async () => {
 /* Desde la tarjeta de información de otro archivo: lo elige y lo pone a la vista. */
 function mostrarArchivo(id) {
   const archivo = mostrados.find((a) => a.id === id);
-  if (!archivo) return; // La tarjeta puede ser de un video de otro grupo, visto desde un compilado.
+  if (!archivo) return; // La tarjeta puede ser de un archivo de otro grupo, visto desde un compilado.
   elegirSolo(archivo);
   mostrarImagen(id);
   mostrarPista(id);
@@ -130,6 +153,7 @@ function tarjeta(a) {
     crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
     insignias(a, irAUso),
     crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
+    botonParecidos(a),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
       crear("span", { className: "datos cifras" }, ...cifrasDeImagen(a)),
@@ -215,7 +239,7 @@ function prepararLimpieza() {
   const coincide = mostrados.every((a) => a.descartado !== a.sugerido);
   $("marcar").disabled = !fiable || coincide || !mostrados.some((a) => a.sugerido);
   if (deCompilados) $("marcar").disabled = coincide || mostrados.every((a) => a.sugerido);
-  $("marcar").title = deCompilados ? "Marca los que ya están enteros en otros videos"
+  $("marcar").title = deCompilados ? "Marca los que ya están enteros en otros archivos"
     : fiable ? "Marca todo el grupo menos lo que lleva algún símbolo, que es lo que se sugiere conservar"
     : "Ya no está alguna copia señalada por la que sobraban otras. Actualiza el grupo con ↻ o vuelve a analizar.";
 }
@@ -230,7 +254,7 @@ $("limpiar").onclick = () => intentar(async () => {
   const incompletos = marcados().filter((a) => a.sugerido).length;
   const vaciar = deCompilados ? incompletos > 0 : marcados().length === mostrados.length;
   const aviso = !deCompilados ? "Has marcado todo el grupo: no se conservará ninguna copia. ¿Continuar?"
-    : `${incompletos === 1 ? "Un compilado marcado tiene" : `${incompletos} compilados marcados tienen`} partes que no están en ningún otro video y se perderían. ¿Continuar?`;
+    : `${incompletos === 1 ? "Un compilado marcado tiene" : `${incompletos} compilados marcados tienen`} partes que no están en ningún otro archivo y se perderían. ¿Continuar?`;
   if (vaciar && !confirm(aviso)) return;
   $("limpiar").disabled = true;
   try {
@@ -247,7 +271,7 @@ $("limpiar").onclick = () => intentar(async () => {
   }
 });
 
-/* Un grupo que se queda con un solo archivo sale de la lista, pero se sigue viendo. */
+/* Quien se queda solo en un grupo sin editar pasa a estar en espera, y el grupo desaparece. */
 async function reabrir() {
   await abrir(abierto, true);
   if (!mostrados.length && !existe(abierto)) await abrirAlguno();
@@ -260,7 +284,7 @@ function trasladar(archivos, destino) {
     });
     if (destino === "nuevo") await bautizar(grupo);
     else await cargarLista();
-    if (archivos.length > 1) avisar(`${contar(archivos.length, tipo)} en «${nombreDe(grupo)}».`);
+    if (archivos.length > 1) avisar(`${contar(archivos.length, tipoDe(archivos))} en «${nombreDe(grupo)}».`);
     if (abierto !== null) await abrir(abierto, true);
   });
 }
@@ -294,14 +318,24 @@ $("edicion").onsubmit = (e) => {
   });
 };
 iniciarCalculo(mostrarArchivo);
-iniciarSeleccion({ todos: () => mostrados, aviso: anunciar });
+iniciarFotograma(recargar);
+/* Las pistas o los compilados: de los dos, solo hay unos en la página. */
+const enLista = () => [...document.querySelectorAll(":is(#carriles, #montajes) > [data-elegible]")];
+iniciarSeleccion({
+  todos: () => mostrados, aviso: anunciar,
+  enLista: () => enLista().map((nodo) => mostrados.find((a) => a.id === Number(nodo.dataset.elegible))),
+  alExtender: ({ id }) => enLista().find((nodo) => Number(nodo.dataset.elegible) === id)
+    .scrollIntoView({ block: "nearest" }),
+});
 recuadro($("tarjetas"), $("tarjetas"), () => mostrados);
 recuadro($("pistas"), $("recorrido"), () => mostrados);
 recuadro($("montajes"), $("montajes"), () => mostrados);
 iniciarPanel({
   abrir, alCambiar: ofrecerDestinos,
-  elegir: (numero) => intentar(async () => {
+  elegir: (numero, ruta) => intentar(async () => {
     await abrir(numero);
+    const buscado = mostrados.find((a) => a.ruta === ruta);
+    if (buscado) mostrarArchivo(buscado.id);
     enfocarTarjeta();
   }),
 });

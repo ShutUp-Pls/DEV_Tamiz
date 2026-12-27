@@ -37,22 +37,20 @@ def test_el_cuadro_y_las_explicaciones_comparten_colores(almacen: Almacen):
     r = calcular(almacen, "foto_baja.jpg")
     otra = ficha(almacen, "foto.jpg").archivo.id
     cuadro = {c["clave"]: c for c in r["cuadro"]}
-    assert list(cuadro) == [
-        "nota", "resolucion", "detalle", "efectivos", "peso", "limpieza", "encuadre"
-    ]
-    # La otra tiene más píxeles, pero está borrosa: menos detalle de verdad que esta.
-    assert cuadro["resolucion"]["rango"] == [["400×240", None, None], ["800×480", "especial", otra]]
-    assert (cuadro["detalle"]["marca"], cuadro["nota"]["marca"]) == ("mayor", "menor")
+    assert list(cuadro) == ["nota", "resolucion", "detalle", "efectivos", "limpieza", "encuadre"]
+    assert cuadro["resolucion"]["rango"] == [["400×240", "menor", None], ["800×480", "mayor", otra]]
+    # Casi todo su detalle es de verdad, pero de muchos menos píxeles.
+    assert (cuadro["detalle"]["marca"], cuadro["nota"]["marca"]) == ("especial", "menor")
     partes = {a["titulo"]: a for a in r["apartados"]}
-    assert partes["Resolución"]["resultado"] == [["400×240", None]]
+    assert partes["Resolución"]["resultado"] == [["400×240", "menor"]]
     assert partes["Nota"]["resultado"][0] == [cuadro["nota"]["texto"], "menor"]
-    detalle = [cuadro["detalle"]["texto"], "mayor"]
+    detalle = [cuadro["detalle"]["texto"], "especial"]
     assert partes["Detalle real"]["resultado"][0] == detalle
     assert any(detalle in linea for linea in partes["Detalle real"]["lineas"])
     # La otra copia que se cita lleva los suyos.
-    assert ["800×480", "especial"] in partes["Resolución"]["lineas"][1]
+    assert ["800×480", "mayor"] in partes["Resolución"]["lineas"][1]
     video = [c["clave"] for c in calcular(almacen, "tiktok/video.mp4")["cuadro"]]
-    assert {"fps", "bitrate", "duracion"} < set(video) and "peso" not in video
+    assert {"fps", "bitrate", "duracion"} < set(video)
     # Sin copias no hay con qué comparar, pero se ve lo que declara.
     solo = calcular(almacen, "x/unico.mp4")["cuadro"]
     assert solo and all(c["marca"] is None and c["rango"] == [] for c in solo)
@@ -75,6 +73,8 @@ def test_los_pasos_guardados_dan_la_cifra_que_se_ensena(almacen: Almacen):
 
 def test_explica_un_video_que_sobra(almacen: Almacen):
     partes, avisos = apartados(almacen, "tiktok/video.mp4")
+    assert "bordes" in partes["Detalle real"]["lineas"][0] and not partes["Detalle real"]["tabla"]
+    assert any(x.startswith("Grano:") for x in partes["Limpieza y encuadre"]["lineas"])
     assert avisos == [] and list(partes) == [
         "Sugerencia", "Nota", "Detalle real", "Resolución", "Fotogramas", "Bitrate",
         "Limpieza y encuadre", "Duración",
@@ -90,7 +90,7 @@ def test_explica_imagenes_y_archivos_sin_copias(almacen: Almacen):
     assert "Fotogramas" not in partes and "Duración" not in partes
     assert "imágenes" in partes["Nota"]["tabla"][3][1]
     partes, avisos = apartados(almacen, "x/unico.mp4")
-    assert list(partes) == ["Sugerencia"] and "tienen copias" in avisos[0]
+    assert not partes and "tienen copias" in avisos[1], "está en espera"
 
 
 def test_avisa_de_lo_que_falta(almacen: Almacen):
