@@ -126,6 +126,26 @@ def test_marcar_pone_al_dia_las_cifras_del_grupo(cliente, almacen: Almacen):
     assert set(resoluciones().values()) == {None}
 
 
+def test_marcar_la_mejor_pasa_la_sugerencia_a_la_siguiente(cliente, almacen: Almacen):
+    mejor = next(x for x in almacen.fichas() if x.archivo.ruta == "ig/video.mp4")
+
+    def estrellas():
+        r = cliente.get(f"/api/grupos/{mejor.grupo}", base_url=BASE).json
+        return {a["ruta"] for a in r["archivos"] if any(s["clase"] == "mejor" for s in a["senas"])}
+
+    def decidir(**cuerpo):
+        cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN)
+
+    assert estrellas() == {"ig/video.mp4"}
+    decidir(descartar=[mejor.archivo.id])
+    (siguiente,) = estrellas()
+    assert siguiente != "ig/video.mp4"
+    calculo = cliente.get(f"/api/archivos/{mejor.archivo.id}/calculo", base_url=BASE)
+    assert "no cuenta" in calculo.text
+    decidir(conservar=[mejor.archivo.id])
+    assert estrellas() == {"ig/video.mp4"}
+
+
 def test_volver_a_evaluar_desde_la_web(cliente, almacen: Almacen):
     def reevaluar():
         cuerpo = {"hasta": "reevaluar"}

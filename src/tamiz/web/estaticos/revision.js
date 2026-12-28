@@ -1,7 +1,7 @@
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
-import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, insignias, intentar, mb, ocultarGlobo,
+import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, hayDialogo, insignias, intentar, mb, ocultarGlobo,
   ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
 import { abrirSiHaceFalta, iniciarCircuito, repasar } from "./circuito.js";
 import { bloquear } from "./espera.js";
@@ -9,9 +9,11 @@ import { iniciarFotograma } from "./fotograma.js";
 import { abrirAlguno, bautizar, cargarLista, enDisco, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
 import { botonParecidos } from "./parecidos.js";
-import { abrirPistas, cerrarPistas, mostrarPista, refrescarCifras } from "./pistas.js";
+import { abrirPistas, cerrarPistas, mostrarPista, refrescarPistas } from "./pistas.js";
+import { confirmarPapelera } from "./preguntas.js";
 import { ofrecerDestinos } from "./recortes.js";
-import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, iniciarSeleccion, recuadro, vaciar } from "./seleccion.js";
+import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, enPanel, estaElegido, iniciarSeleccion,
+  losElegidos, recuadro, vaciar } from "./seleccion.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
   reordenarVisor } from "./visor.js";
 import "./barras.js";
@@ -55,7 +57,7 @@ async function abrir(numero, mantener = false) {
   $("rejilla").replaceChildren(...tarjetas);
   $("tarjetas").scrollTop = altura;
   if (!mantener) vaciar();
-  const acciones = { decidir, trasladar, abrirFuera, irA, irAUso, crearClips, quitarPartes };
+  const acciones = { decidir: decidirJuntos, trasladar, abrirFuera, irA, irAUso, crearClips, montar };
   if (deVideo) abrirPistas(numero, pistas, mostrados, acciones, mantener);
   else cerrarPistas();
   if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
@@ -113,16 +115,24 @@ function crearClips(archivo, intervalos, destino) {
   });
 }
 
-/* Una copia del video sin esos intervalos. Devuelve si se ha creado. */
-function quitarPartes(archivo, intervalos) {
+/* Un solo video, sin esos intervalos o solo con ellos. Con `sustituir` ocupa el sitio del que había, que va a
+   la papelera; si no, es una copia. Devuelve si se ha creado. */
+function montar(archivo, intervalos, { quitar, sustituir, destino }) {
   return intentar(async () => {
-    const { rutas } = await bloquear("Creando una copia sin lo seleccionado", async (avanzar) => {
-      const hecho = await pedirConAvance("/api/clips", { archivo: archivo.id, intervalos, quitar: true },
-        ({ parte }) => avanzar(parte, "Uniendo lo que queda"));
+    const cuerpo = {
+      archivo: archivo.id, intervalos, montar: quitar ? "quitar" : "dejar", sustituir,
+      grupo: destino === "nuevo" ? null : Number(destino),
+    };
+    const titulo = sustituir ? "Recortando el archivo" : quitar ? "Creando una copia sin lo seleccionado"
+      : "Creando una copia solo con lo seleccionado";
+    const { grupo, rutas } = await bloquear(titulo, async (avanzar) => {
+      const hecho = await pedirConAvance("/api/clips", cuerpo, ({ parte }) => avanzar(parte, "Uniendo lo que queda"));
       await recargar();
       return hecho;
     });
-    avisar(`El video sin lo seleccionado está en «Videos en espera»: ${rutas[0]}`);
+    if (!sustituir && destino === "nuevo") await bautizar(grupo);
+    avisar(sustituir ? `Recortado: ${rutas[0]}. El original está en la papelera del sistema.`
+      : `Copia creada en «${nombreDe(grupo)}»: ${rutas[0]}`);
   });
 }
 
@@ -163,12 +173,12 @@ function tarjeta(a) {
   const nodo = reflejable(crear("article", { tabIndex: -1 },
     crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
     insignias(a, irAUso),
-    crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidir)),
-    botonParecidos(a),
+    crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidirJuntos)),
+    botonParecidos(a, "Ordenar grupos"),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
       crear("span", { className: "datos cifras" }, ...cifrasDeImagen(a)),
-      crear("span", { className: "datos", textContent: a.motivo }))), a);
+      crear("span", { className: "datos motivo", textContent: a.motivo }))), a);
   nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
   alDobleClic(nodo, () => abrirFuera(a));
   arrastrable(nodo, a, trasladar, {
@@ -196,6 +206,12 @@ function abrirFuera(archivo) {
   return intentar(() => pedir(`/api/archivos/${archivo.id}/abrir`, {}));
 }
 
+/* La ✕ de uno de los elegidos vale para todos: los demás toman su mismo estado. */
+function decidirJuntos(descartar, conservar) {
+  const juntos = (archivos) => (archivos.some(estaElegido) ? losElegidos() : archivos);
+  return decidir(juntos(descartar), juntos(conservar));
+}
+
 async function decidir(descartar, conservar) {
   const ids = (archivos) => archivos.map((a) => a.id);
   const { rehechos } = await pedir("/api/decidir", { descartar: ids(descartar), conservar: ids(conservar) });
@@ -208,7 +224,8 @@ async function decidir(descartar, conservar) {
 }
 
 let comparacion = 0;
-/* Lo marcado no compite: al cambiar, cambia también quién es el mayor y el menor de los que quedan. */
+/* Lo marcado no compite: al cambiar, cambia también quién es el mayor y el menor de los que quedan, y cuál es
+   la mejor copia. */
 async function compararDeNuevo(rehechos) {
   if (rehechos.length) {
     // Estaba desactualizado: además de los colores, han cambiado las pistas y la nota.
@@ -222,15 +239,21 @@ async function compararDeNuevo(rehechos) {
   const nuevo = await pedir(`/api/grupos/${numero}`);
   // Se ha abierto otro o se ha vuelto a marcar: esta respuesta ya es vieja.
   if (abierto !== numero || turno !== comparacion) return;
-  const cifras = new Map(nuevo.archivos.map((a) => [a.id, a.cifras]));
+  const nuevos = new Map(nuevo.archivos.map((a) => [a.id, a]));
   ocultarGlobo();
-  for (const a of mostrados) a.cifras = cifras.get(a.id) ?? a.cifras;
+  for (const a of mostrados) {
+    const { cifras, senas, motivo, sugerido, representante } = nuevos.get(a.id) ?? a;
+    Object.assign(a, { cifras, senas, motivo, sugerido, representante });
+  }
   for (const nodo of $("rejilla").children) {
     const archivo = mostrados.find((a) => a.id === Number(nodo.dataset.refleja));
     nodo.querySelector(".cifras").replaceChildren(...cifrasDeImagen(archivo));
+    nodo.querySelector(".motivo").textContent = archivo.motivo;
+    nodo.querySelector(".insignias").replaceWith(insignias(archivo, irAUso));
   }
-  refrescarCifras();
+  refrescarPistas();
   refrescarVisor();
+  prepararLimpieza();
 }
 
 /* Limpieza del grupo abierto */
@@ -260,17 +283,26 @@ $("marcar").onclick = () => intentar(() => decidir(
 ));
 $("desmarcar").onclick = () => intentar(() => decidir([], marcados()));
 $("limpiar").onclick = () => intentar(async () => {
+  const [pega] = loQueSePierde(marcados());
+  if (!pega || confirm(`${pega} ¿Continuar?`)) await tirar(marcados(), { vaciar: Boolean(pega) });
+});
+
+/* Lo que no se puede deshacer desmarcando: contenido del que no quedaría ninguna copia. */
+function loQueSePierde(archivos) {
+  if (tipo === "compilado") {
+    const incompletos = archivos.filter((a) => a.sugerido).length;
+    return incompletos ? [`${incompletos === 1 ? "Un compilado tiene" : `${incompletos} compilados tienen`} partes que no están en ningún otro archivo y se perderían.`] : [];
+  }
+  return archivos.length === mostrados.length ? ["Es todo el grupo: no se conservará ninguna copia."] : [];
+}
+
+/* `directos`: van a la papelera aunque no estén marcados. */
+async function tirar(archivos, { vaciar: vaciarGrupo, directos = false }) {
   const numero = abierto;
-  const deCompilados = tipo === "compilado";
-  const incompletos = marcados().filter((a) => a.sugerido).length;
-  const vaciar = deCompilados ? incompletos > 0 : marcados().length === mostrados.length;
-  const aviso = !deCompilados ? "Has marcado todo el grupo: no se conservará ninguna copia. ¿Continuar?"
-    : `${incompletos === 1 ? "Un compilado marcado tiene" : `${incompletos} compilados marcados tienen`} partes que no están en ningún otro archivo y se perderían. ¿Continuar?`;
-  if (vaciar && !confirm(aviso)) return;
   $("limpiar").disabled = true;
   try {
     const { movidos, octetos, quedan } = await pedir(
-      `/api/grupos/${numero}/limpiar`, { archivos: marcados().map((a) => a.id), vaciar },
+      `/api/grupos/${numero}/limpiar`, { archivos: archivos.map((a) => a.id), vaciar: vaciarGrupo, directos },
     );
     const cuantos = movidos === 1 ? "1 archivo movido" : `${movidos} archivos movidos`;
     const resto = quedan > 1 ? ` Quedan ${quedan}.` : quedan ? " Queda 1." : "";
@@ -280,7 +312,31 @@ $("limpiar").onclick = () => intentar(async () => {
     await cargarLista();
     if (abierto === numero) await reabrir();
   }
+}
+
+/* Supr: lo seleccionado o, si no hay nada, lo marcado. Aquí no hay un trabajo previo de marcar, así que
+   siempre se pregunta. */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Delete" || e.repeat || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey
+    || hayDialogo() || document.body.dataset.arrastrando || !mostrados.length) return;
+  if (e.target.closest?.("input:not([type=checkbox]), select, textarea, #calculo")) return;
+  e.preventDefault();
+  const archivos = losElegidos().length ? losElegidos() : marcados();
+  if (enPanel() && !archivos.length) return;
+  if (enEspera) avisar("Los archivos en espera no se envían a la papelera: muévelos antes a otro grupo.");
+  else if (!archivos.length) avisar("Selecciona o marca antes lo que quieras enviar a la papelera.");
+  else intentar(() => preguntarYTirar(archivos));
 });
+
+async function preguntarYTirar(archivos) {
+  const perdidas = loQueSePierde(archivos);
+  const sugeridos = archivos.filter((a) => a.sugerido).length;
+  const pegas = perdidas.length || !sugeridos ? perdidas
+    : [archivos.length === 1 ? "Se sugería conservarlo." : `Se sugería conservar ${sugeridos} de estos archivos.`];
+  if (await confirmarPapelera(archivos, pegas)) {
+    await tirar(archivos, { vaciar: perdidas.length > 0, directos: true });
+  }
+}
 
 /* Quien se queda solo en un grupo sin editar pasa a estar en espera, y el grupo desaparece. */
 async function reabrir() {

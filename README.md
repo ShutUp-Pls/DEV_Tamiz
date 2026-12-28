@@ -4,7 +4,7 @@ Limpia datasets de video e imagen reunidos por scraping de redes sociales. Encue
 
 Reconoce copias aunque cambien la marca de agua, el recorte, el formato (16:9 ↔ 9:16), la resolución, el color, los fps, la velocidad o la duración, y aunque estén en espejo o metidas en una plantilla.
 
-**Nunca borra ni modifica archivos y nunca decide por ti.** Tamiz sugiere qué copias conservar; tú marcas lo que sobra y, grupo a grupo, lo mandas a la papelera del sistema, de donde se puede restaurar.
+**Nunca borra archivos y nunca decide por ti.** Tamiz sugiere qué copias conservar; tú marcas lo que sobra y, grupo a grupo, lo mandas a la papelera del sistema, de donde se puede restaurar. Lo mismo ocurre con el original si pides recortar un compilado sobre sí mismo.
 
 ## Instalación
 
@@ -63,7 +63,7 @@ El botón **!** de cada archivo empieza con un cuadro para decidir de un vistazo
 
 La menor y la mayor de cada cifra se pueden pulsar: la tarjeta pasa al archivo que la tiene y lo selecciona. La flecha ← vuelve al archivo del que partiste.
 
-Lo que marcas para descartar deja de compararse en ese momento: pierde los colores, y la mayor y la menor pasan a ser las de los que quedan. Si dudas, desmárcalo y vuelve a entrar en la comparación. La nota y los símbolos no cambian al marcar: siguen contando con todo el grupo.
+Lo que marcas para descartar deja de compararse en ese momento: pierde los colores, y la mayor y la menor pasan a ser las de los que quedan. Si dudas, desmárcalo y vuelve a entrar en la comparación. La ★ hace lo mismo: si marcas la mejor copia, pasa a la siguiente, así que para saber cuál es la segunda opción basta con marcar la primera un momento. Las demás razones se rehacen también sin contar con lo marcado, y al desmarcar todo vuelve a como estaba. La nota no cambia: sigue contando con todo el grupo. Si el grupo está desactualizado, la ★ no se mueve hasta que se ponga al día.
 
 ## Revisar y limpiar
 
@@ -71,6 +71,8 @@ Nada sale marcado: por defecto todo se queda. En cada grupo:
 
 1. Pulsa la **✕** de lo que sobra, en el televisor, en la pista o en la tarjeta. Lo marcado se oscurece. «Marcar los que sobran» acepta la sugerencia entera y «Desmarcar todos» la deshace. Si quitaste una copia señalada de la que dependían otras, antes hay que ejecutar «Cifras y pistas» en [el circuito](#el-circuito).
 2. Pulsa «Mover N a la papelera». Solo afecta a ese grupo.
+
+Con varios archivos seleccionados, la ✕ de cualquiera vale para todos: los demás toman el mismo estado. **Supr** es el camino corto: manda a la papelera lo seleccionado o, si no hay nada seleccionado, lo marcado. Como se salta el paso de marcar, siempre pide confirmación y dice qué se va.
 
 Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar, sin marcar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a estar en espera, salvo que hayas editado o fijado el grupo.
 
@@ -97,6 +99,14 @@ Los formatos que el navegador no sabe leer (HEVC, AVI, WMV, FLV, TS, GIF…) se 
 Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas; si arrastras varios, se colocan juntos a su lado (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
 
 En los grupos de imágenes, cada tarjeta lleva en esos mismos colores su resolución, su detalle real y su nota; la limpieza y el encuadre solo salen si destacan. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+
+**Para ver un detalle**, pellizca en el panel táctil, o usa Ctrl y la rueda, sobre lo que quieras acercar:
+
+- La vista previa de una imagen. El acercamiento se mantiene al pasar a otra, para comparar el mismo punto.
+- Los videos. Se acercan todos a la vez y al mismo sitio.
+- La línea de tiempo, la de las pistas y la de los compilados.
+
+Una vez cerca, se recorre con dos dedos; las imágenes y los videos, también arrastrando. El botón «×2,5» de la esquina, o «Ver entera» en la línea, lo dejan como estaba. Con los videos acercados, para llevarte uno a otro grupo arrástralo por su pie.
 
 ### El circuito
 
@@ -145,7 +155,7 @@ Nunca se pisa nada: si dos archivos se llaman igual, el segundo se numera. Solo 
 
 ### ¿En qué otro grupo encajaría?
 
-El botón de la esquina inferior derecha de cada tarjeta, el de cada pista y el de cada compilado ordenan el panel izquierdo por parecido con ese archivo: primero, el grupo en el que habría entrado de no estar en el suyo. Sirve también con lo que está en espera, para descubrir que sí tenía grupo. Al elegir un grupo se abre por el archivo que más se le parece, y desde el panel se vuelve al orden de siempre.
+El botón «Ordenar grupos» de cada tarjeta, y el de los dos círculos de cada pista y el de cada compilado ordenan el panel izquierdo por parecido con ese archivo: primero, el grupo en el que habría entrado de no estar en el suyo. Sirve también con lo que está en espera, para descubrir que sí tenía grupo. Al elegir un grupo se abre por el archivo que más se le parece, y desde el panel se vuelve al orden de siempre.
 
 El menú es el criterio, y solo ofrece los que sirven para ese archivo:
 
@@ -176,7 +186,7 @@ Cada compilado es una línea de tiempo partida en secciones:
 - Al pulsar una sección se reproduce junto a la copia que la cubre, las dos en el mismo instante. «Hueco ›» salta a lo que falta.
 - Una foto que sale quieta un rato cubre ese rato, si su imagen está en algún grupo.
 - Debajo hay una fila por cada archivo que aporta algo. Su nombre abre el grupo.
-- Ctrl y la rueda, o los botones − y ＋, acercan la línea para trabajar con detalle.
+- Un pellizco, Ctrl y la rueda, o los botones − y ＋, acercan la línea para trabajar con detalle.
 
 Encima de los dos videos, una ★ dice **con cuál se quedaría Tamiz** en esa parte, y el ratón encima, por qué. Los compara solo en los segundos que comparten, con la misma nota que a las copias de un grupo. Es una opinión: no marca nada para descartar.
 
@@ -190,14 +200,21 @@ La última pista, «Recortar clips», muestra todas las secciones, cubiertas o n
 
 - Pulsa una sección. Con Mayús, el intervalo se estira hasta ella; con Ctrl, se suma otro intervalo.
 - O arrastra en la pista para trazar uno libre.
-- Ajusta los bordes con las asas, que se pegan a los de las secciones (Alt o la casilla «Imán» lo evitan), escribiendo los tiempos o con «Aquí», que usa el instante que se está viendo.
+- Ajusta los bordes con las asas, que se pegan a los de las secciones (Alt, o apagar el imán de la barra de abajo, lo evitan).
+- O con los tiempos de la barra: elige horas, minutos, segundos o milisegundos y usa sus flechas, que con Mayús van de 5 en 5 y si las mantienes pulsadas siguen solas. El corchete de al lado pone el instante que se está viendo.
 - Con el teclado, sobre un asa o el intervalo: flechas para 0,1 s, con Mayús 1 s; AvPág y RePág van al borde siguiente y anterior; Intro lo reproduce y Supr lo quita.
 
-Después saca el intervalo de la pista y suéltalo en un grupo: cualquiera menos «Imágenes en espera», o «Nuevo grupo». También puedes elegirlo abajo y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
+Después saca el intervalo de la pista y suéltalo en un grupo: cualquiera menos «Imágenes en espera», o «Nuevo grupo». También puedes elegirlo en «Llevar a», encima de la línea, y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
 
 El clip es un MP4 nuevo junto al compilado, que no cambia, y lleva en el nombre los tiempos de los que sale. Se recodifica con una calidad muy alta, porque es la única forma de cortar en el fotograma exacto. Cuenta desde ese momento: si era lo que le faltaba al compilado, ya se puede disolver.
 
-Con la misma selección puedes hacer lo contrario: **«Eliminar del video»** crea otro sin esas partes. Así te quedas solo con lo que ningún grupo tiene: si sobra del segundo 3 al 7, selecciónalo y elimínalo. El resultado cae en «Videos en espera» y sigue relacionado con el compilado, que no se toca. Desde ahí, arrástralo a donde quieras.
+Con la misma selección puedes hacer lo contrario: **«Eliminar del video»** crea otro sin esas partes. Así te quedas solo con lo que ningún grupo tiene: si sobra del segundo 3 al 7, selecciónalo y elimínalo. El resultado va al grupo de «Llevar a» y sigue relacionado con el compilado, que no se toca.
+
+**Para quedarte solo con lo respaldado** no hace falta ir parte por parte. A la derecha de la barra hay tres botones: uno quita la selección, otro selecciona lo que no está en ningún otro archivo y el último, las partes cubiertas. Los dos últimos preguntan qué hacer con ellas, si quedarse solo con ellas o quitarlas, y dónde:
+
+- **Crear una copia** en el grupo de «Llevar a». El compilado no cambia.
+- **Aplicar a este archivo.** El resultado ocupa su sitio, con su nombre y en su grupo, y el original va a la papelera del sistema. Siempre sale un MP4: si era de otro formato, cambia la extensión.
+- **Solo seleccionar**, para seguir ajustando a mano.
 
 ## Resultados medidos
 

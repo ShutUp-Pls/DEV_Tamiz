@@ -93,11 +93,14 @@ export function seguirPuntero(inicio, { mover, soltar, umbral = UMBRAL_PX }) {
 export function arrastrable(nodo, archivo, trasladar, { orden, vecino = () => null, intercambiar } = {}) {
   nodo.addEventListener("pointerdown", (inicio) => {
     if (inicio.button || inicio.target.closest("button, label")) return;
+    // Sobre algo ampliado, arrastrar es recorrerlo. Para llevárselo queda el resto de su marco.
+    const ampliado = inicio.target.closest("[data-ampliado] .pantalla") !== null;
     let viaje = null;
     let archivos = [archivo];
     let ids = [];
     seguirPuntero(inicio, {
       mover(e) {
+        if (ampliado) return;
         if (!viaje) {
           nodo.setPointerCapture(inicio.pointerId);
           nodo.dataset.arrastre = "origen";
@@ -116,6 +119,7 @@ export function arrastrable(nodo, archivo, trasladar, { orden, vecino = () => nu
           if (orden && !cancelado) pulsar(archivo, e, orden());
           return;
         }
+        if (ampliado) return;
         delete nodo.dataset.arrastre;
         const elegido = viaje.terminar(!cancelado);
         if (elegido?.dataset.destino) trasladar(archivos, elegido.dataset.destino);

@@ -73,6 +73,7 @@
       <span class="leyenda"><i></i>solo en esa pista</span>
       <span class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
         <b class="especial">caso especial</b></span>
+      <button id="ajustar-pistas" hidden title="Dejar de acercar la línea de tiempo">Ver entera</button>
       <span id="paginas">
         <label>Televisores <select id="por-pagina"></select></label>
         <button id="previa" aria-label="Página anterior">‹</button>
@@ -88,6 +89,7 @@
           aria-valuemin="0"><div id="cursor"></div></div>
       </div>
     </div>
+    <div id="desplazador-pistas" class="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
   </section>
   <section id="compilados" aria-label="Compilados del grupo" hidden>
     <div id="montajes"></div>
@@ -104,35 +106,44 @@
         <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún otro archivo</span>
         <span class="leyenda">Cifras: <b class="mayor">más</b> <b class="menor">menos</b> que el otro</span>
         <span id="aumento">
-          <button id="alejar" title="Alejar la línea de tiempo (Ctrl y rueda)" aria-label="Alejar">−</button>
-          <button id="acercar" title="Acercar la línea de tiempo (Ctrl y rueda)" aria-label="Acercar">＋</button>
+          <button id="alejar" title="Alejar la línea de tiempo (pellizco, o Ctrl y rueda)" aria-label="Alejar">−</button>
+          <button id="acercar" title="Acercar la línea de tiempo (pellizco, o Ctrl y rueda)" aria-label="Acercar">＋</button>
           <button id="ajustar" title="Ver el compilado entero">Ver entero</button>
+        </span>
+        <span class="llevar">
+          <label>Llevar a <select id="recorte-destino"></select></label>
+          <button id="recorte-crear" title="Un clip con cada intervalo elegido. También puedes arrastrarlo hasta un grupo">Crear clip</button>
+          <button id="recorte-eliminar" title="Una copia del compilado sin lo elegido. El original no cambia">Eliminar del video</button>
         </span>
       </div>
       <div id="linea-compilado">
         <div id="lienzo">
           <div id="regla-compilado" role="slider" tabindex="0" aria-label="Posición en el compilado"
-            aria-valuemin="0"></div>
+            aria-valuemin="0"><div id="marcas-compilado" class="marcas"></div></div>
           <div id="capas"></div>
           <div id="pie-compilado"></div>
           <div id="guia"><div id="cursor-compilado"></div></div>
         </div>
       </div>
-      <div id="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
-      <div id="recorte" role="group" aria-label="Recortar el compilado">
-        <label>Inicio <input id="recorte-inicio" size="7" placeholder="0:00.0" autocomplete="off"></label>
-        <button id="recorte-inicio-aqui" title="Empezar en el instante que se está viendo">Aquí</button>
-        <label>Fin <input id="recorte-fin" size="7" placeholder="0:00.0" autocomplete="off"></label>
-        <button id="recorte-fin-aqui" title="Terminar en el instante que se está viendo">Aquí</button>
-        <span id="recorte-duracion" class="reloj"></span>
-        <button id="recorte-reproducir" title="Reproducir solo el intervalo" aria-label="Reproducir el intervalo">▶</button>
-        <button id="recorte-quitar" title="Deja de elegir los intervalos. No toca ningún video">Quitar selección</button>
-        <label title="Los bordes se pegan a los de las secciones. Con Alt pulsado, no"><input
-          id="iman" type="checkbox" checked> Imán</label>
-        <button id="recorte-eliminar" title="Crea en Videos en espera una copia del compilado sin lo seleccionado. El original no cambia">Eliminar del video</button>
-        <span class="llevar">
-          <label>Llevar a <select id="recorte-destino"></select></label>
-          <button id="recorte-crear" title="También puedes arrastrar el intervalo hasta un grupo">Crear clip</button>
+      <div id="desplazador" class="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
+      <div id="recorte" role="group" aria-label="Elegir qué parte del compilado se recorta">
+        <span class="juntos"><span class="datos">Inicio</span><span id="recorte-inicio"></span><button
+          id="recorte-inicio-aqui" class="accion" title="Empezar en el instante que se está viendo"
+          aria-label="Empezar en el instante que se está viendo"></button></span>
+        <span class="juntos"><span class="datos">Fin</span><span id="recorte-fin"></span><button
+          id="recorte-fin-aqui" class="accion" title="Terminar en el instante que se está viendo"
+          aria-label="Terminar en el instante que se está viendo"></button></span>
+        <span class="juntos"><button id="recorte-reproducir" class="accion" title="Reproducir solo el intervalo"
+          aria-label="Reproducir solo el intervalo"></button><span id="recorte-duracion" class="reloj"></span></span>
+        <span class="juntos al-final">
+          <button id="iman" class="accion" aria-pressed="true" aria-label="Imán"
+            title="Imán: los bordes se pegan a los de las secciones. Con Alt pulsado, no"></button>
+          <button id="recorte-quitar" class="accion" title="Quitar selección. No toca ningún video"
+            aria-label="Quitar selección"></button>
+          <button id="recorte-huecos" class="accion" title="Seleccionar lo que no está en ningún otro archivo"
+            aria-label="Seleccionar lo que no está en ningún otro archivo"></button>
+          <button id="recorte-cubiertas" class="accion" title="Seleccionar partes cubiertas"
+            aria-label="Seleccionar partes cubiertas"></button>
         </span>
       </div>
     </div>
@@ -148,7 +159,7 @@
       <div id="visor" aria-label="Vista previa">
         <div id="rotulo"><p id="nombre"></p><div id="simbolos"></div></div>
         <p id="detalles" class="datos"></p>
-        <div id="marco"><div id="escenario"></div></div>
+        <div id="marco"><div id="escenario"><div id="ampliable"></div></div></div>
       </div>
     </div>
   </section>
@@ -198,6 +209,34 @@
     <button id="fotograma-cancelar">Cancelar</button>
     <button id="fotograma-guardar">Guardar en Imágenes en espera</button>
   </div>
+</dialog>
+<dialog id="partes" class="pregunta" aria-labelledby="partes-titulo">
+  <form method="dialog">
+    <h2 id="partes-titulo"></h2>
+    <p id="partes-resumen" class="datos"></p>
+    <label><input type="radio" name="que-hacer" id="partes-dejar"> Quedarse solo con ellas
+      <small id="partes-dejar-dura"></small></label>
+    <label><input type="radio" name="que-hacer" id="partes-quitar"> Quitarlas del video
+      <small id="partes-quitar-dura"></small></label>
+    <p id="partes-nota" class="datos" role="status"></p>
+    <div class="respuestas">
+      <button value="elegir" title="Cierra sin hacer nada más: las partes quedan elegidas">Solo seleccionar</button>
+      <button id="partes-copia" value="copia"></button>
+      <button id="partes-aplicar" class="principal" value="aplicar">Aplicar a este archivo</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="tirar" class="pregunta" aria-labelledby="tirar-titulo">
+  <form method="dialog">
+    <h2 id="tirar-titulo"></h2>
+    <ul id="tirar-lista"></ul>
+    <div id="tirar-pegas"></div>
+    <p id="tirar-nota" class="datos"></p>
+    <div class="respuestas">
+      <button value="">Cancelar</button>
+      <button class="principal" value="si" autofocus>Mover a la papelera</button>
+    </div>
+  </form>
 </dialog>
 <div id="calculo" popover aria-label="Cómo se ha calculado"></div>
 <div id="menu" popover></div>

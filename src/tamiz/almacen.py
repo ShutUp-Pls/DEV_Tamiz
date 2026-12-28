@@ -478,6 +478,9 @@ class Almacen:
     def agregar_relaciones(self, relaciones: Iterable[Relacion]) -> None:
         self._escribir(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
 
+    def olvidar_relaciones(self, archivo: int) -> None:
+        self._escribir("DELETE FROM relaciones WHERE a = ? OR b = ?", [(archivo, archivo)])
+
     def relaciones_de_compilados(self) -> list[Relacion]:
         return [_a_relacion(f) for f in self._leer(Consultas.RELACIONES_DE_COMPILADOS)]
 

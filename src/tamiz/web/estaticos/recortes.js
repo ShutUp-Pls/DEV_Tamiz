@@ -3,14 +3,16 @@
    Muestra todas las secciones, cubiertas o no, y encima los intervalos elegidos. Pulsar una sección la
    elige, arrastrar en un hueco traza un intervalo libre y sus asas lo ajustan; cerca de un borde se
    pegan solas. Dentro de la pista, el intervalo se mueve; si se saca de ella, viaja como cualquier
-   archivo y al soltarlo en un grupo se crea el clip. Todo se puede hacer también desde los campos y
-   los botones de abajo, sin ratón.
+   archivo y al soltarlo en un grupo se crea el clip. Los campos de abajo lo ajustan al milisegundo.
 
-   Con lo elegido se puede hacer lo contrario: una copia del compilado sin esas partes. */
+   Con lo elegido se crean clips o, al contrario, una copia del compilado sin esas partes. Y para quedarse
+   solo con lo que hace falta, lo cubierto o lo que no lo está se elige de una vez y se pregunta qué hacer. */
 
 import { iniciarViaje, seguirPuntero } from "./arrastre.js";
-import { $, crear } from "./comun.js";
+import { campoDeTiempo } from "./campo.js";
+import { $, avisar, crear, dibujo } from "./comun.js";
 import { destinosDeVideo } from "./panel.js";
+import { preguntarPorLasPartes } from "./preguntas.js";
 import { limitar, minutos } from "./tiempo.js";
 
 const MINIMO_S = 0.3;
@@ -29,8 +31,8 @@ let linea = null;
 let cabecera = null;
 
 /* `herramientas` son las de la línea de tiempo: { ubicar, colorear, ventana, posicion, irA, reproducir,
-   describir(seccion), crearClips(archivo, intervalos, destino), quitarPartes(archivo, intervalos) }. Si
-   es el mismo compilado tras un cambio, siguen los intervalos. */
+   describir(seccion), crearClips(archivo, intervalos, destino), montar(archivo, intervalos, { quitar,
+   sustituir, destino }) }. Si es el mismo compilado tras un cambio, siguen los intervalos. */
 export function pistaDeRecorte(compilado, herramientas) {
   const previos = c?.id === compilado.id ? intervalos : [];
   c = compilado;
@@ -48,7 +50,8 @@ export function pistaDeRecorte(compilado, herramientas) {
       crear("span", { className: "nombre", textContent: "Recortar" }), cabecera), via);
   intervalos = [];
   actual = null;
-  for (const { inicio, fin } of previos) anadir(inicio, fin);
+  // Si se ha recortado sobre sí mismo, puede durar menos.
+  for (const { inicio, fin } of previos) if (fin <= c.total) anadir(inicio, fin);
   refrescar();
   ofrecerDestinos();
   return nodo;
@@ -123,11 +126,13 @@ function refrescar() {
   }
   const n = intervalos.length;
   cabecera.textContent = !n ? "pulsa una sección o arrastra" : n === 1 ? `${comoTexto(actual)}` : `${n} intervalos`;
-  for (const id of ["recorte-inicio", "recorte-fin"]) {
-    const lado = id.slice(8);
-    if (document.activeElement !== $(id)) $(id).value = actual ? minutos(actual[lado]) : "";
+  for (const [lado, campo] of Object.entries(campos)) {
+    campo.poner(actual?.[lado] ?? (lado === "fin" ? c.total : 0), c.total, !actual);
   }
   $("recorte-duracion").textContent = actual ? `${(actual.fin - actual.inicio).toFixed(1)} s` : "";
+  for (const [id, { clase }] of Object.entries(DE_UNA_VEZ)) {
+    $(id).disabled = creando || !c.secciones.some((s) => s.clase === clase);
+  }
   $("recorte-reproducir").disabled = $("recorte-quitar").disabled = !n;
   $("recorte-crear").disabled = $("recorte-eliminar").disabled = !n || creando;
   $("recorte-eliminar").textContent = n > 1 ? `Eliminar ${n} partes` : "Eliminar del video";
@@ -155,7 +160,7 @@ function bordes(menos) {
 /* El borde más cercano a `t`, si está a unos píxeles. Con Alt no se pega. */
 function imantar(t, e, menos, cursor = true) {
   linea.hidden = true;
-  if (!$("iman").checked || e.altKey) return t;
+  if ($("iman").ariaPressed !== "true" || e.altKey) return t;
   const margen = (IMAN_PX * h.ventana().largo) / via.clientWidth;
   const candidatos = cursor ? [...bordes(menos), h.posicion()] : bordes(menos);
   const cerca = candidatos.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
@@ -307,19 +312,16 @@ function teclear(e, x, lado) {
       refrescar();
     }
     mirar(x, lado ?? "inicio");
-  } else if (e.key === "Delete" || e.key === "Backspace") quitar(x);
+  } else if (e.key === "Delete" || e.key === "Backspace") {
+    quitar(x);
+    actual?.nodo.focus({ preventScroll: true });
+  }
   else if (e.key === "Enter" || e.key === " ") reproducir();
   else return;
   e.preventDefault();
 }
 
 /* Los campos y botones de abajo */
-
-function leer(texto) {
-  const partes = texto.trim().replace(",", ".").split(":").map(Number);
-  if (!texto.trim() || partes.length > 3 || partes.some((n) => !(n >= 0))) return null;
-  return partes.reduce((suma, n) => 60 * suma + n, 0);
-}
 
 /* Fijar un borde más allá del otro lo empuja: si no, no se podría empezar por cualquiera de los dos. */
 function poner(lado, t) {
@@ -333,19 +335,29 @@ function poner(lado, t) {
   refrescar();
 }
 
-for (const lado of ["inicio", "fin"]) {
-  const campo = $(`recorte-${lado}`);
-  campo.onchange = () => {
-    const t = leer(campo.value);
-    if (t !== null) {
-      poner(lado, t);
-      mirar(actual, lado);
-    }
-    campo.value = actual ? minutos(actual[lado]) : "";
-  };
+const campos = Object.fromEntries([["inicio", "Inicio"], ["fin", "Fin"]].map(([lado, nombre]) => {
   $(`recorte-${lado}-aqui`).onclick = () => poner(lado, h.posicion());
-}
+  return [lado, campoDeTiempo($(`recorte-${lado}`), nombre, (t) => {
+    if (actual) ajustar(actual, lado, t);
+    else poner(lado, t);
+    mirar(actual, lado);
+  })];
+}));
 
+const ESQUINAS = "M1 1h4v1.6H2.6V5H1zM11 1h4v4h-1.6V2.6H11zM1 11h1.6v2.4H5V15H1zM13.4 11H15v4h-4v-1.6h2.4z";
+for (const [id, trazo] of Object.entries({
+  // Un corchete y la punta que lleva hasta él.
+  "recorte-inicio-aqui": "M2 2h5v1.8H3.8v8.4H7V14H2zM7 8l6-4v8z",
+  "recorte-fin-aqui": "M14 2H9v1.8h3.2v8.4H9V14h5zM9 8L3 4v8z",
+  "recorte-reproducir": "M4 2.2v11.6L13.5 8z",
+  iman: "M2 2h4.2v6a1.8 1.8 0 0 0 3.6 0V2H14v6A6 6 0 0 1 2 8zM3.3 3.3v1.6h1.6V3.3zM11.1 3.3v1.6h1.6V3.3z",
+  "recorte-quitar": `${ESQUINAS}M5.3 4.2L8 6.9l2.7-2.7 1.1 1.1L9.1 8l2.7 2.7-1.1 1.1L8 9.1l-2.7 2.7-1.1-1.1L6.9 8 4.2 5.3z`,
+  // Rayado, como se ven en la línea las que no están en ningún otro archivo; lleno, las cubiertas.
+  "recorte-huecos": `${ESQUINAS}M4 6.6L6.6 4h1.9L4 8.5zM4 10.6L10.6 4H12v.5L4.5 12H4zM7.5 12L12 7.5v1.9L9.4 12z`,
+  "recorte-cubiertas": `${ESQUINAS}M4 4h8v8H4z`,
+})) $(id).append(dibujo(trazo));
+
+$("iman").onclick = () => { $("iman").ariaPressed = String($("iman").ariaPressed !== "true"); };
 const reproducir = () => h.reproducir(actual.inicio, actual.fin);
 $("recorte-reproducir").onclick = reproducir;
 $("recorte-quitar").onclick = () => {
@@ -353,7 +365,44 @@ $("recorte-quitar").onclick = () => {
   refrescar();
 };
 $("recorte-crear").onclick = () => crearClips($("recorte-destino").value);
-$("recorte-eliminar").onclick = () => usarIntervalos(h.quitarPartes);
+$("recorte-eliminar").onclick = () => montar({ quitar: true, sustituir: false });
+
+/* Los dos botones que eligen todas las secciones de una clase. De entrada se propone lo que deja solo lo
+   que ya está en otros archivos: quedarse con lo cubierto o quitar lo que no lo está. */
+const DE_UNA_VEZ = {
+  "recorte-huecos": { clase: "hueco", titulo: "Lo que no está en ningún otro archivo", quitar: true },
+  "recorte-cubiertas": { clase: "cubierta", titulo: "Las partes cubiertas", quitar: false },
+};
+for (const [id, cuales] of Object.entries(DE_UNA_VEZ)) $(id).onclick = () => elegirDeUnaVez(cuales);
+
+async function elegirDeUnaVez({ clase, titulo, quitar }) {
+  const deQuien = c;
+  const partes = [];
+  for (const s of c.secciones.filter((x) => x.clase === clase)) {
+    // Dos seguidas de fuentes distintas son una sola parte.
+    if (partes.length && s.inicio - partes.at(-1).fin < 0.01) partes.at(-1).fin = s.fin;
+    else partes.push({ inicio: s.inicio, fin: s.fin });
+  }
+  const elegibles = partes.filter((x) => x.fin - x.inicio >= MINIMO_S);
+  if (!elegibles.length) {
+    avisar(`Son partes de menos de ${MINIMO_S.toFixed(1).replace(".", ",")} s: no se pueden recortar.`);
+    return;
+  }
+  dejarSolo(null);
+  for (const { inicio, fin } of elegibles) anadir(inicio, fin);
+  [actual] = intervalos;
+  refrescar();
+  const destino = $("recorte-destino");
+  const respuesta = await preguntarPorLasPartes({
+    titulo, quitar, cuantas: elegibles.length, total: c.total,
+    elegido: elegibles.reduce((suma, x) => suma + x.fin - x.inicio, 0),
+    destino: destino.value === "nuevo" ? "un grupo nuevo" : `«${destino.selectedOptions[0].textContent}»`,
+  });
+  if (respuesta && c === deQuien) montar(respuesta);
+}
+
+const montar = (como) => usarIntervalos((archivo, partes) => h.montar(
+  archivo, partes, { ...como, destino: $("recorte-destino").value }));
 
 const crearClips = (destino) => usarIntervalos((...datos) => h.crearClips(...datos, destino));
 

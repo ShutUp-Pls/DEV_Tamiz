@@ -10,9 +10,10 @@ import { $, alDobleClic, crear, crearImagen, describir, enLinea, equis, insignia
   reflejable, rotuloDeConversion } from "./comun.js";
 import { botonFotograma } from "./fotograma.js";
 import { botonParecidos } from "./parecidos.js";
+import { crearLupa } from "./lupa.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
-import { deslizador, limitar, marcasDeRegla, minutos, ritmo, situar as situarEn } from "./tiempo.js";
+import { crearVentana, deslizador, limitar, minutos, ritmo, situar, ubicar } from "./tiempo.js";
 
 const TELEVISORES_DE_ENTRADA = 12;
 const SEPARACION = 8;
@@ -43,12 +44,23 @@ let porPagina = 1;
 let pagina = 0;
 let acciones = {};
 
+const lupa = crearLupa($("monitores"), ".pantalla");
+const ventana = crearVentana({
+  lienzo: $("linea"), marcas: $("marcas"), barra: $("desplazador-pistas"), zona: $("recorrido"),
+  total: () => total, posicion: () => posicion,
+  alMover() {
+    $("ajustar-pistas").hidden = ventana.entera();
+    for (const marca of $("carriles").querySelectorAll(".instante")) orientar(marca);
+  },
+});
+
 /* Con `mantener` es el mismo grupo tras un cambio: siguen el instante, la página y los videos. */
 export function abrirPistas(numero, nuevas, archivos, nuevasAcciones, mantener) {
   if (!mantener) cerrarPistas();
   ocultarGlobo();
   grupo = numero;
   acciones = nuevasAcciones;
+  const vista = mantener && !ventana.entera() ? { ...ventana } : null;
   const porId = new Map(archivos.map((a) => [a.id, a]));
   pistas = nuevas.map((p, i) => ({ ...p, numero: i + 1, archivo: porId.get(p.id) }));
   enTeles = ordenar([...pistas], colocados.get(grupo));
@@ -57,7 +69,7 @@ export function abrirPistas(numero, nuevas, archivos, nuevasAcciones, mantener) 
   $("carriles").replaceChildren(...pistas.map(carril));
   $("pistas").hidden = false;
   if (!mantener) $("recorrido").scrollTop = 0;
-  $("marcas").replaceChildren(...marcasDeRegla(total));
+  ventana.enmarcar(vista?.origen ?? 0, vista?.largo ?? total);
   $("zona").ariaValueMax = total.toFixed(1);
   prepararPaginas(mantener ? pagina : 0);
   pintarCursor();
@@ -69,6 +81,7 @@ export function cerrarPistas() {
   monitores.forEach(soltar);
   monitores = [];
   pistas = enTeles = [];
+  lupa.restablecer();
   $("monitores").replaceChildren();
   $("carriles").replaceChildren();
   $("pistas").hidden = true;
@@ -83,16 +96,18 @@ export function mostrarPista(id) {
   $("carriles").querySelector(`[data-refleja="${id}"]`).scrollIntoView({ block: "nearest" });
 }
 
-/* Solo han cambiado las cifras: ni los videos ni las pistas se tocan. */
-export function refrescarCifras() {
+/* Solo ha cambiado lo que se dice de cada uno: ni los videos ni las pistas se tocan. */
+export function refrescarPistas() {
   for (const p of pistas) {
     p.cifras = p.archivo.cifras;
-    $("carriles").querySelector(`[data-refleja="${p.id}"] .cifras`).replaceChildren(...cifrasDe(p));
+    const nodo = $("carriles").querySelector(`[data-refleja="${p.id}"]`);
+    nodo.querySelector(".cifras").replaceChildren(...cifrasDe(p));
+    nodo.querySelector(".insignias").replaceWith(insignias(p.archivo, acciones.irAUso));
   }
+  for (const m of monitores) ponerSimbolos(m);
 }
 
 const cifrasDe = (p) => enLinea(p.cifras.filter((c) => EN_LA_PISTA.includes(c.clave)));
-const situar = (nodo, inicio, fin, origen = 0, largo = total) => situarEn(nodo, inicio, fin, origen, largo);
 const soltar = (m) => { if (m.video) soltarVideo(m.video); };
 const esImagen = (p) => p.archivo.tipo === "imagen";
 const instanteDe = (p) => `fotograma en ${minutos(p.tramos[0].inicio)}`;
@@ -121,7 +136,7 @@ function carril(p) {
   arrastrable(cabeza, p.archivo, acciones.trasladar, {
     ...HACIA_OTRO_TELEVISOR, orden: () => pistas.map((x) => x.archivo),
   });
-  const clips = esImagen(p) ? marcaDeInstante(p) : p.tramos.map((x) => situar(crear("div", { className: "clip" },
+  const clips = esImagen(p) ? marcaDeInstante(p) : p.tramos.map((x) => ubicar(crear("div", { className: "clip" },
     ...p.coincide.filter(([a, b]) => b > x.inicio && a < x.fin).map(([a, b]) => situar(
       crear("div", { className: "coincide" }),
       Math.max(a, x.inicio), Math.min(b, x.fin), x.inicio, x.fin - x.inicio))), x.inicio, x.fin));
@@ -137,13 +152,17 @@ function marcaDeInstante(p) {
     type: "button", className: "instante", title: `Ir a ${minutos(inicio)}`,
     ariaLabel: `Ir al instante de ${p.archivo.ruta}, ${minutos(inicio)}`, onclick: () => irA(inicio),
   }, crear("img", { src: p.archivo.miniatura, alt: "", draggable: false, loading: "lazy" }));
-  marca.style.left = `${(100 * inicio) / total}%`;
-  marca.classList.toggle("al-final", inicio > total / 2);
-  return [marca];
+  marca.dataset.instante = inicio;
+  return [ubicar(marca, inicio, inicio)];
+}
+
+/* Siempre hacia el lado donde hay más sitio, para que no se corte. */
+function orientar(marca) {
+  marca.classList.toggle("al-final", Number(marca.dataset.instante) > ventana.origen + ventana.largo / 2);
 }
 
 function pintarCursor() {
-  $("cursor").style.left = `${(100 * posicion) / total}%`;
+  ubicar($("cursor"), posicion, posicion);
   $("reloj").textContent = `${minutos(posicion)} / ${minutos(total)}`;
   $("zona").ariaValueNow = posicion.toFixed(1);
   $("zona").ariaValueText = minutos(posicion);
@@ -264,11 +283,15 @@ function sintonizar(m, pista) {
   m.pista = pista;
   m.pedido = null;
   m.numero.textContent = pista.numero;
-  const nuevos = insignias(pista.archivo, acciones.irAUso);
-  m.simbolos.replaceWith(nuevos);
-  m.simbolos = nuevos;
+  ponerSimbolos(m);
   m.medio.classList.toggle("espejo", pista.espejo);
   return m;
+}
+
+function ponerSimbolos(m) {
+  const nuevos = insignias(m.pista.archivo, acciones.irAUso);
+  m.simbolos.replaceWith(nuevos);
+  m.simbolos = nuevos;
 }
 
 /* Lo que se ve de un video en este momento de la línea, en segundos suyos. Fuera de sus tramos, el
@@ -360,6 +383,7 @@ function latir(ahora) {
   if (tocando && listos) {
     posicion = Math.min(total, posicion + paso);
     if (posicion >= total) tocando = false;
+    ventana.asomar();
     activos = colocarTodos();
   }
   for (const [m, activo] of activos) {
@@ -376,6 +400,7 @@ function latir(ahora) {
 
 function irA(t) {
   posicion = limitar(t, 0, total);
+  ventana.asomar();
   for (const m of monitores) m.pedido = null;
   pintarCursor();
 }
@@ -384,6 +409,8 @@ function alternar() {
   if (!monitores.length) return;
   if (!tocando && posicion >= total - 0.05) irA(0);
   tocando = !tocando;
+  // Sin esperar a que los videos estén listos para arrancar.
+  if (tocando) ventana.asomar();
   for (const m of monitores) m.pedido = null;
   pintarCursor();
 }
@@ -399,7 +426,8 @@ $("por-pagina").onchange = (e) => {
 };
 new ResizeObserver(encajar).observe($("monitores"));
 
-deslizador($("zona"), { total: () => total, posicion: () => posicion, irA });
+deslizador($("zona"), { total: () => total, posicion: () => posicion, irA, ventana: () => ventana });
+$("ajustar-pistas").onclick = () => ventana.enmarcar(0, total);
 // En una pestaña oculta el reloj se detiene, pero los videos no.
 document.addEventListener("visibilitychange", () => { if (document.hidden) detener(); });
 document.addEventListener("detener", detener);

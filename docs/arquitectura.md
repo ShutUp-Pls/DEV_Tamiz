@@ -58,7 +58,7 @@ El resultado es solo una **sugerencia**. Se guarda aparte de lo que alguien marc
 
 ### 7. Operaciones (`operaciones`)
 
-La web limpia un grupo mandando lo marcado a la papelera del sistema. La petición lleva la lista que se tenía delante: si ya no coincide con lo guardado, no se mueve nada. El índice conserva la fila del archivo y solo mira si sigue en su sitio, así que al restaurarlo vuelve a su grupo.
+La web limpia un grupo mandando lo marcado a la papelera del sistema. La petición lleva la lista que se tenía delante: si ya no coincide con lo guardado, no se mueve nada. Con `directos` (la tecla Supr) la lista es de archivos del grupo, marcados o no; las demás comprobaciones son las mismas. El índice conserva la fila del archivo y solo mira si sigue en su sitio, así que al restaurarlo vuelve a su grupo.
 
 `tamiz aplicar` hace lo mismo con todos los grupos, pero hacia una cuarentena propia. Mover es enlazar y luego desvincular, porque `rename` sobrescribe en silencio. Cada movimiento se anota antes de hacerse, y un lote interrumpido se resuelve en la siguiente ejecución. En ambos casos se comprueba antes que los archivos no cambiaron desde el análisis.
 
@@ -82,7 +82,11 @@ TS y MPEG no llevan índice y un salto cae entre dos fotogramas clave, donde aú
 
 Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate entre los videos, y entre todos la resolución, el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
 
-Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo y de ella salió la sugerencia. Se calcula en cada consulta, así que al marcar basta con volver a pedir las cifras; solo si el grupo estaba congelado hay que actualizarlo antes.
+Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo y de ella salió la sugerencia. Se calcula en cada consulta, así que al marcar basta con volver a pedir el grupo; solo si estaba congelado hay que actualizarlo antes.
+
+#### La siguiente mejor copia (`relevo`)
+
+La sugerencia tampoco cuenta con lo marcado. Se repite `decision.decidir` con las firmas, medidas y relaciones guardadas, dos veces: con todos y sin los marcados. Solo cambia lo que difiere entre las dos, porque lo guardado se decidió con más datos (la geometría de cada pareja) y debe mandar donde lo marcado no influye. No se guarda nada, salvo al limpiar: si se va la mejor copia, se queda con la ★ la que ya se enseñaba como siguiente.
 
 ### 10. Grupos editados (`grupos`)
 
@@ -120,7 +124,9 @@ Para cada pareja se repite, solo en los segundos comunes, lo que se hace con un 
 
 Un clip entra en el índice al crearse, con su huella y sus medidas. Sus relaciones no se buscan: se sabe de qué parte del compilado sale, y de ahí se deduce lo que comparte con todo lo que ya se parecía a él. Solo se comparan huellas con los demás videos del grupo de destino. El análisis siguiente las rehace desde cero, como las demás.
 
-Quitar partes es lo mismo al revés: se montan seguidos los trozos que quedan, y cada uno hereda lo suyo con el desfase que le toca.
+Quitar partes es lo mismo al revés: se montan seguidos los trozos que quedan, y cada uno hereda lo suyo con el desfase que le toca. Quedarse solo con unas partes es el mismo montaje.
+
+Al sustituir el original, el nuevo se escribe y se lee antes en una carpeta provisional. Solo entonces el original va a la papelera y el nuevo toma su nombre. La fila del índice es la misma, pero lo que se sabía de ella era de otro contenido: sus relaciones se borran y se guardan las deducidas.
 
 Un fotograma extraído es un PNG, para no perder nada, y hereda del video la relación con él en ese instante. Se mide como cualquier imagen, pero no lleva nota: aún no se ha comparado con nadie. Si algo falla a medias, el archivo y su fila se retiran.
 

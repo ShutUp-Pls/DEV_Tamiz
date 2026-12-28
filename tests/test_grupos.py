@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from tamiz import cli, grupos
+from tamiz import cli, grupos, relevo
 from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
-from tamiz.configuracion import Calidad
+from tamiz.configuracion import Calidad, Decision
 from tamiz.errores import ErrorOperacion
 
 
@@ -179,10 +179,92 @@ def test_limpiar_manda_a_la_papelera_solo_lo_marcado_en_ese_grupo(
     assert not ficha(almacen, "tiktok/marca.mp4").descartado
 
 
-def test_quitar_la_sugerida_devuelve_la_estrella_a_quien_dependia_de_ella(almacen: Almacen):
+def con_marcas(almacen, numero):
+    """El grupo como se enseña: con las sugerencias al día de lo marcado."""
+    grupo = grupos.obtener(almacen, numero)
+    relevo.sin_contar(almacen, grupo, {f.archivo.id for f in grupo.fichas if f.descartado}, Decision())
+    return {f.archivo.ruta: f for f in grupo.fichas}
+
+
+def la_mejor(fichas):
+    (mejor,) = [ruta for ruta, f in fichas.items() if f.representante]
+    assert fichas[mejor].conviene and fichas[mejor].motivo == "mejor copia del grupo"
+    return mejor
+
+
+def test_marcar_la_mejor_ensena_la_siguiente_y_desmarcarla_la_devuelve(almacen: Almacen):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    antes = con_marcas(almacen, numero)
+    assert la_mejor(antes) == "ig/video.mp4"
+    vistas = []
+    while len(vistas) < len(antes):
+        ahora = con_marcas(almacen, numero)
+        vistas.append(la_mejor(ahora))
+        assert not ahora[vistas[-1]].descartado, "la mejor es siempre de las que quedan"
+        assert not any(ahora[r].representante for r in vistas[:-1])
+        marcar(almacen, *vistas)
+    assert sorted(vistas) == sorted(antes), "marcando una tras otra se recorren todas"
+    # Con todo marcado no hay siguiente: se queda lo que se decidió.
+    assert la_mejor(con_marcas(almacen, numero)) == "ig/video.mp4"
+    almacen.decidir(conservar=[f.archivo.id for f in antes.values()])
+    despues = con_marcas(almacen, numero)
+    assert {r: (f.sugerencia, f.motivo) for r, f in despues.items()} == {
+        r: (f.sugerencia, f.motivo) for r, f in antes.items()
+    }
+
+
+def test_marcar_una_que_no_es_la_mejor_no_mueve_la_estrella(almacen: Almacen):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    antes = {r: (f.sugerencia, f.motivo) for r, f in con_marcas(almacen, numero).items()}
+    marcar(almacen, "x/fragmento.mp4")
+    ahora = con_marcas(almacen, numero)
+    assert la_mejor(ahora) == "ig/video.mp4"
+    assert {r: (f.sugerencia, f.motivo) for r, f in ahora.items()} == antes
+
+
+def test_entre_copias_exactas_habla_la_que_no_esta_marcada(dataset: Path, almacen: Almacen):
+    (dataset / "otra").mkdir()
+    shutil.copy2(dataset / "ig/video.mp4", dataset / "otra/copia.mp4")
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    mejor = la_mejor(con_marcas(almacen, numero))
+    (copia,) = {"ig/video.mp4", "otra/copia.mp4"} - {mejor}
+    marcar(almacen, mejor)
+    ahora = con_marcas(almacen, numero)
+    assert la_mejor(ahora) == copia and ahora[mejor].motivo == f"copia exacta de {copia}"
+
+
+def test_al_limpiar_la_mejor_se_queda_la_estrella_donde_se_ensenaba(almacen: Almacen):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    ids = marcar(almacen, "ig/video.mp4")
+    siguiente = la_mejor(con_marcas(almacen, numero))
+    grupos.limpiar(almacen, numero, ids)
+    grupo = grupos.obtener(almacen, numero)
+    assert la_mejor({f.archivo.ruta: f for f in grupo.fichas}) == siguiente and grupo.desactualizado
+    assert grupos.sin_respaldo(almacen, grupo) == []
+
+
+def test_a_la_papelera_sin_marcar_primero(dataset: Path, almacen: Almacen, papelera: Path):
+    numero = ficha(almacen, "ig/video.mp4").grupo
+    elegido = ficha(almacen, "x/fragmento.mp4").archivo.id
+    marcar(almacen, "tiktok/marca.mp4")
+    ajeno = ficha(almacen, "x/b.mp4").archivo.id
+    with pytest.raises(ErrorOperacion, match="cambió"):
+        grupos.limpiar(almacen, numero, [elegido, ajeno], directos=True)
+    hecho = grupos.limpiar(almacen, numero, [elegido], directos=True)
+    assert (hecho.movidos, hecho.quedan) == (1, 3) and (papelera / "fragmento.mp4").exists()
+    assert (dataset / "tiktok/marca.mp4").exists() and ficha(almacen, "tiktok/marca.mp4").descartado
+    todos = [f.archivo.id for f in grupos.obtener(almacen, numero).fichas]
+    with pytest.raises(ErrorOperacion, match="sin ningún"):
+        grupos.limpiar(almacen, numero, todos, directos=True)
+
+
+def test_si_la_mejor_desaparece_la_estrella_vuelve_a_quien_dependia_de_ella(
+    dataset: Path, almacen: Almacen, papelera: Path
+):
     numero = ficha(almacen, "ig/video.mp4").grupo
     assert grupos.sin_respaldo(almacen, grupos.obtener(almacen, numero)) == []
-    grupos.limpiar(almacen, numero, marcar(almacen, "ig/video.mp4"))
+    shutil.move(dataset / "ig/video.mp4", papelera / "video.mp4")
     (huerfano,) = grupos.sin_respaldo(almacen, grupos.obtener(almacen, numero))
     # Basta una de las copias enteras; el fragmento está dentro de ella.
     assert huerfano.archivo.ruta in {"tiktok/video.mp4", "tiktok/marca.mp4"}

@@ -11,10 +11,19 @@ const SIN_IA = "Con el extra «ia» instalado se puede ordenar también por lo q
 
 let turno = 0;
 
-export const botonParecidos = (archivo) => utilidad(
-  "parecidos", "¿Y si fuera de otro grupo? Ordena los grupos por lo que se parecen a este archivo",
-  (boton) => intentar(() => ofrecer(boton, archivo)),
-);
+/* Con `texto`, el botón lo lleva escrito en lugar del dibujo. */
+export function botonParecidos(archivo, texto = "") {
+  const boton = utilidad(
+    "parecidos", "¿Y si fuera de otro grupo? Ordena los grupos por lo que se parecen a este archivo",
+    () => intentar(() => ofrecer(boton, archivo)),
+  );
+  if (texto) {
+    boton.classList.add("escrita");
+    boton.replaceChildren(texto);
+    boton.ariaLabel = `${texto} por lo que se parecen a ${archivo.ruta}`;
+  }
+  return boton;
+}
 
 async function ofrecer(boton, archivo) {
   const { criterios, ia } = await pedir(`/api/archivos/${archivo.id}/criterios`);

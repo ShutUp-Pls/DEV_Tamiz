@@ -1,8 +1,8 @@
 """Saca de un video archivos nuevos: clips, copias sin algunas partes y fotogramas.
 
-Cada uno se escribe junto al original, que no cambia, y entra en el índice al momento, ya medido y
-relacionado con lo que muestra: si era lo que le faltaba a un compilado, deja de faltarle sin esperar al
-siguiente análisis.
+Cada uno se escribe junto al original, que no cambia salvo que se pida sustituirlo, y entra en el índice
+al momento, ya medido y relacionado con lo que muestra: si era lo que le faltaba a un compilado, deja de
+faltarle sin esperar al siguiente análisis.
 """
 
 from __future__ import annotations
@@ -20,15 +20,24 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tamiz import disco, grupos
+from tamiz import disco, grupos, operaciones
 from tamiz.alineacion import CONTENIDO, SOLAPADO, Relacion, Segmento, clasificar, relacionar
-from tamiz.almacen import IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, Archivo
+from tamiz.almacen import IMAGENES_EN_ESPERA, Almacen, Archivo
 from tamiz.analisis import TODAS_LAS_COMBINACIONES, medir_solo
 from tamiz.compilados import unir
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorMedio, ErrorOperacion, ErrorTamiz
-from tamiz.indexado import indexar_uno
-from tamiz.medios import IMAGEN, TIEMPO_LIMITE_S, VIDEO, leer_fotograma, saltar, tiene_sonido
+from tamiz.huellas import Firma
+from tamiz.indexado import firmar, indexar_uno
+from tamiz.medios import (
+    IMAGEN,
+    TIEMPO_LIMITE_S,
+    VIDEO,
+    Metadatos,
+    leer_fotograma,
+    saltar,
+    tiene_sonido,
+)
 from tamiz.pistas import con_segmentos
 
 MINIMO_S = 0.3
@@ -78,23 +87,68 @@ def crear(
     return numero, rutas
 
 
-def quitar_partes(
+def montar(
     almacen: Almacen, ajustes: Configuracion, archivo: Archivo, intervalos: Sequence[Intervalo],
-    cerrojo: AbstractContextManager, avisar: Callable[[float], None] = lambda _: None,
-) -> str:
-    """Una copia del video sin esos intervalos, en Videos en espera. Devuelve su ruta."""
-    _comprobar(almacen, archivo, intervalos, VIDEOS_EN_ESPERA)
-    quitados = unir(intervalos)
-    piezas = _lo_que_queda(quitados, archivo.metadatos.duracion)
+    quitar: bool, destino: int | None, cerrojo: AbstractContextManager,
+    avisar: Callable[[float], None] = lambda _: None,
+) -> tuple[int, str]:
+    """Una copia del video sin esos intervalos o, si no se quitan, solo con ellos y seguidos.
+
+    Devuelve en qué grupo queda y su ruta.
+    """
+    piezas, nombre, detalle = _repartir(almacen, archivo, intervalos, quitar, destino)
+    ruta = _cortar(almacen, archivo, piezas, nombre, lambda x: avisar(PARTE_DE_CORTAR * x))
+    avisar(PARTE_DE_CORTAR)
+    with cerrojo:
+        numero = _incorporar(almacen, ajustes, archivo, piezas, ruta, destino, detalle)
+    return numero, ruta.relative_to(almacen.raiz).as_posix()
+
+
+def sustituir(
+    almacen: Almacen, ajustes: Configuracion, archivo: Archivo, intervalos: Sequence[Intervalo],
+    quitar: bool, cerrojo: AbstractContextManager, avisar: Callable[[float], None] = lambda _: None,
+) -> tuple[int, str]:
+    """Lo mismo que `montar`, pero el resultado ocupa el sitio del video, en su grupo y con su nombre.
+
+    El original no se pierde: va a la papelera del sistema, y solo cuando el nuevo ya está escrito y se
+    ha podido leer.
+    """
+    piezas, _, detalle = _repartir(almacen, archivo, intervalos, quitar, None)
+    origen = almacen.ruta_absoluta(archivo)
+    permisos = origen.stat().st_mode & 0o666
+    with tempfile.TemporaryDirectory(dir=almacen.directorio) as carpeta:
+        nuevo = _escribir(origen, piezas, Path(carpeta), lambda x: avisar(PARTE_DE_CORTAR * x))
+        avisar(PARTE_DE_CORTAR)
+        leido = firmar(nuevo, VIDEO, ajustes.extraccion)
+        with cerrojo:
+            ficha = next((f for g in grupos.todos(almacen).values() for f in g.fichas
+                          if f.archivo.id == archivo.id), None)
+            if ficha is None or ficha.archivo.contenido != archivo.contenido:
+                raise ErrorOperacion("El video cambió mientras tanto. Recarga la página.")
+            operaciones.a_la_papelera(almacen, [ficha])
+            # Siempre se escribe en MP4: con otra extensión, el nombre mentiría.
+            ruta = _reservar(origen if origen.suffix.lower() == ".mp4" else origen.with_suffix(".mp4"))
+            nuevo.replace(ruta)
+            ruta.chmod(permisos)
+            return (
+                _incorporar(almacen, ajustes, archivo, piezas, ruta, ficha.grupo, detalle, leido),
+                ruta.relative_to(almacen.raiz).as_posix(),
+            )
+
+
+def _repartir(
+    almacen: Almacen, archivo: Archivo, intervalos: Sequence[Intervalo], quitar: bool,
+    destino: int | None,
+) -> tuple[list[Intervalo], str, str]:
+    """Con qué piezas se monta, cómo se llama y cómo se cuenta."""
+    _comprobar(almacen, archivo, intervalos, destino)
+    elegidos = unir(intervalos)
+    piezas = _lo_que_queda(elegidos, archivo.metadatos.duracion) if quitar else elegidos
     if not piezas:
         raise ErrorOperacion("No quedaría nada: has seleccionado el video entero.")
-    cuales = "_".join(map(_en_nombre, quitados)) if len(quitados) <= 2 else f"{len(quitados)}_partes"
-    ruta = _cortar(almacen, archivo, piezas, f"sin_{cuales}", lambda x: avisar(PARTE_DE_CORTAR * x))
-    avisar(PARTE_DE_CORTAR)
-    detalle = f"sin {', '.join(map(_leible, quitados))}"
-    with cerrojo:
-        _incorporar(almacen, ajustes, archivo, piezas, ruta, VIDEOS_EN_ESPERA, detalle)
-    return ruta.relative_to(almacen.raiz).as_posix()
+    cuales = "_".join(map(_en_nombre, elegidos)) if len(elegidos) <= 2 else f"{len(elegidos)}_partes"
+    palabra = "sin" if quitar else "solo"
+    return piezas, f"{palabra}_{cuales}", f"{palabra} {', '.join(map(_leible, elegidos))}"
 
 
 def _lo_que_queda(quitados: Sequence[Intervalo], duracion: float) -> list[Intervalo]:
@@ -224,23 +278,29 @@ def _cortar(
     varios segundos. Con este ajuste la pérdida no se aprecia.
     """
     origen = almacen.ruta_absoluta(archivo)
-    entradas, filtro, salidas = _montar(origen, piezas)
-    segundos = sum(fin - inicio for inicio, fin in piezas)
     with tempfile.TemporaryDirectory(dir=almacen.directorio) as carpeta:
-        provisional = Path(carpeta) / "clip.mp4"
-        orden = [
-            "ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", *entradas,
-            "-filter_complex", filtro, *salidas,
-            "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-            f"file:{provisional}",
-        ]
-        if _seguir(orden, segundos, avisar) or not provisional.is_file():
-            raise ErrorMedio("ffmpeg no pudo recortar esa parte")
-        return _colocar(provisional, origen, nombre)
+        return _colocar(_escribir(origen, piezas, Path(carpeta), avisar), origen, nombre)
 
 
-def _montar(origen: Path, piezas: Sequence[Intervalo]) -> tuple[list[str], str, list[str]]:
+def _escribir(
+    origen: Path, piezas: Sequence[Intervalo], carpeta: Path, avisar: Callable[[float], None]
+) -> Path:
+    entradas, filtro, salidas = _encadenar(origen, piezas)
+    provisional = carpeta / "clip.mp4"
+    orden = [
+        "ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", *entradas,
+        "-filter_complex", filtro, *salidas,
+        "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+        f"file:{provisional}",
+    ]
+    segundos = sum(fin - inicio for inicio, fin in piezas)
+    if _seguir(orden, segundos, avisar) or not provisional.is_file():
+        raise ErrorMedio("ffmpeg no pudo recortar esa parte")
+    return provisional
+
+
+def _encadenar(origen: Path, piezas: Sequence[Intervalo]) -> tuple[list[str], str, list[str]]:
     """Las entradas de ffmpeg, su filtro y qué sale de él.
 
     El video se abre una vez por pieza: así cada una se busca por el índice, sin decodificar lo que hay
@@ -284,32 +344,38 @@ def _seguir(orden: Sequence[str], segundos: float, avisar: Callable[[float], Non
 
 def _incorporar(
     almacen: Almacen, ajustes: Configuracion, origen: Archivo, piezas: Sequence[Intervalo], ruta: Path,
-    destino: int | None, detalle: str,
+    destino: int | None, detalle: str, leido: tuple[Firma, Metadatos] | None = None,
 ) -> int:
     """Indexa el video y lo mete en el grupo. Devuelve cuál, por si es nuevo."""
     with _sin_dejar_restos(ruta):
-        clip = indexar_uno(almacen, ruta, VIDEO, ajustes.extraccion)
+        clip = indexar_uno(almacen, ruta, VIDEO, ajustes.extraccion, leido)
         disco.heredar_origen(almacen, origen, clip)
         grupo = grupos.obtener(almacen, destino) if destino is not None else None
         vecinos = [f.archivo for f in grupo.fichas if f.archivo.tipo == VIDEO] if grupo else []
+        relaciones = _relacionar(almacen, ajustes, origen, piezas, clip, vecinos)
+        if clip.id == origen.id:  # Ha ocupado su sitio: lo que se sabía era del contenido anterior.
+            almacen.olvidar_relaciones(clip.id)
         return grupos.agregar(
             almacen, clip.id, destino, f"recortado de {origen.ruta}, {detalle}",
-            medir_solo(almacen, ajustes, clip),
-            _relacionar(almacen, ajustes, origen, piezas, clip, vecinos),
+            medir_solo(almacen, ajustes, clip), relaciones,
         )
 
 
 def _colocar(provisional: Path, origen: Path, nombre: str) -> Path:
-    base = origen.with_name(f"{origen.stem}_{nombre}{provisional.suffix}")
+    ruta = _reservar(origen.with_name(f"{origen.stem}_{nombre}{provisional.suffix}"))
+    provisional.replace(ruta)
+    ruta.chmod(origen.stat().st_mode & 0o666)
+    return ruta
+
+
+def _reservar(base: Path) -> Path:
+    """Ese nombre o, si está cogido, el siguiente libre. `replace` a secas pisaría el que hubiera."""
     for n in range(1, 1000):
         ruta = base if n == 1 else base.with_stem(f"{base.stem}_{n}")
         try:
-            # Reserva el nombre: `replace` a secas pisaría en silencio uno que ya existiera.
             os.close(os.open(ruta, os.O_CREAT | os.O_EXCL))
         except FileExistsError:
             continue
-        provisional.replace(ruta)
-        ruta.chmod(origen.stat().st_mode & 0o666)
         return ruta
     raise ErrorOperacion("Ya hay demasiados archivos de esa misma parte.")
 
@@ -343,7 +409,7 @@ def _relacionar(
     relaciones = {origen.id: Relacion(
         origen.id, clip.id, CONTENIDO, min(1.0, sum(s.duracion for s in propios) / total), 1.0, 0.0,
         segmentos=propios,
-    )}
+    )} if clip.id != origen.id else {}
     for r, otro in _parientes(almacen, origen):
         if otro.id == clip.id:
             continue
@@ -351,7 +417,8 @@ def _relacionar(
         if heredada:
             relaciones[otro.id] = heredada
     firma = almacen.firma(clip.contenido)
-    for vecino in [v for v in vecinos if v.id not in relaciones][:MAXIMO_A_COMPARAR]:
+    faltan = [v for v in vecinos if v.id not in relaciones and v.id != clip.id]
+    for vecino in faltan[:MAXIMO_A_COMPARAR]:
         suya = almacen.firma(vecino.contenido)
         if firma is None or suya is None:
             continue

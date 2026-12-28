@@ -2,8 +2,8 @@
    Mayús para llegar hasta otro, con un clic o con las flechas, y arrastrar desde un hueco para rodear
    varios.
 
-   Se eligen archivos y no nodos: un video queda elegido a la vez en su televisor y en su pista. Solo
-   sirve para arrastrarlos juntos; descartar sigue siendo cosa de la ✕ de cada uno. */
+   Se eligen archivos y no nodos: un video queda elegido a la vez en su televisor y en su pista. Lo elegido
+   se arrastra junto, y la ✕ de cualquiera vale para todos. */
 
 import { $, crear, hayDialogo } from "./comun.js";
 
@@ -74,6 +74,7 @@ function elegirTramo(archivo, orden, ademas = []) {
 export const suma = (e) => e.ctrlKey || e.metaKey;
 export const estaElegido = (archivo) => elegidos.has(archivo.id);
 export const cuantosElegidos = () => elegidos.size;
+export const losElegidos = () => [...elegidos.values()];
 
 function elegir(archivos) {
   elegidos.clear();
@@ -223,5 +224,5 @@ export function recuadro(zona, interior, eleccion) {
 }
 
 export const anunciar = (cuantos) => {
-  $("elegidos").textContent = cuantos > 1 ? `${cuantos} seleccionados: arrástralos juntos` : "";
+  $("elegidos").textContent = cuantos > 1 ? `${cuantos} seleccionados: se arrastran y se marcan juntos` : "";
 };

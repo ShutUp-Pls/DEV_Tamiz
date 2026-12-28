@@ -17,6 +17,7 @@ from tamiz.huellas import Firma
 CONSERVAR = "conservar"
 DESCARTAR = "descartar"
 
+SIN_CONFIRMAR = "la geometría no lo confirma"
 SIN_COPIAS = "sin copias"
 """El motivo de quien está solo: no hay con qué compararlo."""
 
@@ -86,8 +87,10 @@ def valorar(miembros: Sequence[Miembro]) -> list[Puesto]:
 
 
 def decidir(
-    miembros: Sequence[Miembro], relacionar: Relacionador, ajustes: Decision
+    miembros: Sequence[Miembro], relacionar: Relacionador, ajustes: Decision,
+    aparte: Sequence[Miembro] = (),
 ) -> list[Veredicto]:
+    """Los de `aparte` no compiten ni respaldan a nadie: solo se dice qué se perdería sin ellos."""
     puestos = valorar(miembros)
     for miembro, puesto in zip(miembros, puestos, strict=True):
         miembro.medicion.puesto = puesto
@@ -102,7 +105,7 @@ def decidir(
         # Quien se queda solo por falta de pruebas no sirve de respaldo a los demás.
         if veredicto.estado == CONSERVAR and not veredicto.cubierto_por:
             conservados.append(miembro)
-    return veredictos
+    return veredictos + [_juzgar(m, conservados, relacionar, ajustes) for m in aparte]
 
 
 def _juzgar(
@@ -163,6 +166,6 @@ def _descarte(miembro: Miembro, responsables: list[int], peor_distancia: float) 
             cubierto_por=responsables,
         )
     return Veredicto(
-        miembro.archivo, CONSERVAR, "parece una copia, pero la geometría no lo confirma",
+        miembro.archivo, CONSERVAR, f"parece una copia, pero {SIN_CONFIRMAR}",
         cubierto_por=responsables,
     )

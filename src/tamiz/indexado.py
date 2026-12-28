@@ -67,9 +67,12 @@ def firmar(ruta: Path, tipo: str, ajustes: Extraccion) -> tuple[Firma, Metadatos
     return calcular_firma(fotogramas, fps, metadatos), metadatos
 
 
-def indexar_uno(almacen: Almacen, ruta: Path, tipo: str, ajustes: Extraccion) -> Archivo:
-    """Da de alta un archivo que acaba de crearse, sin recorrer el dataset."""
-    firma, metadatos = firmar(ruta, tipo, ajustes)
+def indexar_uno(
+    almacen: Almacen, ruta: Path, tipo: str, ajustes: Extraccion,
+    leido: tuple[Firma, Metadatos] | None = None,
+) -> Archivo:
+    """Da de alta un archivo que acaba de crearse, sin recorrer el dataset. `leido`, si ya se firmó."""
+    firma, metadatos = leido or firmar(ruta, tipo, ajustes)
     estado = ruta.stat()
     archivo = Archivo(
         0, ruta.relative_to(almacen.raiz).as_posix(), tipo, estado.st_size, estado.st_mtime_ns,

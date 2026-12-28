@@ -1,6 +1,7 @@
 import contextlib
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -72,7 +73,9 @@ def test_un_clip_puede_ir_a_compilados_o_a_un_grupo_nuevo(indice: Almacen):
 
 def quitar(almacen: Almacen, *intervalos, de="suma.mp4") -> str:
     archivo = fichas(almacen)[de].archivo
-    return clips.quitar_partes(almacen, AJUSTES, archivo, intervalos, contextlib.nullcontext())
+    return clips.montar(
+        almacen, AJUSTES, archivo, intervalos, True, VIDEOS_EN_ESPERA, contextlib.nullcontext()
+    )[1]
 
 
 def test_al_quitar_lo_cubierto_queda_solo_lo_que_no_tiene_nadie(raiz: Path, indice: Almacen):
@@ -116,6 +119,68 @@ def test_no_se_puede_quitar_todo(raiz: Path, indice: Almacen):
     with pytest.raises(ErrorOperacion, match="al menos"):
         quitar(indice, (4, 4.1))
     assert sorted(p.name for p in raiz.iterdir()) == antes
+
+
+def test_dejar_solo_unas_partes_las_une_en_un_video(indice: Almacen):
+    archivo = fichas(indice)["suma.mp4"].archivo
+    numero, ruta = clips.montar(
+        indice, AJUSTES, archivo, [(8, 10), (1, 4), (3, 5)], False, None, contextlib.nullcontext()
+    )
+    solo = fichas(indice)[ruta]
+    assert ruta == "suma_solo_00m01s0-00m05s0_00m08s0-00m10s0.mp4" and solo.grupo == numero > 0
+    assert solo.archivo.metadatos.duracion == pytest.approx(6, abs=0.15)
+    assert "solo 0:01.0 a 0:05.0, 0:08.0 a 0:10.0" in solo.motivo
+
+
+@pytest.mark.parametrize("quitar_lo_elegido", [True, False])
+def test_sustituir_deja_el_original_en_la_papelera(
+    raiz: Path, indice: Almacen, papelera: Path, quitar_lo_elegido: bool
+):
+    antes = fichas(indice)["suma.mp4"]
+    (hueco,) = [s for s in cobertura(indice).secciones if s.clase == HUECO]
+    bytes_antes, nombres = (raiz / "suma.mp4").read_bytes(), sorted(p.name for p in raiz.iterdir())
+    elegido = (0, hueco.inicio) if quitar_lo_elegido else (hueco.inicio, hueco.fin)
+    habia = set(papelera.glob("*"))
+    numero, ruta = clips.sustituir(
+        indice, AJUSTES, antes.archivo, [elegido], quitar_lo_elegido, contextlib.nullcontext()
+    )
+    assert (numero, ruta) == (COMPILADOS, "suma.mp4")
+    assert sorted(p.name for p in raiz.iterdir()) == nombres
+    (tirado,) = set(papelera.glob("*")) - habia
+    assert tirado.name.startswith("suma") and tirado.read_bytes() == bytes_antes
+    ahora = fichas(indice)["suma.mp4"]
+    largo = antes.archivo.metadatos.duracion
+    esperado = largo - hueco.inicio if quitar_lo_elegido else hueco.fin - hueco.inicio
+    assert ahora.grupo == COMPILADOS and not ahora.descartado
+    assert ahora.archivo.contenido != antes.archivo.contenido
+    assert ahora.archivo.metadatos.duracion == pytest.approx(esperado, abs=0.15)
+    assert all(r.a != r.b for r in indice.relaciones(ahora.archivo.id))
+    # Lo que se sabía de lo que ya no está tampoco se queda.
+    assert not [s for s in cobertura(indice).secciones if s.clase == CUBIERTA]
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    assert fichas(indice)["suma.mp4"].grupo == COMPILADOS
+
+
+def test_sustituir_no_toca_nada_si_el_video_cambio(raiz: Path, indice: Almacen, papelera: Path):
+    archivo = fichas(indice)["a.mp4"].archivo
+    antes = sorted(p.name for p in raiz.iterdir())
+    habia = set(papelera.glob("*"))
+    pasado = replace(archivo, contenido="otro")
+    with pytest.raises(ErrorOperacion, match="cambió"):
+        clips.sustituir(indice, AJUSTES, pasado, [(0, 1)], True, contextlib.nullcontext())
+    assert sorted(p.name for p in raiz.iterdir()) == antes and set(papelera.glob("*")) == habia
+
+
+def test_sustituir_otro_formato_lo_deja_en_mp4(raiz: Path, indice: Almacen, papelera: Path):
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(raiz / "b.mp4"), "-c", "copy",
+                    str(raiz / "peli.mkv")], check=True)
+    assert cli.principal(["analizar", str(raiz)]) == 0
+    antes = fichas(indice)["peli.mkv"]
+    numero, ruta = clips.sustituir(
+        indice, AJUSTES, antes.archivo, [(0, 1)], True, contextlib.nullcontext()
+    )
+    assert (numero, ruta) == (antes.grupo, "peli.mp4") and (papelera / "peli.mkv").exists()
+    assert fichas(indice)["peli.mp4"].grupo == antes.grupo and "peli.mkv" not in fichas(indice)
 
 
 def sacar(almacen: Almacen, segundo: float, zona=None, de="suma.mp4") -> str:
@@ -196,7 +261,7 @@ def test_el_clip_conserva_el_sonido(raiz: Path, indice: Almacen):
     assert largos["video"] == pytest.approx(largos["audio"], abs=0.1)
 
 
-def test_la_web_recorta_y_coteja(indice: Almacen):
+def test_la_web_recorta_y_coteja(indice: Almacen, papelera: Path):
     cliente = crear_app(indice, 8051).test_client()
     f = fichas(indice)
     suma, a = f["suma.mp4"].archivo.id, f["a.mp4"].archivo.id
@@ -217,10 +282,17 @@ def test_la_web_recorta_y_coteja(indice: Almacen):
     grupo = cliente.get(f"/api/grupos/{hecho['grupo']}", base_url=BASE).json
     assert [x["senas"][0]["clase"] for x in grupo["archivos"]] == ["duda", "duda"]
     assert all(x["usos"][0]["compilado"] == suma for x in grupo["archivos"])
-    sin = cuerpo | {"quitar": True}
+    sin = cuerpo | {"montar": "quitar", "grupo": VIDEOS_EN_ESPERA}
     r = cliente.post("/api/clips", json=sin, base_url=BASE, headers={"Origin": BASE})
     hecho = json.loads(r.text.splitlines()[-1])["hecho"]
     assert hecho["grupo"] == VIDEOS_EN_ESPERA and len(hecho["rutas"]) == 1
+    solo = cuerpo | {"montar": "dejar", "sustituir": True}
+    r = cliente.post("/api/clips", json=solo, base_url=BASE, headers={"Origin": BASE})
+    assert json.loads(r.text.splitlines()[-1])["hecho"] == {"grupo": COMPILADOS, "rutas": ["suma.mp4"]}
+    mal = cuerpo | {"montar": "otra cosa"}
+    assert cliente.post(
+        "/api/clips", json=mal, base_url=BASE, headers={"Origin": BASE}
+    ).status_code == 400
     cuerpo["intervalos"] = [[5, 5.1]]
     r = cliente.post("/api/clips", json=cuerpo, base_url=BASE, headers={"Origin": BASE})
     assert "al menos" in json.loads(r.text.splitlines()[-1])["error"]

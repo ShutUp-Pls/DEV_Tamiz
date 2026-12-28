@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from statistics import median
 
-from tamiz import calidad, grupos
+from tamiz import calidad, grupos, relevo
 from tamiz.almacen import Almacen, Ficha
 from tamiz.calidad import EFICIENCIA_CODEC, Medicion, Nota
 from tamiz.comparativa import (
@@ -61,12 +61,14 @@ def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
     )
     if grupo is None or ficha is None:
         raise ErrorOperacion("El archivo no está en ningún grupo.")
+    marcados = {f.archivo.id for f in grupo.fichas if f.descartado}
+    relevo.sin_contar(almacen, grupo, marcados, ajustes.decision)
     es_video = ficha.archivo.tipo == VIDEO
     del_grupo = {p["id"]: {c["clave"]: c for c in p["cifras"]} for p in grupos.trazar(almacen, grupo)}
     cifras = del_grupo[archivo]
     if not grupo.compite:
         return _sin_comparar(almacen, grupo, ficha, cifras)
-    apartados = [_sugerencia(almacen, ficha, ajustes, del_grupo)]
+    apartados = [_sugerencia(almacen, grupo, ficha, ajustes, del_grupo)]
     if ficha.medicion.pixeles:
         apartados += [
             _nota(grupo, ficha, ajustes, cifras), _detalle(almacen, ficha, cifras),
@@ -188,11 +190,13 @@ def _conclusion(cifras: Cifras, clave: str) -> list[str]:
 
 
 def _sugerencia(
-    almacen: Almacen, ficha: Ficha, ajustes: Configuracion, del_grupo: Mapping[int, Cifras]
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, ajustes: Configuracion, del_grupo: Mapping[int, Cifras]
 ) -> Apartado:
     limites, m = ajustes.decision, ficha.medicion
     cifras = del_grupo[ficha.archivo.id]
     lineas = [f"Motivo: {ficha.razon}."]
+    if any(f.descartado for f in grupo.fichas) and not grupo.desactualizado:
+        lineas.append("Lo que has marcado para descartar no cuenta: ni compite ni respalda a las demás.")
     if m.puesto:
         p = m.puesto
         lineas.append(
@@ -206,7 +210,7 @@ def _sugerencia(
             f"{texto_pct(limites.encuadre_minimo)} de su encuadre y su nota no es más de "
             f"{limites.tolerancia_calidad:.2f} peor."
         )
-    tabla = _respaldos(almacen, ficha, del_grupo)
+    tabla = _respaldos(almacen, grupo, ficha, del_grupo)
     if tabla:
         lineas.append("Frente a las otras que se sugiere conservar:")
     return Apartado(
@@ -216,12 +220,14 @@ def _sugerencia(
 
 
 def _respaldos(
-    almacen: Almacen, ficha: Ficha, del_grupo: Mapping[int, Cifras]
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]
 ) -> list[list[str]]:
     propio = ficha.archivo.id
+    # Las de su grupo ya tienen en cuenta lo marcado.
+    todas = {f.archivo.id: f for f in (*almacen.fichas(), *grupo.fichas)}
     sugeridas = {
-        f.archivo.id: f for f in almacen.fichas()
-        if f.sugerencia == CONSERVAR and f.presente and f.archivo.id != propio
+        n: f for n, f in todas.items()
+        if f.sugerencia == CONSERVAR and f.presente and not f.descartado and n != propio
     }
     filas = []
     for r in almacen.relaciones(propio):

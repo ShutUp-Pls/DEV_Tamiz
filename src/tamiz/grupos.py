@@ -42,7 +42,7 @@ from tamiz.almacen import (
 from tamiz.calidad import Medicion
 from tamiz.comparativa import Cifra, comparar
 from tamiz.compilados import COMPILADO
-from tamiz.configuracion import Calidad, Configuracion
+from tamiz.configuracion import Calidad, Configuracion, Decision
 from tamiz.decision import CONSERVAR, SIN_COPIAS, tramos_de
 from tamiz.errores import ErrorOperacion
 from tamiz.medios import IMAGEN, VIDEO
@@ -278,17 +278,26 @@ def _trasladar(almacen: Almacen, origen: Grupo, ficha: Ficha, receptor: Grupo) -
     almacen.trasladar(ficha.archivo.id, receptor.numero, motivo)
 
 
-def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool = False) -> Limpieza:
-    """Manda a la papelera los descartados del grupo.
+def limpiar(
+    almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool = False, directos: bool = False,
+    ajustes: Decision | None = None,
+) -> Limpieza:
+    """Manda a la papelera los descartados del grupo o, si son `directos`, los `vistos`, marcados o no.
 
     `vistos` son los que tenía delante quien lo pide: si ya no coinciden, no se toca nada. Sin
     `vaciar` tampoco se pierde contenido: ni la última copia ni un compilado sin cubrir del todo.
+
+    Las cifras se quedan como estaban, pero si se va la mejor copia, la que se enseñaba como siguiente
+    lo sigue siendo.
     """
+    from tamiz import relevo
+
     grupo = obtener(almacen, numero)
     if grupo.en_espera:
         raise ErrorOperacion("Los archivos en espera no se limpian: muévelos antes a otro grupo.")
-    descartados = [f for f in grupo.fichas if f.descartado]
-    if {f.archivo.id for f in descartados} != set(vistos):
+    pedidos = set(vistos)
+    descartados = [f for f in grupo.fichas if (f.archivo.id in pedidos if directos else f.descartado)]
+    if {f.archivo.id for f in descartados} != pedidos:
         raise ErrorOperacion("La selección cambió mientras tanto. Recarga la página y revísala.")
     if not descartados:
         raise ErrorOperacion("No hay nada seleccionado en este grupo.")
@@ -300,12 +309,15 @@ def limpiar(almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool
     if not quedan and not vaciar and grupo.compite:
         raise ErrorOperacion("El grupo se quedaría sin ningún archivo.")
     operaciones.comprobar_vigencia(almacen, descartados)
+    cambia = quedan > 1 and relevo.sin_contar(almacen, grupo, pedidos, ajustes or Decision())
     if grupo.compite and quedan == 1 and not grupo.desactualizado:
         # Ya está decidido: un grupo es un contenido, y ahora es ese archivo. No hay nada que comparar.
         registrar(almacen, grupo)
     elif grupo.compite and (grupo.edicion or quedan):
         _congelar(almacen, grupo)
     movidos = operaciones.a_la_papelera(almacen, descartados)
+    if cambia:
+        almacen.guardar_medidas(f for f in grupo.fichas if f.archivo.id not in pedidos)
     return Limpieza(len(movidos), sum(f.archivo.tamano for f in movidos), quedan)
 
 

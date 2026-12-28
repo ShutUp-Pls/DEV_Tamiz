@@ -1,7 +1,8 @@
 """Revisión visual en el navegador.
 
-Solo tocan el dataset limpiar, que manda archivos a la papelera; recortar y extraer, que los crean, y
-llevar las carpetas al disco, que los mueve a ellas mientras esté activado.
+Solo tocan el dataset limpiar, que manda archivos a la papelera; recortar y extraer, que los crean o
+sustituyen uno dejando el original en la papelera, y llevar las carpetas al disco, que los mueve a ellas
+mientras esté activado.
 """
 
 from __future__ import annotations
@@ -28,9 +29,10 @@ from tamiz import (
     grupos,
     parecidos,
     registro,
+    relevo,
     reproduccion,
 )
-from tamiz.almacen import VIDEOS_EN_ESPERA, Almacen, Archivo, Ficha
+from tamiz.almacen import Almacen, Archivo, Ficha
 from tamiz.circuito import Circuito
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
@@ -241,6 +243,8 @@ def crear_app(
         grupo = todos.get(numero)
         if grupo is None:
             abort(404)
+        marcados = {f.archivo.id for f in grupo.fichas if f.descartado}
+        relevo.sin_contar(almacen, grupo, marcados, ajustes.decision)
         coberturas = {}
         if grupo.de_compilados:
             coberturas = compilados.cubrir(
@@ -322,7 +326,8 @@ def crear_app(
         datos = request.get_json()
         with edicion:
             hecho = grupos.limpiar(
-                almacen, numero, [int(i) for i in datos["archivos"]], datos.get("vaciar") is True
+                almacen, numero, [int(i) for i in datos["archivos"]], datos.get("vaciar") is True,
+                datos.get("directos") is True, ajustes.decision,
             )
         return jsonify(asdict(hecho))
 
@@ -367,6 +372,10 @@ def crear_app(
 
     @app.post("/api/clips")
     def recortar() -> Response:
+        """Un clip por intervalo o, con `montar`, un solo video: sin ellos o solo con ellos.
+
+        Con `sustituir`, ese video ocupa el sitio del original, que va a la papelera.
+        """
         datos = request.get_json()
         archivo, _ = buscar_archivo(int(datos["archivo"]))
         destino = datos.get("grupo")
@@ -380,14 +389,26 @@ def crear_app(
             )
             return {"grupo": grupo, "rutas": llevar_lo_creado(rutas)}
 
-        def quitar(avisar: Callable[..., None]) -> dict:
-            ruta = clips.quitar_partes(
-                almacen, ajustes, archivo, intervalos, edicion,
-                lambda parte: avisar(parte=parte, van=1, total=1),
-            )
-            return {"grupo": VIDEOS_EN_ESPERA, "rutas": llevar_lo_creado([ruta])}
+        def montar(avisar: Callable[..., None]) -> dict:
+            quitar = datos["montar"] == "quitar"
 
-        return _contar_avance(quitar if datos.get("quitar") is True else crear_clips)
+            def avanzar(parte: float) -> None:
+                avisar(parte=parte, van=1, total=1)
+
+            if datos.get("sustituir") is True:
+                grupo, ruta = clips.sustituir(
+                    almacen, ajustes, archivo, intervalos, quitar, edicion, avanzar
+                )
+            else:
+                grupo, ruta = clips.montar(
+                    almacen, ajustes, archivo, intervalos, quitar, numero, edicion, avanzar
+                )
+            return {"grupo": grupo, "rutas": llevar_lo_creado([ruta])}
+
+        modo = datos.get("montar")
+        if modo not in (None, "quitar", "dejar"):
+            abort(400)
+        return _contar_avance(montar if modo else crear_clips)
 
     @app.get("/fotograma/<int:identificador>/<contenido>/<int:milesimas>")
     def fotograma(identificador: int, contenido: str, milesimas: int) -> Response:

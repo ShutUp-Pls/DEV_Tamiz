@@ -5,6 +5,7 @@
    la proporción y el encuadre. */
 
 import { $, cifrasDeImagen, crear, hayDialogo, insignias } from "./comun.js";
+import { crearLupa } from "./lupa.js";
 import { enPanel, extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
 
 const CARGAS_A_LA_VEZ = 3;
@@ -15,6 +16,8 @@ let capas = [];
 let vista = null;
 let rueda = 0;
 let acciones = {};
+/* Se conserva al pasar de una imagen a otra: es como se compara un mismo detalle. */
+const lupa = crearLupa($("marco"), "#escenario");
 
 /* `tarjetas` va en el mismo orden que `archivos`. Se ve una al pasar el ratón por su tarjeta, al
    llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba.
@@ -31,8 +34,9 @@ export function abrirVisor(archivos, tarjetas, nuevasAcciones) {
       if (seHaMovido(e) && !document.body.dataset.rodeando) mostrar(c);
     };
   }
-  $("escenario").replaceChildren();
+  $("ampliable").replaceChildren();
   rueda = 0;
+  if (!capas.some((c) => c.archivo.id === vista?.archivo.id)) lupa.restablecer();
   mostrar(capas.find((c) => c.archivo.id === vista?.archivo.id) ?? capas[0]);
   precargar(capas);
 }
@@ -51,7 +55,8 @@ export function reordenarVisor(archivos, elegido) {
 export function cerrarVisor() {
   capas = [];
   vista = null;
-  $("escenario").replaceChildren();
+  lupa.restablecer();
+  $("ampliable").replaceChildren();
 }
 
 /* El nodo se crea la primera vez que hace falta: en espera puede haber miles. */
@@ -64,17 +69,17 @@ function montar(capa) {
   const { archivo, ancho, alto } = capa;
   // La miniatura queda debajo: si la original aún se está abriendo, nunca se ve un hueco.
   const nodo = crear("div", { className: "capa" },
-    crear("img", { src: archivo.miniatura, alt: "" }));
+    crear("img", { src: archivo.miniatura, alt: "", draggable: false }));
   nodo.style.width = `${(100 * archivo.ancho) / ancho}%`;
   nodo.style.height = `${(100 * archivo.alto) / alto}%`;
   capa.nodo = nodo;
-  $("escenario").append(nodo);
+  $("ampliable").append(nodo);
 }
 
 function cargar(capa) {
   montar(capa);
   capa.carga ??= (async () => {
-    const original = crear("img", { src: `/medio/${capa.archivo.id}`, alt: capa.archivo.ruta });
+    const original = crear("img", { src: `/medio/${capa.archivo.id}`, alt: capa.archivo.ruta, draggable: false });
     try {
       await original.decode();
       capa.nodo.append(original);
@@ -102,7 +107,6 @@ function mostrar(capa) {
   cargar(capa);
   capa.nodo.classList.add("visible");
   capa.tarjeta.classList.add("a-la-vista");
-  $("simbolos").replaceChildren(insignias(capa.archivo, acciones.irAUso));
   rotular();
 }
 
@@ -114,7 +118,7 @@ export function mostrarImagen(id) {
   capa.tarjeta.scrollIntoView({ block: "nearest" });
 }
 
-/* Sus cifras han cambiado, pero la imagen es la misma. */
+/* Ha cambiado lo que se dice de ella, pero la imagen es la misma. */
 export function refrescarVisor() {
   if (vista) rotular();
 }
@@ -123,13 +127,16 @@ function rotular() {
   const { archivo, fallo } = vista;
   $("nombre").textContent = `${capas.indexOf(vista) + 1}/${capas.length} · ${archivo.ruta}`;
   $("nombre").title = archivo.ruta;
+  $("simbolos").replaceChildren(insignias(archivo, acciones.irAUso));
   $("detalles").replaceChildren(...cifrasDeImagen(archivo),
     fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
 }
 
 $("marco").onwheel = (e) => {
+  // Acercada, la rueda la recorre; de eso se encarga la lupa.
+  if (e.defaultPrevented) return;
   e.preventDefault();
-  if (!capas.length) return;
+  if (!capas.length || lupa.enUso(e)) return;
   // Un panel táctil manda muchos pasos pequeños; una rueda, pocos y grandes.
   rueda += e.deltaMode ? Math.sign(e.deltaY) * RECORRIDO_DE_RUEDA : e.deltaY;
   if (Math.abs(rueda) < RECORRIDO_DE_RUEDA) return;

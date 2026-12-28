@@ -23,6 +23,8 @@
   --rayado: repeating-linear-gradient(135deg, transparent 0 4px, var(--menor) 4px 6px);
 }
 * { box-sizing: border-box; }
+/* Recorrer algo de lado con dos dedos no debe acabar en la página anterior. */
+html { overscroll-behavior-x: none; }
 body {
   margin: 0; height: 100vh; display: grid;
   grid-template: minmax(0, 1fr) / clamp(220px, var(--panel-izquierdo, 350px), 60vw) 9px minmax(0, 1fr);
@@ -208,7 +210,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #cuenta { flex: none; }
 #edicion { display: flex; flex: 1; gap: 8px; }
 #nombre-grupo { flex: 0 1 380px; }
-#nombre-grupo, .bautismo input, #recorte input:not([type="checkbox"]) {
+#nombre-grupo, .bautismo input {
   min-width: 0; padding: 4px 8px; border: 1px solid var(--linea); border-radius: 5px;
   background: var(--panel); color: var(--texto); font: inherit;
 }
@@ -246,7 +248,8 @@ article > .utilidad { position: absolute; right: 8px; bottom: 8px; }
 article .cuerpo { padding-bottom: 36px; }
 article .ruta { overflow-wrap: anywhere; font-weight: 600; }
 /* La misma equis en televisores, pistas y tarjetas, con colores fijos: se ven sobre cualquier
-   imagen y en los dos temas. Es blanca y al pulsarla se oscurece; el botón de información, al revés. */
+   imagen y en los dos temas. Es blanca y al pulsarla se oscurece; el botón de información, al revés en el
+   tema claro e igual en el oscuro, donde el negro se confundiría con el fondo. */
 .controles { display: flex; gap: 6px; align-items: center; }
 .equis { display: flex; cursor: pointer; }
 .equis input, .info {
@@ -266,8 +269,10 @@ article .ruta { overflow-wrap: anywhere; font-weight: 600; }
 }
 .utilidad svg { display: block; width: 15px; height: 15px; fill: currentcolor; }
 .info { border-radius: 50%; font-size: 13px; font-weight: 700; line-height: 1; }
-.equis input:checked, .info { background: #111; color: #fff; }
-.info[aria-expanded="true"] { background: #fff; color: #111; }
+.utilidad.escrita { width: auto; padding: 0 7px; font-size: 12px; white-space: nowrap; }
+.equis input:checked { background: #111; color: #fff; }
+.info { background: light-dark(#111, #fff); color: light-dark(#fff, #111); }
+.info[aria-expanded="true"] { background: light-dark(#fff, #111); color: light-dark(#111, #fff); }
 :is(.equis input, .info, .utilidad):hover { border-color: var(--foco); }
 /* El extremo de un rango lleva a la tarjeta de quien lo tiene. */
 .extremo {
@@ -472,12 +477,12 @@ article[data-descartado="true"] > img { filter: brightness(0.4) saturate(0.7); }
 article[data-descartado="true"], .carril[data-descartado="true"] { background: var(--apagado); }
 article[data-descartado="true"] .cuerpo, .carril[data-descartado="true"] :is(.nombre, .cifras) { opacity: 0.5; }
 button, select { font: inherit; }
-.mandos button, #cabecera button, #recorte button, #nuevo, select {
+.mandos button, #cabecera button, .pregunta button, #nuevo, select {
   padding: 4px 10px; border: 1px solid var(--linea); border-radius: 5px; background: var(--fondo);
   color: var(--texto); cursor: pointer;
 }
 #recorte-eliminar:enabled { border-color: var(--menor); color: var(--menor); }
-:is(.mandos, #cabecera, #recorte) button:disabled { opacity: 0.4; cursor: default; }
+:is(.mandos, #cabecera, .pregunta) button:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 #pistas {
   --cabeza: 360px; display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 24px;
@@ -493,9 +498,22 @@ button, select { font: inherit; }
 }
 #monitores figure[data-arrastre="destino"] { outline: 3px dashed var(--foco); }
 :is(#monitores, #cine) .pantalla {
-  position: relative; display: grid; flex: 1; place-items: center; min-height: 0;
+  position: relative; display: grid; flex: 1; place-items: center; min-height: 0; overflow: clip;
   background: #0c0d0c;
 }
+/* Acercadas por la lupa, todas a la vez. Por debajo de lo que llevan encima, y compatible con el espejo. */
+[data-ampliado] :is(.pantalla > :is(video, img), #ampliable) {
+  translate: calc(100% * var(--x)) calc(100% * var(--y)); scale: var(--zoom);
+}
+[data-ampliado] :is(.pantalla, #escenario) { cursor: grab; }
+[data-desplazando] :is(.pantalla, #escenario) { cursor: grabbing; }
+:is(#monitores, #cine, #marco) { position: relative; }
+.lupa {
+  position: absolute; z-index: 2; right: 6px; bottom: 6px; padding: 2px 8px; border: 1.5px solid #8a8f89; border-radius: 5px;
+  background: #111; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; cursor: zoom-out;
+}
+:is(#monitores, #cine) .lupa { bottom: 27px; }
+.lupa:hover { border-color: #9cc0ff; }
 :is(#monitores, #cine) .pantalla > :is(video, img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 :is(#monitores, #cine) .espejo { transform: scaleX(-1); }
 #monitores .apagado video { visibility: hidden; }
@@ -547,6 +565,7 @@ button, select { font: inherit; }
 .especial[aria-label] { cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
 #tarjetas .leyenda { margin-bottom: 10px; }
 .via { position: relative; }
+#carriles .via { overflow: clip; }
 .clip { position: absolute; top: 6px; bottom: 6px; overflow: hidden; border-radius: 4px; }
 .clip .coincide { position: absolute; top: 0; bottom: 0; opacity: 0.75; }
 /* La imagen, junto a la línea de su instante. Por encima de la zona, para poder pulsarla. */
@@ -555,9 +574,10 @@ button, select { font: inherit; }
   background: #0c0d0c; cursor: pointer;
 }
 .instante img { display: block; width: auto; max-width: 96px; height: 100%; }
+.instante.ubicado { width: auto; }
 .instante.al-final { border-right: 2px solid var(--foco); border-left: 0; translate: -100%; }
 .instante:hover { outline: 2px solid var(--foco); }
-#zona { position: absolute; inset: 0 0 0 var(--cabeza); cursor: ew-resize; touch-action: none; }
+#zona { position: absolute; inset: 0 0 0 var(--cabeza); overflow: hidden; cursor: ew-resize; touch-action: none; }
 #cursor {
   position: absolute; z-index: 5; pointer-events: none; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--menor);
 }
@@ -584,6 +604,12 @@ button, select { font: inherit; }
 .barra .vacia { background: var(--linea); }
 #montaje {
   --cabeza: 250px; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 24px 12px 15px;
+  overflow-y: auto; container-type: inline-size;
+}
+/* Con poco ancho, sitio para la línea antes que para lo que solo explica. */
+@container (max-width: 700px) {
+  :is(#linea-compilado, #desplazador) { --cabeza: 150px; }
+  #montaje .leyenda, #lienzo .cabeza small { display: none; }
 }
 #cine {
   display: grid; flex: none; height: calc(100% * var(--reparto, 0.5)); min-height: 90px; gap: 8px;
@@ -607,9 +633,12 @@ button, select { font: inherit; }
 }
 #cursor-compilado, .linea-iman { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--texto); }
 #capas .via { overflow: hidden; }
-#desplazador { flex: none; height: 16px; margin-left: var(--cabeza); overflow: auto hidden; }
-#desplazador div { height: 1px; }
+.desplazador { flex: none; height: 16px; margin-left: var(--cabeza); overflow: auto hidden; }
+.desplazador div { height: 1px; }
 #aumento { display: flex; gap: 4px; margin-left: auto; }
+.llevar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.llevar label { display: flex; gap: 6px; align-items: center; color: var(--tenue); }
+.llevar select { max-width: 170px; }
 #capas .aqui { animation: aqui 0.8s 3; }
 @keyframes aqui { 50% { background: color-mix(in srgb, var(--foco) 35%, transparent); } }
 /* La pista de recortar no se va al recorrer las demás. */
@@ -640,12 +669,52 @@ button, select { font: inherit; }
 .asa.fin { right: -5px; border-radius: 0 4px 4px 0; }
 .asa[data-agarrada], .asa:focus-visible { background: var(--foco); }
 .linea-iman { z-index: 2; background: var(--foco); pointer-events: none; }
-#recorte { display: flex; flex: none; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--linea); }
-#recorte label { display: flex; gap: 6px; align-items: center; color: var(--tenue); }
-#recorte .llevar { display: flex; gap: 8px; margin-left: auto; }
-#recorte input:not([type="checkbox"]) { width: 68px; font-variant-numeric: tabular-nums; }
-#recorte select { max-width: 160px; }
-#recorte-duracion { min-width: 48px; }
+/* Cada grupo de la barra pasa entero a la línea siguiente cuando no cabe. */
+#recorte { display: flex; flex: none; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding-top: 10px; border-top: 1px solid var(--linea); }
+.juntos { display: flex; gap: 6px; align-items: center; }
+.juntos.al-final { margin-left: auto; }
+#recorte .accion { display: grid; flex: none; place-items: center; }
+#recorte .accion svg { width: 16px; height: 16px; fill: currentcolor; opacity: 0.7; }
+#recorte .accion:is(:enabled:hover, [aria-pressed="true"]) svg { opacity: 1; }
+#iman[aria-pressed="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
+#recorte-huecos:enabled { color: var(--menor); }
+#recorte-cubiertas:enabled { color: var(--mayor); }
+#recorte-duracion { min-width: 52px; }
+.campo-tiempo {
+  display: inline-flex; align-items: center; height: 30px; padding-left: 6px; overflow: hidden; border: 1px solid var(--linea);
+  border-radius: 6px; background: var(--panel); font-variant-numeric: tabular-nums; user-select: none;
+}
+.campo-tiempo button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.campo-tiempo .unidad { height: 22px; padding: 0 3px; border-radius: 4px; }
+.campo-tiempo .unidad:enabled:hover { background: var(--fondo); }
+.campo-tiempo .unidad[aria-pressed="true"] { background: var(--foco); color: var(--panel); }
+.campo-tiempo .unidad:disabled { opacity: 0.4; cursor: default; }
+.campo-tiempo.vacio { color: var(--tenue); }
+.campo-tiempo.vacio .unidad[aria-pressed="true"] { background: color-mix(in srgb, var(--foco) 30%, var(--panel)); color: var(--texto); }
+.flechas { display: grid; align-self: stretch; width: 22px; margin-left: 6px; border-left: 1px solid var(--linea); }
+.flechas button { display: grid; place-items: center; touch-action: none; }
+.flechas button + button { border-top: 1px solid var(--linea); }
+.flechas button::before { width: 9px; height: 5px; background: currentcolor; content: ""; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.flechas .baja::before { rotate: 180deg; }
+.flechas button:hover { background: var(--fondo); }
+.flechas button:active { background: var(--foco); color: var(--panel); }
+.campo-tiempo :focus-visible { outline-offset: -2px; }
+/* Las preguntas que hay que contestar antes de seguir. */
+.pregunta {
+  width: min(620px, 100vw - 32px); padding: 20px 24px; border: 1px solid var(--linea); border-radius: 10px;
+  background: var(--panel); color: var(--texto); box-shadow: 0 8px 32px rgb(0 0 0 / 45%);
+}
+.pregunta::backdrop { background: rgb(0 0 0 / 65%); }
+.pregunta form { display: grid; gap: 10px; }
+.pregunta label { display: flex; gap: 8px; align-items: baseline; padding: 8px 12px; border: 1px solid var(--linea); border-radius: 6px; cursor: pointer; }
+.pregunta label:has(:checked) { border-color: var(--foco); box-shadow: inset 3px 0 var(--foco); }
+.pregunta label small { margin-left: auto; color: var(--tenue); font-variant-numeric: tabular-nums; }
+.pregunta input { margin: 0; accent-color: var(--foco); }
+.pregunta .respuestas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.pregunta .principal:enabled { border-color: var(--texto); background: var(--texto); color: var(--fondo); font-weight: 600; }
+#tirar ul { max-height: 40vh; margin: 0; padding-left: 20px; overflow-y: auto; overflow-wrap: anywhere; }
+#tirar-pegas:empty { display: none; }
+#tirar-pegas { color: var(--menor); font-weight: 600; }
 #recorte-crear:enabled { border-color: var(--texto); background: var(--texto); color: var(--fondo); font-weight: 600; }
 #capas .carril { min-height: 46px; }
 :is(#capas, .recorte) .cabeza { align-content: center; cursor: default; }
@@ -680,11 +749,12 @@ button, select { font: inherit; }
 #simbolos { flex: none; }
 #nombre { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 #detalles { flex: none; height: 3em; margin-bottom: 8px; overflow: hidden; }
-#marco { display: grid; flex: 1; place-items: start center; min-height: 0; container-type: size; }
+#marco { display: grid; flex: 1; place-items: start center; min-height: 0; overflow: clip; container-type: size; user-select: none; }
 #escenario {
   position: relative; width: min(100cqw, 100cqh * var(--razon)); aspect-ratio: var(--razon);
   background: #0c0d0c;
 }
+#ampliable { position: absolute; inset: 0; }
 .capa { position: absolute; inset: 0; margin: auto; opacity: 0; outline: 1px solid #a0a59f; }
 .capa.visible { opacity: 1; }
 .capa img { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -696,10 +766,10 @@ button, select { font: inherit; }
   #marca { gap: 10px; }
   #buscador { grid-row: 2; grid-column: 1 / -1; }
   #ajustes { grid-row: 3; grid-column: 1 / -1; }
-  .mandos .leyenda, :is(.marcas, #marcas) span:nth-child(even) { display: none; }
+  .mandos .leyenda { display: none; }
   #pistas { --cabeza: 190px; padding: 12px; }
   #compilados { grid-template: 26% minmax(0, 1fr) / minmax(0, 1fr); }
-  #montaje { --cabeza: 130px; padding: 12px; overflow-y: auto; }
+  #montaje { --cabeza: 130px; padding: 12px; }
   #cine { min-height: 180px; }
   #linea-compilado { flex: 1 0 200px; }
   #doble { grid-template: 45% minmax(0, 1fr) / minmax(0, 1fr); }

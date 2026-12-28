@@ -11,15 +11,15 @@ import { $, alDobleClic, crear, crearImagen, enLinea, equis, insignias, ocultarG
 import { botonFotograma } from "./fotograma.js";
 import { botonParecidos } from "./parecidos.js";
 import { cerrarRecortes, pistaDeRecorte } from "./recortes.js";
+import { crearLupa } from "./lupa.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
-import { deslizador, limitar, marcasDeRegla, minutos, ritmo, situar } from "./tiempo.js";
+import { crearVentana, deslizador, limitar, minutos, ritmo, situar, ubicar } from "./tiempo.js";
 
 const COLORES = 7;
 const PACIENCIA_MS = 4000;
 const DESVIO_LEVE = 0.04;
 const DESVIO_GRAVE = 0.3;
-const VENTANA_MINIMA_S = 2;
 const AUMENTO = 1.6;
 
 let montajes = [];
@@ -37,10 +37,18 @@ let tocando = false;
 let esperando = 0;
 let latiendo = false;
 let acciones = {};
-/* El trozo del compilado que ocupa el ancho de la línea. Entero, salvo que se acerque. */
-let ventana = { origen: 0, largo: 1 };
 /* Con cuál se quedaría Tamiz en cada pareja, según lo va diciendo el servidor. */
 const cotejos = new Map();
+
+const lupa = crearLupa($("cine"), ".pantalla");
+const ventana = crearVentana({
+  lienzo: $("lienzo"), marcas: $("marcas-compilado"), barra: $("desplazador"), zona: $("linea-compilado"),
+  total: () => activo.total, posicion: () => posicion(),
+  alMover() {
+    $("alejar").disabled = $("ajustar").disabled = ventana.entera();
+    $("acercar").disabled = ventana.enMinimo();
+  },
+});
 
 const CLASES = { cubierta: "cubierta", hueco: "sin-cubrir", vacia: "vacia" };
 
@@ -67,11 +75,11 @@ export function abrirCompilados(datos, archivos, nuevasAcciones, mantener) {
   $("compilados").hidden = false;
   $("montajes").replaceChildren(...montajes.map(tarjeta));
   const elegido = montajes.find((c) => c.id === previo) ?? montajes[0];
-  const vista = ventana;
+  const vista = { ...ventana };
   ensenar(elegido);
   if (elegido.id !== previo) return;
   irA(instante);
-  enmarcar(vista.origen, vista.largo);
+  ventana.enmarcar(vista.origen, vista.largo);
 }
 
 /* Lleva a la parte de un compilado que cubre un archivo, aunque ahora la cubra otro. */
@@ -81,7 +89,7 @@ export function enfocarUso({ compilado, inicio }, fuente) {
   if (activo !== c) ensenar(c);
   document.querySelector(`.montaje[data-compilado="${c.id}"]`).scrollIntoView({ block: "nearest" });
   irA(inicio + 0.02);
-  asomar();
+  ventana.asomar();
   const f = c.fuentes.find((x) => x.id === fuente);
   if (!f) return;
   pedida = f;
@@ -94,6 +102,7 @@ export function enfocarUso({ compilado, inicio }, fuente) {
 export function cerrarCompilados() {
   ocultarGlobo();
   apagar();
+  lupa.restablecer();
   cerrarRecortes();
   montajes = [];
   activo = null;
@@ -168,6 +177,7 @@ function apagar() {
 
 function ensenar(c) {
   apagar();
+  if (activo?.id !== c.id) lupa.restablecer();
   activo = c;
   for (const nodo of $("montajes").children) {
     nodo.ariaPressed = String(Number(nodo.dataset.compilado) === c.id);
@@ -196,57 +206,18 @@ function ensenar(c) {
   $("regla-compilado").ariaValueMax = c.total.toFixed(1);
   $("capas").replaceChildren(tira(c), ...c.fuentes.map((f) => filaDeFuente(c, f)));
   $("pie-compilado").replaceChildren(pistaDeRecorte(c, {
-    ubicar, colorear, posicion, irA, ventana: () => ventana, crearClips: acciones.crearClips, quitarPartes: acciones.quitarPartes,
+    ubicar, colorear, posicion, irA, ventana: () => ventana, 
+    crearClips: acciones.crearClips, montar: acciones.montar,
     reproducir: (inicio, fin) => reproducir(inicio, fin, null), clase: (s) => CLASES[s.clase],
     letra: (s) => (s.fuente ? letra(s.fuente.numero) : ""), describir: (s) => `${rotulo(s)} · ${cuando(s)}`,
   }));
-  enmarcar(0, c.total);
+  ventana.enmarcar(0, c.total);
   $("linea-compilado").scrollTop = 0;
   actualizar();
   if (!latiendo) {
     latiendo = true;
     requestAnimationFrame(latir);
   }
-}
-
-/* Acercar y desplazar la línea. Cada pieza guarda sus segundos y CSS la coloca según la ventana. */
-
-function ubicar(nodo, inicio, fin) {
-  nodo.classList.add("ubicado");
-  nodo.style.setProperty("--a", inicio);
-  nodo.style.setProperty("--b", fin);
-  return nodo;
-}
-
-function enmarcar(origen, largo) {
-  const total = activo.total;
-  ventana.largo = limitar(largo, Math.min(VENTANA_MINIMA_S, total), total);
-  ventana = { largo: ventana.largo, origen: limitar(origen, 0, total - ventana.largo) };
-  $("lienzo").style.setProperty("--origen", ventana.origen);
-  $("lienzo").style.setProperty("--largo", ventana.largo);
-  $("regla-compilado").replaceChildren(
-    crear("div", { className: "marcas" }, ...marcasDeRegla(ventana.largo, ventana.origen)));
-  const entera = ventana.largo > total - 0.01;
-  $("alejar").disabled = $("ajustar").disabled = entera;
-  $("acercar").disabled = ventana.largo <= VENTANA_MINIMA_S;
-  const barra = $("desplazador");
-  barra.hidden = entera;
-  barra.firstElementChild.style.width = `${(100 * total) / ventana.largo}%`;
-  const sitio = (ventana.origen / total) * barra.scrollWidth;
-  if (Math.abs(barra.scrollLeft - sitio) > 1) barra.scrollLeft = sitio;
-}
-
-/* Lo que hay en `ancla` no se mueve de sitio. */
-function acercar(aumento, ancla = posicion()) {
-  const parte = limitar((ancla - ventana.origen) / ventana.largo, 0, 1);
-  const largo = limitar(ventana.largo / aumento, Math.min(VENTANA_MINIMA_S, activo.total), activo.total);
-  enmarcar(ancla - parte * largo, largo);
-}
-
-/* Si el instante se sale de lo que se ve, la línea lo sigue. */
-function asomar() {
-  const t = posicion();
-  if (t < ventana.origen || t > ventana.origen + ventana.largo) enmarcar(t - 0.08 * ventana.largo, ventana.largo);
 }
 
 const cuando = (s) => `${minutos(s.inicio)} – ${minutos(s.fin)}`;
@@ -394,7 +365,8 @@ async function juzgar(f, s) {
     }
     return;
   }
-  const clave = `${activo.id}-${f.id}`;
+  // Por su contenido: al recortar un video sobre sí mismo sigue siendo el mismo archivo.
+  const clave = `${activo.archivo.miniatura} ${f.miniatura}`;
   if (!cotejos.has(clave)) {
     cotejos.set(clave, pedir(`/api/compilados/${activo.id}/cotejo/${f.id}`).catch((error) => {
       cotejos.delete(clave);
@@ -437,7 +409,7 @@ function actualizar() {
   const [izquierdo, derecho] = $("cine").querySelectorAll(".aviso");
   izquierdo.textContent = fallaLaGuia ? "no se ha podido leer este video" : "";
   derecho.textContent = avisoDe(f, s);
-  if (tocando) asomar();
+  if (tocando) ventana.asomar();
   ubicar($("cursor-compilado"), t, t);
   $("reloj-compilado").textContent = `${minutos(t)} / ${minutos(activo.total)}`;
   $("regla-compilado").ariaValueNow = t.toFixed(1);
@@ -500,29 +472,12 @@ deslizador($("regla-compilado"), {
   total: () => activo.total, posicion, ventana: () => ventana,
   irA: (t) => {
     irA(t);
-    asomar();
+    ventana.asomar();
   },
 });
-$("acercar").onclick = () => acercar(AUMENTO);
-$("alejar").onclick = () => acercar(1 / AUMENTO);
-$("ajustar").onclick = () => enmarcar(0, activo.total);
-$("desplazador").onscroll = (e) => {
-  if (!activo) return;
-  const origen = (e.target.scrollLeft / e.target.scrollWidth) * activo.total;
-  if (Math.abs(origen - ventana.origen) > (1.5 * activo.total) / e.target.scrollWidth) enmarcar(origen, ventana.largo);
-};
-/* Ctrl y la rueda acercan donde está el ratón; Mayús, o un panel táctil de lado, desplazan. */
-$("linea-compilado").addEventListener("wheel", (e) => {
-  const caja = $("regla-compilado").getBoundingClientRect();
-  if (e.clientX < caja.left) return;
-  const deLado = e.deltaX || (e.shiftKey ? e.deltaY : 0);
-  if (e.ctrlKey || e.metaKey) {
-    const ancla = ventana.origen + ((e.clientX - caja.left) / caja.width) * ventana.largo;
-    acercar(e.deltaY < 0 ? 1.25 : 0.8, ancla);
-  } else if (deLado) enmarcar(ventana.origen + (deLado / caja.width) * ventana.largo, ventana.largo);
-  else return;
-  e.preventDefault();
-}, { passive: false });
+$("acercar").onclick = () => ventana.acercar(AUMENTO);
+$("alejar").onclick = () => ventana.acercar(1 / AUMENTO);
+$("ajustar").onclick = () => ventana.enmarcar(0, activo.total);
 document.addEventListener("visibilitychange", () => { if (document.hidden) detener(); });
 document.addEventListener("detener", detener);
 
