@@ -74,6 +74,8 @@ Para ver un grupo de videos coordinado, se parte del más largo y los demás se 
 
 La pista de una imagen es un solo instante: el del fotograma que mejor encaja, buscado alrededor de donde dicen las huellas, que solo tienen cuatro por segundo.
 
+Una pista la tiene todo archivo, también en una caja o en un grupo de solo imágenes: la página usa la misma vista en todos los sitios y no pregunta de qué tipo son.
+
 En el navegador manda un reloj propio y cada video lo sigue, porque cualquiera puede empezar tarde o acabar antes. El servidor entrega los videos en trozos de 1 MB: los navegadores solo abren seis conexiones a la vez, y con respuestas largas el séptimo video no arrancaría. Además los pide por el otro nombre local (`localhost` si la página está en `127.0.0.1`, y al revés), que tiene sus propias seis conexiones; si compartieran cola, guardar una decisión mientras se reproduce podría tardar varios segundos.
 
 #### Lo que el navegador no lee (`reproduccion`)
@@ -111,8 +113,26 @@ Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajuste
 Se guardan igual que un grupo, y por eso mover, buscar o deshacer no las distingue, pero son otra cosa: `Grupo.clase` dice cuál, y `PERMANENTES` las enumera. Llevan número negativo, para no cruzarse con la serie de los grupos. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
 
 - **En un grupo** se compara. Es la única clase que se congela, se actualiza, se evalúa y lleva sello.
-- **En una caja** no pasa nada. El servidor ni siquiera mira las relaciones entre lo que guarda: de cada archivo manda lo que es por sí mismo, sin las cifras que solo significan algo frente a otras copias (`DE_LA_COMPARACION`). Las tres comparten vista, la de tarjetas; lo que la distingue de la de un grupo de imágenes es que cada archivo llena el marco, en lugar de verse a la misma escala que los demás.
+- **En una caja** no pasa nada. El servidor ni siquiera mira las relaciones entre lo que guarda: de cada archivo manda lo que es por sí mismo, sin las cifras que solo significan algo frente a otras copias (`DE_LA_COMPARACION`). Las tres usan la vista de los grupos.
 - **En una sala** se hace algo con lo que entra, con sus reglas y su vista. La de compilados es la única.
+
+#### La vista en el navegador
+
+Los grupos y las cajas comparten una sola vista con tres secciones, y ninguna sabe de las otras dos lo que no le hace falta:
+
+| Módulo | De qué se ocupa |
+|---|---|
+| `acople.js` | Dónde está cada sección. La disposición es un árbol de filas y columnas |
+| `tarjetas.js`, `televisores.js`, `pistas.js` | Una sección cada uno. Se abren con lo mismo: la clase del sitio, sus archivos y las acciones |
+| `reloj.js` | El tiempo y los botones de una barra de reproducción |
+| `foco.js` | El archivo que se está mirando, que es el mismo en las tres |
+| `revision.js` | Abre un sitio, monta sus secciones y habla con el servidor |
+
+Las secciones no se mueven dentro del documento: se colocan encima de la página en proporción a la vista. Un video que se saca de donde está se detiene, y así se pueden recolocar mientras se reproduce.
+
+**Los televisores siguen a una barra de reproducción que no conocen.** `conectar(barra)` les pone una y `desconectar(barra)` se la quita. Una barra es un reloj y una función, `situar(archivo)`, que dice qué trozo del archivo toca en cada momento de su línea. Las pistas son la única que se conecta hoy. Sin ninguna, los televisores usan la suya, en la que cada video empieza en cero. Al cambiar de barra se conserva el instante que se estaba viendo.
+
+El reloj no avanza mientras algún video encendido no esté listo, y tampoco necesita televisores: con solo las pistas a la vista, la línea se recorre igual.
 
 ### 11. Compilados (`compilados`)
 

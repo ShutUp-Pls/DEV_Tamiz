@@ -268,7 +268,11 @@ def test_en_la_caja_mixta_cabe_de_todo_y_nadie_se_compara(dataset: Path, almacen
     vista = crear_app(almacen, 8051).test_client().get(
         f"/api/grupos/{CAJA_MIXTA}", base_url="http://127.0.0.1:8051"
     ).json
-    assert vista["clase"] == "caja" and not vista["pistas"] and not vista["compilados"]
+    assert vista["clase"] == "caja" and not vista["compilados"]
+    # Tienen pista, como en cualquier sitio, pero cada uno empieza en la suya y no coincide con nadie.
+    assert len(vista["pistas"]) == 4
+    for p in vista["pistas"]:
+        assert not p["alineada"] and not p["coincide"] and p["tramos"][0]["inicio"] == 0
     assert [a["ruta"] for a in vista["archivos"]] == sorted(dentro)
     for a in vista["archivos"]:
         assert not a["rasgos"] and not a["motivo"] and a["cifras"]

@@ -22,7 +22,9 @@ def test_lista_y_detalla_grupos(cliente):
         (-4, "mixto", 0), (-3, "compilado", 0), (-2, "imagen", 1), (-1, "video", 1)
     ]
     solo = cliente.get("/api/grupos/-1", base_url=BASE).json
-    assert [a["ruta"] for a in solo["archivos"]] == ["x/unico.mp4"] and not solo["pistas"]
+    assert [a["ruta"] for a in solo["archivos"]] == ["x/unico.mp4"]
+    (pista,) = solo["pistas"]
+    assert pista["id"] == solo["archivos"][0]["id"] and pista["tramos"][0]["fin"] > 0
     assert next(g for g in todos if g["grupo"] == -1)["rutas"] == ["x/unico.mp4"]
     grupos = [g for g in todos if g["clase"] == "grupo"]
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
@@ -172,7 +174,8 @@ def test_las_pistas_situan_el_fragmento_y_marcan_el_espejo(cliente, almacen: Alm
     assert ruta == "x/fragmento.mp4"
     assert (tramo["inicio"], tramo["fin"]) == pytest.approx((2, 6), abs=0.25)
     assert sorted(p["espejo"] for _, p in pistas("x/b.mp4")) == [False, True]
-    assert pistas("foto.jpg") == []
+    fotos = pistas("foto.jpg")
+    assert len(fotos) == 3 and all(p["tramos"][0]["fin"] == 0 for _, p in fotos), "solo hay imágenes"
     cifras = {ruta: p["cifras"] for ruta, p in completas}
     assert [c["texto"] for c in cifras["x/fragmento.mp4"]][:3] == ["4.0 s", "640×360", "12 fps"]
     assert cifras["x/fragmento.mp4"][0]["marca"] == "menor"

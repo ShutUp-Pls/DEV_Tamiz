@@ -6,7 +6,7 @@
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo, delGrupo } from "./calculo.js";
-import { $, alDobleClic, crear, crearImagen, enLinea, ocultarGlobo, pedir, rotuloDeConversion,
+import { $, alDobleClic, crear, crearImagen, enLinea, nombreCorto, ocultarGlobo, pedir, rotuloDeConversion,
   simbolo } from "./comun.js";
 import { botonFotograma } from "./fotograma.js";
 import { botonParecidos } from "./parecidos.js";
@@ -16,7 +16,7 @@ import { crearLupa } from "./lupa.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
 import { insignias, simbolosDe } from "./simbolos.js";
-import { crearVentana, deslizador, limitar, minutos, ritmo, situar, ubicar } from "./tiempo.js";
+import { crearVentana, deslizador, enElArchivo, limitar, minutos, ritmo, situar, tramoEn, ubicar } from "./tiempo.js";
 
 const COLORES = 7;
 const PACIENCIA_MS = 4000;
@@ -55,7 +55,6 @@ const ventana = crearVentana({
 
 const CLASES = { cubierta: "cubierta", hueco: "sin-cubrir", vacia: "vacia" };
 
-const nombreDe = (ruta) => ruta.slice(ruta.lastIndexOf("/") + 1);
 const esImagen = (f) => f.tipo === "imagen";
 const partes = (n) => `${n} ${n === 1 ? "parte" : "partes"}`;
 
@@ -64,7 +63,7 @@ const letra = (n) => (n > 26 ? letra(Math.floor((n - 1) / 26)) : "") + String.fr
 
 /* En los grupos fijos hay archivos sin relación: ahí la sección es del archivo, no del grupo. */
 const claveDe = (f) => (f.grupo > 0 ? f.grupo : `archivo ${f.id}`);
-const duenoDe = (f) => (f.grupo > 0 ? f.nombre : nombreDe(f.ruta));
+const duenoDe = (f) => (f.grupo > 0 ? f.nombre : nombreCorto(f.ruta));
 
 export function abrirCompilados(datos, archivos, nuevasAcciones, mantener) {
   const previo = mantener ? activo?.id : null;
@@ -148,7 +147,7 @@ function tarjeta(c) {
     colorear(crear("i", { className: CLASES[s.clase] }), s.fuente), s.inicio, s.fin, 0, c.total)));
   const nodo = crear("div", { className: "montaje", role: "button", tabIndex: 0, title: archivo.ruta },
     crear("div", { className: "fila" },
-      crear("span", { className: "nombre", textContent: nombreDe(archivo.ruta) }),
+      crear("span", { className: "nombre", textContent: nombreCorto(archivo.ruta) }),
       insignias(archivo, acciones.irAUso)),
     barra, crear("small", { className: c.completo ? "entero" : "", textContent: estado(c) }));
   nodo.dataset.compilado = c.id;
@@ -249,7 +248,7 @@ function filaDeFuente(c, f) {
     className: "ir", textContent: duenoDe(f), title: `Abrir ${f.nombre}`, onclick: () => acciones.irA(f.grupo),
   });
   const trozos = f.tramos.map((x) => colorear(ubicar(crear("button", {
-    className: "clip", title: `${nombreDe(f.ruta)} · ${cuando(x)}\nPulsa para comparar esta parte`,
+    className: "clip", title: `${nombreCorto(f.ruta)} · ${cuando(x)}\nPulsa para comparar esta parte`,
     ariaLabel: `Comparar con ${f.ruta} de ${minutos(x.inicio)} a ${minutos(x.fin)}`,
     onclick: () => reproducir(x.inicio, x.fin, f),
   }), x.inicio, x.fin), f));
@@ -258,10 +257,10 @@ function filaDeFuente(c, f) {
       crear("span", { className: "nombre" }, colorear(crear("i", { className: "chapa", textContent: letra(f.numero) }), f), ir),
       crear("div", { className: "controles" },
         insignias(f, acciones.irAUso, f.usos.filter((u) => u.compilado !== c.id)),
-        ...(esImagen(f) ? [] : [botonFotograma(f, () => instanteEn(tramoEn(f, posicion()), posicion()))]),
+        ...(esImagen(f) ? [] : [botonFotograma(f, () => enElArchivo(f.tramos, posicion()))]),
         botonCalculo(f)),
       crear("small", {
-        textContent: `${nombreDe(f.ruta)} · ${esImagen(f) ? "imagen fija, " : ""}cubre ${minutos(f.segundos)}`,
+        textContent: `${nombreCorto(f.ruta)} · ${esImagen(f) ? "imagen fija, " : ""}cubre ${minutos(f.segundos)}`,
       })),
     crear("div", { className: "via" }, ...trozos));
   nodo.dataset.fuente = f.id;
@@ -318,13 +317,6 @@ function soltarFuente(id) {
   fuentesVivas.delete(id);
 }
 
-/* El instante de la fuente que corresponde al `t` del compilado. En una imagen, siempre el mismo. */
-function tramoEn(f, t) {
-  const lejos = (x) => Math.max(x.inicio - t, t - x.fin, 0);
-  return f.tramos.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
-}
-const instanteEn = (x, t) => x.desde + (limitar(t, x.inicio, x.fin) - x.inicio) * ritmo(x);
-
 function llevar(video, instante, margen) {
   const destino = Math.min(instante, Math.max(0, (video.duration || Infinity) - 0.05));
   if (video.readyState >= 1 && !video.seeking && Math.abs(video.currentTime - destino) > margen) {
@@ -340,7 +332,7 @@ function rotular(f, s) {
   ocultarGlobo();
   for (const [id, { medio }] of fuentesVivas) medio.hidden = id !== f?.id;
   const [pieIzquierdo, pieDerecho] = $("cine").querySelectorAll("figcaption");
-  const nombre = nombreDe(activo.archivo.ruta);
+  const nombre = nombreCorto(activo.archivo.ruta);
   pieIzquierdo.textContent = `${nombre} · ${enLinea(activo.cifras)}`;
   pieDerecho.textContent = f ? `${duenoDe(f)} · ${enLinea(f.cifras)}` : "";
   pieDerecho.title = f?.ruta ?? "";
@@ -390,7 +382,7 @@ async function comparar(f) {
 function avisoDe(f, s) {
   if (f) return fuentesVivas.get(f.id).fallo ? "no se ha podido leer este video" : "";
   if (s.clase === "vacia") return "Pantalla sin imagen: no hace falta cubrirla";
-  const otros = s.otros.map(nombreDe).join(", ");
+  const otros = s.otros.map(nombreCorto).join(", ");
   return `Ningún archivo tiene esta parte${otros ? `. También sale en ${otros}` : ""}`;
 }
 
@@ -409,7 +401,7 @@ function actualizar() {
     medio.hidden = true;
     if (video) {
       if (!video.paused) video.pause();
-      llevar(video, instanteEn(tramoEn(siguiente, s.fin), s.fin), 0.1);
+      llevar(video, enElArchivo(siguiente.tramos, s.fin), 0.1);
     }
   }
   const [izquierdo, derecho] = $("cine").querySelectorAll(".aviso");
@@ -457,8 +449,8 @@ function latir(ahora) {
   } else if (!guia.paused) guia.pause();
   if (!viva?.video) return;
   const { video } = viva;
-  const x = tramoEn(f, t);
-  const debido = instanteEn(x, t);
+  const x = tramoEn(f.tramos, t);
+  const debido = enElArchivo(f.tramos, t);
   if (!tocando || !listos || t < x.inicio || t > x.fin) {
     if (!video.paused) video.pause();
     llevar(video, debido, tocando ? DESVIO_GRAVE : 0.02);

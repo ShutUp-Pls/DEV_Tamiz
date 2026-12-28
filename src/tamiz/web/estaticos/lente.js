@@ -1,6 +1,6 @@
 /* La lupa: un recuadro que amplía lo que hay bajo el ratón, en todos los televisores a la vez y en el mismo
-   punto de cada imagen. Se enciende y se apaga con su botón, y vale para las pistas, los compilados y la
-   vista previa. Su tamaño y su aumento son fijos respecto a la pantalla. */
+   punto de cada imagen. Se enciende y se apaga con su botón, y vale para los grupos, las cajas y los
+   compilados. Su tamaño y su aumento son fijos respecto a la pantalla. */
 
 import { crear } from "./comun.js";
 import { limitar } from "./tiempo.js";

@@ -1,38 +1,46 @@
-import { arrastrable } from "./arrastre.js";
-import { botonCalculo, iniciarCalculo } from "./calculo.js";
+import { estaPuesta, iniciarAcople } from "./acople.js";
+import { iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
-import { $, alDobleClic, avisar, cifrasDeTarjeta, contar, crear, dibujar, hayDialogo, intentar, mb, ocultarGlobo,
-  ordenar, pedir, pedirConAvance, recolocar, tipoDe } from "./comun.js";
+import { $, avisar, contar, crear, dibujar, hayDialogo, intentar, mb, ocultarGlobo, ordenar, pedir, pedirConAvance,
+  recolocar, tipoDe } from "./comun.js";
 import { abrirSiHaceFalta, iniciarCircuito, repasar } from "./circuito.js";
 import { bloquear } from "./espera.js";
+import { enfocarActual, refrescarFoco, situarFoco, ver } from "./foco.js";
 import { iniciarFotograma } from "./fotograma.js";
 import { abrirHistorial, iniciarHistorial } from "./historial.js";
-import { apartados, botonOjo, ponerEstado, reflejable, siguienteEstado, sinApartados } from "./ojo.js";
+import { apartados, ponerEstado, siguienteEstado, sinApartados } from "./ojo.js";
 import { abrirAlguno, bautizar, cargarLista, enDisco, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
-import { botonParecidos } from "./parecidos.js";
-import { abrirPistas, cerrarPistas, mostrarPista, refrescarPistas, repartirTelevisores } from "./pistas.js";
+import { abrirPistas, acercarPista, cerrarPistas, refrescarPistas } from "./pistas.js";
 import { confirmarPapelera } from "./preguntas.js";
 import { ofrecerDestinos } from "./recortes.js";
-import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, enPanel, estaElegido, iniciarSeleccion,
+import { anunciar, conservarElegidos, deArchivos, elegirSolo, enPanel, estaElegido, iniciarSeleccion,
   losElegidos, recuadro, vaciar } from "./seleccion.js";
-import { contarSimbolos, insignias } from "./simbolos.js";
-import { minutos } from "./tiempo.js";
-import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
-  reordenarVisor } from "./visor.js";
+import { contarSimbolos } from "./simbolos.js";
+import { abrirTarjetas, acercarTarjeta, cerrarTarjetas, refrescarTarjetas, reordenarTarjetas } from "./tarjetas.js";
+import { abrirTelevisores, cerrarTelevisores, refrescarTelevisores, repartirTelevisores } from "./televisores.js";
 import "./barras.js";
 
-const MUCHAS = 200;
+/* Las secciones de la vista. Los televisores van al final: así las pistas ya están puestas cuando buscan la
+   barra de reproducción que los lleva. */
+const SECCIONES = {
+  tarjetas: { abrir: abrirTarjetas, cerrar: cerrarTarjetas },
+  pistas: { abrir: abrirPistas, cerrar: cerrarPistas },
+  televisores: { abrir: abrirTelevisores, cerrar: cerrarTelevisores },
+};
+const abiertas = new Set();
 
 let abierto = null;
 let mostrados = [];
+/* Lo que reciben las secciones: { clase, archivos, acciones }. En una sala no hay. */
+let sitio = null;
 let tipo = null;
 /* "grupo", "caja" o "sala": de eso depende qué se ve y qué se puede hacer. */
 let clase = "grupo";
 let carpeta = false;
 /* Cuántos grupos contiene. */
 let dentro = 0;
-// Cómo ha colocado las tarjetas quien compara: ids por grupo, hasta recargar la página.
+// Cómo ha colocado los archivos quien compara: ids por grupo, hasta recargar la página.
 const colocados = new Map();
 
 /* Grupo abierto. Con `mantener` siguen el punto de reproducción, la página y el desplazamiento. */
@@ -44,34 +52,48 @@ async function abrir(numero, mantener = false) {
   if (abierto !== numero) return; // Se eligió otro mientras tanto.
   const { nombre, archivos, pistas, compilados } = respuesta;
   ({ tipo, clase, carpeta, dentro } = respuesta);
-  // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
+  // Las secciones que siguen abiertas comparten el mismo objeto por archivo.
   const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
-  mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
+  const lugares = new Map(pistas.map((pista, i) => [pista.id, { pista, numero: i + 1 }]));
+  // El orden y los números son los de las pistas, iguales en las tres secciones.
+  const recibidos = archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a, lugares.get(a.id)));
+  mostrados = ordenar(recibidos.sort((a, b) => a.numero - b.numero), colocados.get(numero));
   // Fuera de un grupo no hay a quién parecerse, ni nadie a quien apartar para comparar a los demás.
   contarSimbolos(clase === "grupo" ? mostrados : []);
   if (clase === "caja") ponerEstado(mostrados, "visible");
   ocultarGlobo();
-  const deVideo = pistas.length > 0;
-  const deCompilados = compilados.length > 0;
-  const enTarjetas = !deVideo && !deCompilados && archivos.length > 0;
   titular(nombre, archivos.length ? contar(archivos.length, tipo) : "");
   $("vacio").hidden = archivos.length > 0;
   $("vacio").textContent = invitacion();
-  $("fichas").hidden = !enTarjetas;
-  const altura = mantener ? $("tarjetas").scrollTop : 0;
-  const tarjetas = enTarjetas ? mostrados.map(tarjeta) : [];
-  $("rejilla").classList.toggle("muchas", tarjetas.length > MUCHAS);
-  $("rejilla").replaceChildren(...tarjetas);
-  $("tarjetas").scrollTop = altura;
   if (!mantener) vaciar();
-  const acciones = { mirar, trasladar, abrirFuera, irA, irAUso, crearClips, montar };
-  if (deVideo) abrirPistas(numero, pistas, mostrados, acciones, mantener);
-  else cerrarPistas();
-  if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
+  const acciones = { mirar, ver, trasladar, cambiarDeSitio, abrirFuera, irA, irAUso, crearClips, montar };
+  sitio = clase === "sala" ? null : { clase, archivos: mostrados, acciones };
+  $("vista").hidden = $("capsulas").hidden = !sitio;
+  $("vista").dataset.clase = clase;
+  situarFoco(sitio, mantener);
+  montarSecciones(mantener);
+  if (compilados.length) abrirCompilados(compilados, mostrados, acciones, mantener);
   else cerrarCompilados();
-  if (enTarjetas) abrirVisor(mostrados, tarjetas, acciones, clase === "caja");
-  else cerrarVisor();
   conservarElegidos(mostrados);
+}
+
+/* Abre las secciones que están en la vista y cierra las demás. Con `soloNuevas`, las que ya lo estaban no se
+   tocan: solo han cambiado de sitio. */
+function montarSecciones(mantener, soloNuevas = false) {
+  for (const [nombre, seccion] of Object.entries(SECCIONES)) {
+    const toca = sitio && estaPuesta(nombre);
+    if (abiertas.has(nombre) && !(toca && mantener)) {
+      seccion.cerrar();
+      abiertas.delete(nombre);
+    }
+  }
+  if (!sitio) return;
+  for (const [nombre, seccion] of Object.entries(SECCIONES)) {
+    if (!estaPuesta(nombre) || (soloNuevas && abiertas.has(nombre))) continue;
+    seccion.abrir(sitio, mantener);
+    abiertas.add(nombre);
+  }
+  refrescarFoco();
 }
 
 function invitacion() {
@@ -175,43 +197,26 @@ function mostrarArchivo(id) {
   const archivo = mostrados.find((a) => a.id === id);
   if (!archivo) return; // La tarjeta puede ser de un archivo de otro grupo, visto desde un compilado.
   elegirSolo(archivo);
-  mostrarImagen(id);
-  mostrarPista(id);
+  ver(archivo);
+  acercarTarjeta(archivo);
+  acercarPista(archivo);
 }
 
-function tarjeta(a) {
-  const nodo = reflejable(crear("article", { tabIndex: -1 },
-    crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
-    insignias(a, irAUso),
-    crear("div", { className: "controles" }, ...(clase === "caja" ? [] : [botonOjo(a, mirar)]), botonCalculo(a)),
-    ...(a.tipo === "video" ? [crear("span", { className: "dura", textContent: `▶ ${minutos(a.duracion, 0)}` })] : []),
-    botonParecidos(a, "Ordenar grupos"),
-    crear("div", { className: "cuerpo" },
-      crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos cifras", textContent: cifrasDeTarjeta(a) }),
-      crear("span", { className: "datos motivo", textContent: a.motivo }))), a);
-  nodo.title = `Doble clic o Enter para ${a.tipo === "video" ? "abrirlo en tu reproductor" : "abrirla en tu visor de imágenes"}`;
-  alDobleClic(nodo, () => abrirFuera(a));
-  arrastrable(nodo, a, trasladar, {
-    orden: () => mostrados,
-    vecino: (debajo, ids) => {
-      const otra = debajo?.closest("#rejilla article") ?? null;
-      return otra && !ids.includes(Number(otra.dataset.refleja)) ? otra : null;
-    },
-    intercambiar: (otra, ids) => colocarJuntoA(ids, Number(otra.dataset.refleja)),
-  });
-  return elegible(nodo, a);
-}
-
-function colocarJuntoA(ids, destino) {
-  const nodos = new Map([...$("rejilla").children].map((nodo) => [Number(nodo.dataset.refleja), nodo]));
-  mostrados = recolocar(mostrados, ids, destino);
-  const altura = $("tarjetas").scrollTop;
-  $("rejilla").replaceChildren(...mostrados.map((a) => nodos.get(a.id)));
-  $("tarjetas").scrollTop = altura;
-  colocados.set(abierto, mostrados.map((a) => a.id));
-  reordenarVisor(mostrados, mostrados.find((a) => a.id === ids[0]));
-}
+/* Al soltar un archivo sobre otro, sea en una tarjeta, en un televisor o desde una pista, se cambian el sitio.
+   Si son varios, van juntos a su lado. */
+const cambiarDeSitio = {
+  vecino: (debajo, ids) => {
+    const otro = debajo?.closest("#rejilla article, #monitores figure[data-refleja]") ?? null;
+    return otro && !ids.includes(Number(otro.dataset.refleja)) ? otro : null;
+  },
+  intercambiar(otro, ids) {
+    mostrados = sitio.archivos = recolocar(mostrados, ids, Number(otro.dataset.refleja));
+    colocados.set(abierto, mostrados.map((a) => a.id));
+    reordenarTarjetas();
+    repartirTelevisores();
+    ver(mostrados.find((a) => a.id === ids[0]));
+  },
+};
 
 function abrirFuera(archivo) {
   return intentar(() => pedir(`/api/archivos/${archivo.id}/abrir`, {}));
@@ -222,7 +227,6 @@ function mirar(archivo) {
   const antes = sinApartados();
   ponerEstado(estaElegido(archivo) ? losElegidos() : [archivo], siguienteEstado(archivo));
   repartirTelevisores();
-  refrescarVisor();
   // De opaco a oculto no cambia con quién se compara. Sin esperar: se pueden seguir pulsando otros.
   if (sinApartados() !== antes) intentar(compararDeNuevo);
 }
@@ -250,14 +254,9 @@ async function compararDeNuevo() {
     Object.assign(a, { cifras, rasgos, motivo });
   }
   contarSimbolos(mostrados);
-  for (const nodo of $("rejilla").children) {
-    const archivo = mostrados.find((a) => a.id === Number(nodo.dataset.refleja));
-    nodo.querySelector(".cifras").textContent = cifrasDeTarjeta(archivo);
-    nodo.querySelector(".motivo").textContent = archivo.motivo;
-    nodo.querySelector(".insignias").replaceWith(insignias(archivo, irAUso));
-  }
+  refrescarTarjetas();
   refrescarPistas();
-  refrescarVisor();
+  refrescarTelevisores();
 }
 
 /* Limpieza del grupo abierto: lo seleccionado, a la papelera del sistema */
@@ -268,8 +267,9 @@ function prepararLimpieza() {
   const editando = !$("edicion").hidden;
   $("limpiar").hidden = !mostrados.length || clase === "caja" || editando;
   $("limpiar").disabled = !elegidos.length;
-  $("limpiar").textContent = elegidos.length
-    ? `Mover ${elegidos.length} a la papelera · ${mb(octetos)}` : "Mover a la papelera";
+  // Con poco sitio se queda en el dibujo y las cifras.
+  $("limpiar").replaceChildren(dibujar("papelera"), elegidos.length ? `Mover ${elegidos.length}` : "Mover",
+    crear("span", { textContent: " a la papelera" }), elegidos.length ? ` · ${mb(octetos)}` : "");
   $("decisivos").hidden = !mostrados.length || clase !== "grupo" || editando;
 }
 
@@ -367,6 +367,7 @@ $("edicion").onsubmit = (e) => {
     if (abierto === numero) await abrir(numero, true);
   });
 };
+iniciarAcople(() => montarSecciones(true, true));
 iniciarCalculo(mostrarArchivo);
 iniciarFotograma(recargar);
 iniciarHistorial({
@@ -383,7 +384,7 @@ iniciarHistorial({
 });
 $("ver-historial").onclick = () => intentar(() => abrirHistorial(abierto));
 for (const boton of document.querySelectorAll("[data-lente]")) boton.append(dibujar("lente"));
-/* Las pistas o los compilados: de los dos, solo hay unos en la página. */
+/* Los compilados, o las pistas si están a la vista. */
 const enLista = () => [...document.querySelectorAll(":is(#carriles, #montajes) > [data-elegible]")];
 iniciarSeleccion({
   todos: () => mostrados,
@@ -391,11 +392,17 @@ iniciarSeleccion({
     anunciar(cuantos);
     prepararLimpieza();
   },
-  enLista: () => enLista().map((nodo) => mostrados.find((a) => a.id === Number(nodo.dataset.elegible))),
-  alExtender: ({ id }) => enLista().find((nodo) => Number(nodo.dataset.elegible) === id)
-    .scrollIntoView({ block: "nearest" }),
+  enLista() {
+    const nodos = enLista();
+    return nodos.length ? nodos.map((nodo) => mostrados.find((a) => a.id === Number(nodo.dataset.elegible))) : mostrados;
+  },
+  alExtender(archivo) {
+    enLista().find((nodo) => Number(nodo.dataset.elegible) === archivo.id)?.scrollIntoView({ block: "nearest" });
+    if (sitio) ver(archivo);
+  },
 });
-recuadro($("tarjetas"), $("tarjetas"), deArchivos(() => mostrados));
+recuadro($("fichas"), $("tarjetas"), deArchivos(() => mostrados));
+recuadro($("televisores"), $("monitores"), deArchivos(() => mostrados));
 recuadro($("pistas"), $("recorrido"), deArchivos(() => mostrados));
 recuadro($("montajes"), $("montajes"), deArchivos(() => mostrados));
 iniciarCircuito({
@@ -413,7 +420,7 @@ iniciarPanel({
     await abrir(numero);
     const buscado = mostrados.find((a) => a.ruta === ruta);
     if (buscado) mostrarArchivo(buscado.id);
-    enfocarTarjeta();
+    enfocarActual();
   }),
 });
 await cargarLista();

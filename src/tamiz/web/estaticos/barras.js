@@ -1,9 +1,11 @@
-/* Las barras que reparten el espacio: el alto entre televisores y pistas, y el ancho del panel
-   izquierdo y de la vista previa. Se recuerdan; con doble clic vuelven a su sitio.
+/* Las barras que reparten el espacio fuera de la vista de los grupos, que tiene las suyas en `acople.js`: el
+   ancho del panel izquierdo y, en los compilados, el de la lista y el alto de las pantallas. Se recuerdan;
+   con doble clic vuelven a su sitio.
 
    Aquí solo se guarda la medida en una variable de CSS, que es quien pone la inicial y los topes. */
 
 import { $ } from "./comun.js";
+import { limitar } from "./tiempo.js";
 
 const MINIMO_PX = 90;
 
@@ -31,27 +33,17 @@ function deslizar(barra, clave, nodo, variable, unidad, medir) {
   poner(Number(localStorage.getItem(clave)) || null);
 }
 
-const limitar = (x, minimo, maximo) => Math.max(minimo, Math.min(maximo, x));
-
-function repartirAltura(barra, clave, nodo, teles, linea) {
-  deslizar(barra, clave, nodo, "--reparto", "", (_, y) => {
-    const arriba = teles.getBoundingClientRect().top;
-    const alto = linea.getBoundingClientRect().bottom - arriba;
-    const mandos = linea.getBoundingClientRect().top - barra.getBoundingClientRect().top;
-    return limitar(y - arriba, MINIMO_PX, alto - mandos - MINIMO_PX) / alto;
-  });
-}
-repartirAltura($("horizonte"), "tamiz.reparto", $("pistas"), $("monitores"), $("recorrido"));
-repartirAltura(
-  $("horizonte-compilado"), "tamiz.reparto-compilados", $("montaje"), $("cine"), $("linea-compilado"));
+// Lo que ocupa cada uno, en proporción a lo que hay entre los dos.
+deslizar($("horizonte-compilado"), "tamiz.reparto-compilados", $("montaje"), "--reparto", "", (_, y) => {
+  const [barra, linea] = [$("horizonte-compilado"), $("linea-compilado")].map((n) => n.getBoundingClientRect());
+  const arriba = $("cine").getBoundingClientRect().top;
+  const alto = linea.bottom - arriba;
+  return limitar(y - arriba, MINIMO_PX, alto - (linea.top - barra.top) - MINIMO_PX) / alto;
+});
 // En proporción a la ventana, para que sigan valiendo si cambia de tamaño.
 deslizar($("borde-panel"), "tamiz.panel", document.body, "--panel-izquierdo", "vw",
   (x) => limitar((100 * x) / innerWidth, 5, 60));
 deslizar($("borde-montajes"), "tamiz.montajes", $("compilados"), "--montajes", "cqw", (x) => {
   const caja = $("compilados").getBoundingClientRect();
   return limitar((100 * (x - caja.left)) / caja.width, 5, 60);
-});
-deslizar($("borde-visor"), "tamiz.visor", $("doble"), "--vista-previa", "cqw", (x) => {
-  const caja = $("doble").getBoundingClientRect();
-  return limitar((100 * (caja.right - x - $("borde-visor").offsetWidth)) / caja.width, 5, 95);
 });

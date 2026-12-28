@@ -41,7 +41,7 @@ Otras órdenes:
 
 ## Qué dice de cada archivo
 
-Al lado de cada pista, televisor, tarjeta y vista previa hay un **símbolo por cada cosa en la que destaca** el archivo frente a su grupo. El dibujo dice de qué se trata, y el color, cómo:
+Al lado de cada pista, televisor y tarjeta hay un **símbolo por cada cosa en la que destaca** el archivo frente a su grupo. El dibujo dice de qué se trata, y el color, cómo:
 
 - **Verde**: es el que más tiene.
 - **Rojo**: es el que menos.
@@ -115,15 +115,33 @@ Las cajas y las salas están siempre ahí: no se crean ni se quitan.
 
 A la **caja de videos** y a la **caja de imágenes** llega solo todo lo que no es de ningún grupo. A la **caja mixta** solo llega lo que lleves tú, sea video o imagen. Las tres sirven para apartar archivos mientras decides. Si en un análisis posterior aparece una copia de algo que llegó solo, forma grupo con ella; lo que dejaste tú se queda.
 
-Todas las cajas se ven igual: una tarjeta por archivo y, a la derecha, el que hayas pulsado, que llena el marco él solo. Los videos se reproducen ahí mismo, y la cámara saca el fotograma que se está viendo. De cada uno se leen sus propias medidas, sin nota ni símbolos de comparación, y tampoco hay ojo porque no hay a quién apartar. Solo puede aparecer la película en ámbar, que lleva a la sala si alguna de sus partes está en un compilado. De una caja no se elimina nada: lleva antes el archivo a un grupo.
+Las cajas usan la misma [vista](#la-vista) que los grupos, pero de cada archivo se leen solo sus propias medidas: sin nota, sin símbolos de comparación y sin decir si coincide con otro. Tampoco hay ojo, porque no hay a quién apartar, y cada pista empieza en cero. Solo puede aparecer la película en ámbar, que lleva a la sala si alguna de sus partes está en un compilado. De una caja no se elimina nada: lleva antes el archivo a un grupo.
 
-La sala de **[Compilados](#compilados)** es un laboratorio: metes un video y ves si todas sus partes están ya en otros archivos.
+La sala de **[Compilados](#compilados)** es un laboratorio: metes un video y ves si todas sus partes están ya en otros archivos. Las salas son lo único con una vista propia.
+
+### La vista
+
+Todos los grupos y las cajas se ven igual, tengan videos, imágenes, las dos cosas o nada. La vista tiene tres secciones:
+
+| Sección | Qué enseña |
+|---|---|
+| **Tarjetas** | Una por archivo, con sus medidas |
+| **Televisores** | Los archivos en grande, a la vez |
+| **Pistas** | Cada archivo sobre una línea de tiempo común |
+
+Arriba, en el centro, hay una **cápsula** por sección, encendida si está a la vista:
+
+- **Arrástrala** hasta donde quieras la sección. Antes de soltar se ve el sitio que ocuparía: un lado de otra sección o, pegándote al borde, un lado entero de la vista. Si ya estaba, se cambia de sitio, y si la sueltas en el centro de otra, se intercambian. También puedes arrastrar la sección por su título.
+- **Púlsala** para abrir la sección donde estaba, o para cerrarla. También se cierra con su ✕. Siempre queda al menos una.
+- **Los bordes** entre secciones reparten el espacio; con doble clic, mitad y mitad.
+
+La disposición y el número de televisores se recuerdan, y son los mismos en todos los grupos y cajas.
 
 ### La lista de grupos
 
 Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a su caja, salvo que hayas editado o fijado el grupo.
 
-Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
+Con doble clic en un televisor o en una tarjeta, o con Enter en el archivo que se está mirando, se abre fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
 
 El **buscador** encuentra un grupo por lo que recuerdes de él: su número («162» lo pone el primero), un trozo de su nombre, aunque le falten tildes o tenga una errata, o el nombre de un archivo que contenga. Busca en todos los grupos mientras escribes, e Intro abre el primero. Si ha salido por un archivo, al abrir el grupo se va directo a él.
 
@@ -135,22 +153,23 @@ Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus s�
 
 Las medidas salen de comparar cada archivo con los compañeros que tenía al analizar. «Volver a evaluar», también en el circuito, las rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada. Como tiene que abrirlos, puede tardar.
 
-Los grupos de videos se ven como **pistas**: cada video es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Encima se ven todos los videos, y se reproducen a la vez. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Si falta el video completo, las partes que se solapan dibujan su recorrido.
+En las **pistas**, cada video de un grupo es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Si falta el video completo, las partes que se solapan dibujan su recorrido.
+
+Los **televisores** siguen a las pistas, y todos se reproducen a la vez. Si cierras las pistas, sale una barra sencilla en los propios televisores: cada video empieza entonces en su principio. Los botones son los mismos: uno reproduce y pausa, y el otro detiene y vuelve al principio.
 
 Una imagen que es un fotograma de un video va al **grupo de ese video**, aunque esté reducida, recortada o en espejo. Tiene su televisor, siempre encendido, y en su pista, una miniatura en el instante del que salió: al pulsarla, los videos van a ese punto y se pueden comparar.
 
 Los formatos que el navegador no sabe leer (HEVC, AVI, WMV, FLV, TS, GIF…) se convierten sobre la marcha con ffmpeg, que lleva los mismos decodificadores que VLC, y se señalan con «convertido». Solo cambia lo que se ve: el archivo y sus medidas son los originales. Lo convertido se guarda en `<dataset>/.tamiz/reproducibles`, hasta 2 GB, y puedes borrarlo cuando quieras.
 
-Los videos se reparten en páginas de 1, 2, 4, 6… hasta verlos todos. Arrastra uno sobre otro, o una pista sobre un televisor, y los dos videos se cambian el sitio aunque estén en páginas distintas; si arrastras varios, se colocan juntos a su lado (la colocación dura hasta recargar) y mueve la barra que los separa de las pistas para repartir el espacio. También se mueven la barra del panel izquierdo y la de la vista previa de imágenes; doble clic las devuelve a su sitio.
+De entrada se ven dos televisores. En la lista puedes elegir uno, cualquier número par o todos, y escribiéndolo vale cualquiera, hasta 36. Lo que no cabe se reparte en páginas, que se pasan con ‹ ›, con la rueda sobre los televisores o con las flechas del teclado.
 
-En los grupos de imágenes, cada tarjeta lleva su resolución, su detalle real y su nota. La vista previa está siempre a la derecha. El marco es fijo y todas se ven a la misma escala; cambia de una a otra con las flechas del teclado, pasando el ratón por las tarjetas o con la rueda sobre la imagen. Arrastra una tarjeta sobre otra para intercambiarlas y dejar juntas las que quieras comparar; esa colocación dura hasta recargar la página.
+Al pulsar una tarjeta o una pista, los televisores van a ese archivo. Si todo son imágenes, basta pasar el ratón por las tarjetas: con un solo televisor se comparan de un vistazo, y en un grupo todas se ven a la misma escala. Arrastra una tarjeta, una pista o un televisor sobre otra tarjeta u otro televisor y los dos archivos se cambian el sitio; si arrastras varios, se colocan juntos a su lado. Esa colocación dura hasta recargar la página, y no cambia el orden ni los números de las pistas.
 
-**La lupa**, el botón junto a la leyenda de las pistas, amplía tres veces lo que hay bajo el ratón, en todos los televisores a la vez y en el mismo punto de cada uno, también mientras se reproducen. Está además en los compilados y en la vista previa de imágenes. Se quita con el mismo botón.
+**La lupa**, el botón junto al título de los televisores, amplía tres veces lo que hay bajo el ratón, en todos los televisores a la vez y en el mismo punto de cada uno, también mientras se reproducen. Está además en los compilados. Se quita con el mismo botón.
 
 **Para acercar la imagen entera**, pellizca en el panel táctil, o usa Ctrl y la rueda, sobre lo que quieras acercar:
 
-- La vista previa de una imagen. El acercamiento se mantiene al pasar a otra, para comparar el mismo punto.
-- Los videos. Se acercan todos a la vez y al mismo sitio.
+- Los televisores. Se acercan todos a la vez y al mismo sitio, y en un grupo siguen así al pasar de página, para comparar el mismo punto.
 - La línea de tiempo, la de las pistas y la de los compilados.
 
 Una vez cerca, se recorre con dos dedos; las imágenes y los videos, también arrastrando. El botón «×2,5» de la esquina, o «Ver entera» en la línea, lo dejan como estaba. Con los videos acercados, para llevarte uno a otro grupo arrástralo por su pie.
@@ -219,7 +238,7 @@ Solo cambia el orden de la lista: no mueve nada. La primera vez mira todos los a
 
 ### Sacar un fotograma de un video
 
-A veces el video es la propia foto, con más calidad que la captura que alguien le hizo. La cámara de cada pista abre el fotograma que se está viendo, a su tamaño original. Puedes recortarlo arrastrando sobre él o guardarlo entero. Sale un PNG junto al video, que no cambia, y cae en la caja de imágenes ya medido, como un archivo más del dataset.
+A veces el video es la propia foto, con más calidad que la captura que alguien le hizo. La cámara de cada pista y de cada televisor abre el fotograma que se está viendo, a su tamaño original. Puedes recortarlo arrastrando sobre él o guardarlo entero. Sale un PNG junto al video, que no cambia, y cae en la caja de imágenes ya medido, como un archivo más del dataset.
 
 ### Compilados
 

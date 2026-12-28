@@ -14,6 +14,7 @@ export const TIPOS = {
 };
 export const contar = (n, tipo) => `${n} ${n === 1 ? TIPOS[tipo].uno : TIPOS[tipo].varios}`;
 export const tipoDe = (archivos) => (new Set(archivos.map((a) => a.tipo)).size === 1 ? archivos[0].tipo : "mixto");
+export const nombreCorto = (ruta) => ruta.slice(ruta.lastIndexOf("/") + 1);
 export const mb = (octetos) => `${(octetos / 1e6).toFixed(1)} MB`;
 
 export async function pedir(ruta, cuerpo) {
@@ -147,6 +148,13 @@ const SIMBOLOS = {
   lente: { nombre: "Lupa", trazo: "M6.800 1.200a5.600 5.600 0 1 0 3.300 10.100l3.300 3.300 1.400-1.400-3.300-3.300A5.600 5.600 0 0 0 6.800 1.200zm0 1.800a3.800 3.800 0 1 1 0 7.600 3.800 3.800 0 0 1 0-7.600z" },
   caja: { nombre: "Caja", trazo: "M1.500 2.300h13v3.500h-13zM2.500 6.900h11v6.800h-11zM6 8.400V10h4V8.400z" },
   sala: { nombre: "Sala", trazo: "M5.300 1.300h5.400v1.600H10v3.600l3.900 6.200c.700 1-.100 2.200-1.200 2.200H3.300c-1.100 0-1.900-1.200-1.200-2.200L6 6.500V2.900h-.700zM7.600 2.900v4L6.100 9.300h3.800L8.400 6.900v-4z" },
+  papelera: { nombre: "Papelera", trazo: "M6 1h4v1.400h4v1.700H2V2.400h4zM3.200 5.200h9.600L12 15H4zM6 6.900l.300 6.400h1.100l-.200-6.400zm2.800 0l-.200 6.400h1.100l.300-6.400z" },
+  tocar: { nombre: "Reproducir", trazo: "M3.500 1.800l10.500 6.200-10.500 6.200z" },
+  pausar: { nombre: "Pausar", trazo: "M3 2h3.600v12H3zM9.400 2H13v12H9.400z" },
+  parar: { nombre: "Detener", trazo: "M2.800 2.800h10.400v10.400H2.800z" },
+  tarjetas: { nombre: "Tarjetas", trazo: "M1.500 1.500h5.700v7.500H1.500zM8.800 1.500h5.700v7.500H8.800zM1.500 10.600h5.700v3.900H1.500zM8.800 10.600h5.700v3.900H8.800z" },
+  televisores: { nombre: "Televisores", trazo: "M1 2h14v9.500H1zm1.700 1.700v6.100h10.600V3.700zM5 12.700h6v1.600H5z" },
+  pistas: { nombre: "Pistas", trazo: "M1 2.300h9v2.800H1zM4 6.600h11v2.800H4zM2.500 10.900h7v2.800h-7z" },
   historial: { nombre: "Historial", trazo: "M8.600 2a6 6 0 0 0-5.700 4.100L1.300 5.200.900 10.200l4.600-2.100-1.200-.800a4.400 4.400 0 1 1 1 4.200l-1.200 1.200A6 6 0 1 0 8.600 2zM7.800 4.900h1.500v2.900l2 1.300-.800 1.300-2.700-1.800z" },
 };
 
@@ -185,6 +193,7 @@ export function crearImagen({ id, ruta, miniatura }) {
   const imagen = crear("img", { alt: ruta, draggable: false, src: `/medio/${id}` });
   imagen.onerror = () => {
     imagen.onerror = null;
+    imagen.dataset.fallo = "si";
     imagen.src = miniatura;
   };
   return imagen;

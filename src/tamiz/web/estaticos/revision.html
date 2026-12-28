@@ -49,51 +49,82 @@
 <div id="borde-panel" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
 <main>
   <header id="cabecera">
-    <h2 id="titulo">Elige un grupo</h2>
-    <span id="cuenta" class="datos"></span>
-    <button id="renombrar" hidden>Renombrar</button>
-    <button id="ver-historial" class="accion" hidden title="Historial: los cambios de este grupo, para volver a cualquiera"
-      aria-label="Historial de cambios de este grupo"></button>
-    <button id="limpiar" hidden title="Mueve lo seleccionado a la papelera del sistema. También con Supr">Mover a la papelera</button>
-    <span class="hueco-flexible"></span>
-    <span id="elegidos" class="datos" role="status"></span>
-    <button id="decisivos" role="switch" aria-checked="false" hidden
-      title="Oculta los símbolos que llevan dos archivos o más: en eso no se distinguen">Solo símbolos decisivos</button>
-    <form id="edicion" hidden>
-      <input id="nombre-grupo" maxlength="80" autocomplete="off" aria-label="Nombre del grupo">
-      <button>Guardar</button>
-      <button type="button" id="cancelar">Cancelar</button>
-    </form>
+    <div id="del-grupo">
+      <h2 id="titulo">Elige un grupo</h2>
+      <span id="cuenta" class="datos"></span>
+      <button id="renombrar" hidden>Renombrar</button>
+      <button id="ver-historial" class="accion" hidden title="Historial: los cambios de este grupo, para volver a cualquiera"
+        aria-label="Historial de cambios de este grupo"></button>
+      <button id="limpiar" hidden title="Mueve lo seleccionado a la papelera del sistema. También con Supr">Mover a la papelera</button>
+      <form id="edicion" hidden>
+        <input id="nombre-grupo" maxlength="80" autocomplete="off" aria-label="Nombre del grupo">
+        <button>Guardar</button>
+        <button type="button" id="cancelar">Cancelar</button>
+      </form>
+    </div>
+    <div id="capsulas" role="group" aria-label="Secciones de la vista" hidden></div>
+    <div id="de-la-comparacion">
+      <span id="elegidos" class="datos" role="status"></span>
+      <button id="decisivos" role="switch" aria-checked="false" hidden
+        title="Oculta los símbolos que llevan dos archivos o más: en eso no se distinguen">Solo símbolos decisivos</button>
+    </div>
   </header>
   <p id="vacio" hidden></p>
-  <section id="pistas" aria-label="Pistas del grupo" hidden>
-    <div id="monitores"><p id="sin-televisores" hidden>Todas las pistas están ocultas. Vuelven con su ojo.</p></div>
-    <div id="horizonte" class="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
-    <div id="mandos" class="mandos">
-      <button id="tocar">Reproducir</button>
-      <span id="reloj" class="reloj"></span>
-      <span class="leyenda"><i class="coincide"></i>coincide con otra pista</span>
-      <span class="leyenda"><i></i>solo en esa pista</span>
-      <button class="accion" data-lente aria-pressed="false" aria-label="Lupa"
-        title="Lupa: amplía lo que hay bajo el ratón en todos los televisores a la vez"></button>
-      <button id="ajustar-pistas" hidden title="Dejar de acercar la línea de tiempo">Ver entera</button>
-      <span id="paginas">
-        <label>Televisores <select id="por-pagina"></select></label>
-        <button id="previa" aria-label="Página anterior">‹</button>
-        <span id="pagina"></span>
-        <button id="siguiente" aria-label="Página siguiente">›</button>
-      </span>
-    </div>
-    <div id="recorrido">
-      <div id="linea">
-        <div id="regla"><div id="marcas" class="marcas"></div></div>
-        <div id="carriles"></div>
-        <div id="zona" role="slider" tabindex="0" aria-label="Posición en la línea de tiempo"
-          aria-valuemin="0"><div id="cursor"></div></div>
+  <div id="vista" hidden>
+    <section data-seccion="televisores" id="televisores" aria-label="Televisores">
+      <header class="mandos">
+        <h3 class="titulo-seccion" title="Arrastra para cambiar de sitio la sección">Televisores</h3>
+        <button class="accion" data-lente aria-pressed="false" aria-label="Lupa"
+          title="Lupa: amplía lo que hay bajo el ratón en todos los televisores a la vez"></button>
+        <span class="juntos">
+          <input id="cuantos" type="text" inputmode="numeric" maxlength="2" autocomplete="off"
+            aria-label="Televisores a la vez" title="Televisores a la vez: escribe cualquier número o elígelo en la lista"><button
+            id="ver-cuantos" class="accion" aria-label="Elegir cuántos televisores">▾</button>
+        </span>
+        <span id="paso-de-pagina" class="juntos">
+          <button id="previa" aria-label="Página anterior">‹</button>
+          <span id="pagina"></span>
+          <button id="siguiente" aria-label="Página siguiente">›</button>
+        </span>
+        <button class="accion cerrar-seccion" aria-label="Cerrar los televisores" title="Cerrar esta sección">✕</button>
+      </header>
+      <div id="monitores"><p id="sin-televisores" hidden>Todo está oculto. Vuelve con su ojo, en las tarjetas o en las pistas.</p></div>
+      <div id="mando" class="mandos">
+        <div id="regla-mando" role="slider" tabindex="0" aria-label="Posición en el video" aria-valuemin="0"><i></i></div>
       </div>
-    </div>
-    <div id="desplazador-pistas" class="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
-  </section>
+    </section>
+    <section data-seccion="tarjetas" id="fichas" aria-label="Tarjetas">
+      <header class="mandos">
+        <h3 class="titulo-seccion" title="Arrastra para cambiar de sitio la sección">Tarjetas</h3>
+        <button class="accion cerrar-seccion" aria-label="Cerrar las tarjetas" title="Cerrar esta sección">✕</button>
+      </header>
+      <div id="tarjetas"><div id="rejilla"></div><p id="sin-tarjetas" class="sin-nada">Sin tarjetas</p></div>
+    </section>
+    <section data-seccion="pistas" id="pistas" aria-label="Pistas">
+      <header class="mandos">
+        <h3 class="titulo-seccion" title="Arrastra para cambiar de sitio la sección">Pistas</h3>
+        <span id="botones-pistas" class="juntos"></span>
+        <span id="reloj" class="reloj"></span>
+        <span id="leyenda-pistas">
+          <span class="leyenda"><i class="coincide"></i>coincide con otra pista</span>
+          <span class="leyenda"><i></i>solo en esa pista</span>
+        </span>
+        <button id="ajustar-pistas" hidden title="Dejar de acercar la línea de tiempo">Ver entera</button>
+        <button class="accion cerrar-seccion" aria-label="Cerrar las pistas" title="Cerrar esta sección">✕</button>
+      </header>
+      <div id="recorrido">
+        <div id="linea">
+          <div id="regla"><div id="marcas" class="marcas"></div></div>
+          <div id="carriles"></div>
+          <div id="zona" role="slider" tabindex="0" aria-label="Posición en la línea de tiempo"
+            aria-valuemin="0"><div id="cursor"></div></div>
+        </div>
+        <p id="sin-pistas" class="sin-nada">Sin pistas</p>
+      </div>
+      <div id="desplazador-pistas" class="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
+    </section>
+    <div id="sitio-libre" hidden></div>
+  </div>
   <section id="compilados" aria-label="Sala de compilados" hidden>
     <div id="montajes"></div>
     <div id="borde-montajes" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
@@ -149,26 +180,6 @@
           <button id="recorte-cubiertas" class="accion" title="Seleccionar partes cubiertas"
             aria-label="Seleccionar partes cubiertas"></button>
         </span>
-      </div>
-    </div>
-  </section>
-  <section id="fichas" aria-label="Archivos en tarjetas" hidden>
-    <div id="doble">
-      <div id="tarjetas">
-        <div id="rejilla"></div>
-      </div>
-      <div id="borde-visor" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
-      <div id="visor" aria-label="Vista previa">
-        <div id="rotulo"><p id="nombre"></p><div id="simbolos"></div><button class="accion" data-lente
-          aria-pressed="false" aria-label="Lupa" title="Lupa: amplía lo que hay bajo el ratón"></button></div>
-        <p id="detalles" class="datos"></p>
-        <div id="marco"><div id="escenario"><div id="ampliable"></div><p id="sin-vista" hidden>Oculta. Vuelve con su ojo.</p></div></div>
-        <div id="proyector" class="mandos" hidden>
-          <button id="tocar-video">Reproducir</button>
-          <div id="regla-video" role="slider" tabindex="0" aria-label="Posición en el video" aria-valuemin="0"><i></i></div>
-          <span id="reloj-video" class="reloj"></span>
-          <span id="camara-video"></span>
-        </div>
       </div>
     </div>
   </section>

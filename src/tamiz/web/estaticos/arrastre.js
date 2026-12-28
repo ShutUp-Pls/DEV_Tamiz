@@ -89,6 +89,12 @@ export function seguirPuntero(inicio, { mover, soltar, umbral = UMBRAL_PX }) {
 
 const callar = (e) => e.stopPropagation();
 
+/* El navegador da un arrastre también por un clic, y nadie ha pulsado nada. */
+export function callarClic() {
+  window.addEventListener("click", callar, true);
+  setTimeout(() => window.removeEventListener("click", callar, true));
+}
+
 /* `trasladar(archivos, destino)` recibe el grupo donde se sueltan. `vecino(nodo, ids)` puede ofrecer
    otro destino bajo el cursor, y `intercambiar(vecino, ids)` lo atiende. Con `orden()`, los archivos
    tal como se ven, además se puede elegir con el ratón: entonces viajan todos los elegidos. */
@@ -122,9 +128,7 @@ export function arrastrable(nodo, archivo, trasladar, { orden, vecino = () => nu
           return;
         }
         if (ampliado) return;
-        // El navegador da el arrastre también por un clic, y nadie ha pulsado la tarjeta.
-        window.addEventListener("click", callar, true);
-        setTimeout(() => window.removeEventListener("click", callar, true));
+        callarClic();
         delete nodo.dataset.arrastre;
         const elegido = viaje.terminar(!cancelado);
         if (elegido?.dataset.destino) trasladar(archivos, elegido.dataset.destino);

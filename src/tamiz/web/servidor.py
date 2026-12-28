@@ -39,7 +39,7 @@ from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorMedio, ErrorOperacion, ErrorTamiz
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
-from tamiz.medios import VIDEO, leer_fotograma
+from tamiz.medios import leer_fotograma
 
 LADO_MINIATURA = 480
 MAX_TROZO = 1 << 20
@@ -185,7 +185,7 @@ def crear_app(
     ajustes = ajustes or Configuracion()
     app = Flask(__name__, static_folder=str(_ESTATICOS), static_url_path="/estaticos")
     anfitriones = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
-    # Los videos se piden por el otro nombre de este mismo servidor (véase `pistas.js`).
+    # Los videos se piden por el otro nombre de este mismo servidor (véase `reproductor.js`).
     medios = " ".join(sorted(f"http://{a}" for a in anfitriones))
     politica = (
         f"default-src 'self'; media-src blob: {medios}; connect-src 'self' {medios}; "
@@ -270,7 +270,7 @@ def crear_app(
             "carpeta": grupo.carpeta, "dentro": sum(g.padre == numero for g in todos.values()),
             "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
             "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
-            "pistas": trazado if grupo.compite and grupo.tipo in (VIDEO, grupos.MIXTO) else [],
+            "pistas": [] if grupo.de_compilados else trazado,
         })
 
     @app.post("/api/grupos")

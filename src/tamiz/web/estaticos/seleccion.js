@@ -28,7 +28,7 @@ export const enPanel = () => panel;
 
 /* `todos()` da los archivos del grupo abierto; `enLista()`, los que se ven uno debajo de otro, en ese
    orden, y `alExtender(archivo)` pone uno de ellos a la vista. `aviso(cuantos)` se llama con cada cambio.
-   Las flechas en la rejilla de imágenes son cosa del visor, que sabe cuántas columnas hay. */
+   Con las tarjetas a la vista, las flechas son cosa de `foco.js`, que sabe cuántas columnas hay. */
 export function iniciarSeleccion({ todos, enLista, alExtender, aviso }) {
   alCambiar = aviso;
   document.addEventListener("keydown", (e) => {

@@ -10,6 +10,25 @@ export const limitar = (x, minimo, maximo) => Math.min(maximo, Math.max(minimo, 
 /* Cuánto avanza el archivo por cada segundo de la línea en ese tramo. */
 export const ritmo = (x) => (x.hasta - x.desde) / (x.fin - x.inicio);
 
+/* A un archivo partido en `tramos`, cada uno con lo que ocupa en la línea y en el propio archivo: el que se
+   está viendo en el instante `t` de la línea o, si no es ninguno, el más cercano. */
+export function tramoEn(tramos, t) {
+  const lejos = (x) => Math.max(x.inicio - t, t - x.fin, 0);
+  return tramos.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+}
+
+/* Qué segundo del archivo corresponde al `t` de la línea. Fuera de sus tramos, el borde más cercano. */
+export function enElArchivo(tramos, t) {
+  const x = tramoEn(tramos, t);
+  return x.desde + (limitar(t, x.inicio, x.fin) - x.inicio) * ritmo(x);
+}
+
+/* Y al revés: dónde cae en la línea un segundo del archivo. */
+export function enLaLinea(tramos, t) {
+  const x = tramos.find(({ hasta }) => t <= hasta) ?? tramos.at(-1);
+  return x.inicio + (limitar(t, x.desde, x.hasta) - x.desde) / ritmo(x);
+}
+
 export function minutos(s, decimales = 1) {
   const redondo = Number(s.toFixed(decimales));
   const resto = (redondo % 60).toFixed(decimales).padStart(decimales ? 3 + decimales : 2, "0");

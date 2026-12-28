@@ -384,7 +384,7 @@ def asentar(
 
 
 def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[dict]:
-    """Lo que depende del grupo: las cifras de cada archivo y, si hay algún video, sus pistas.
+    """Lo que depende del sitio: las cifras de cada archivo y su pista.
 
     Los de `fuera` no se comparan. Si está desactualizado, es lo congelado, que ya los tuvo en cuenta.
     """
@@ -402,8 +402,8 @@ def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[
         trazado = [_completar(p, fichas[p["id"]]) for p in previas] + [
             _sin_comparar(f) for n, f in fichas.items() if n in llegados
         ]
-        # A un grupo de imágenes le puede haber llegado un video, y entonces todas llevan pista.
-        return trazado if grupo.tipo == IMAGEN else [_sin_colocar() | p for p in trazado]
+        # Las versiones anteriores no guardaban la pista en los grupos de imágenes.
+        return [_sin_colocar() | p for p in trazado]
     duraciones = {
         n: max(f.archivo.metadatos.duracion, 0.1)
         for n, f in fichas.items() if f.archivo.tipo == VIDEO
@@ -467,19 +467,17 @@ def congelar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> Non
 
 
 def _a_dict(archivo: int, cifras: Sequence[Cifra], pista: Pista | None = None) -> dict:
-    propio = {"id": archivo, "cifras": [asdict(c) for c in cifras]}
-    if pista is None:
-        return propio
-    return propio | {
+    colocada = _sin_colocar() if pista is None else {
         "espejo": pista.espejo, "alineada": pista.alineada,
         "tramos": [asdict(x) for x in pista.tramos], "coincide": pista.coincide,
     }
+    return {"id": archivo, "cifras": [asdict(c) for c in cifras]} | colocada
 
 
 def _sin_colocar() -> dict:
     """La pista de una imagen de la que no se sabe a qué instante corresponde."""
-    suelta = _a_dict(0, [], Pista(0, [Tramo(0.0, 0.0, 0.0, 0.0)], alineada=False))
-    return {k: v for k, v in suelta.items() if k not in ("id", "cifras")}
+    nada = asdict(Tramo(0.0, 0.0, 0.0, 0.0))
+    return {"espejo": False, "alineada": False, "tramos": [nada], "coincide": []}
 
 
 def _sin_comparar(ficha: Ficha) -> dict:
