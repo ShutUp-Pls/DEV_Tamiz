@@ -62,7 +62,7 @@ def _resumir(grupo: Grupo) -> dict:
         "grupo": grupo.numero, "nombre": grupo.nombre, "tipo": grupo.tipo,
         "portada": portada and _miniatura(portada.archivo), "archivos": len(grupo.fichas),
         "desactualizado": grupo.desactualizado, "fijado": grupo.fijado,
-        "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera,
+        "clase": grupo.clase, "admite": grupo.admite,
         "octetos": sum(f.archivo.tamano for f in grupo.fichas),
         # De los compilados, los que ya están enteros en otros archivos.
         "enteros": sum(f.falta == 0 for f in grupo.fichas),
@@ -78,11 +78,13 @@ def _usos(ficha: Ficha) -> list[dict]:
 
 def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
     a, m = ficha.archivo, ficha.medicion
+    # En una caja no se habla de los demás, tampoco de sus copias.
+    ajeno = grupo.es_caja and ficha.motivo.startswith("copia exacta de ")
     return {
         "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": a.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
         "duracion": a.metadatos.duracion, "fps": a.metadatos.fps, "codec": a.metadatos.codec,
-        "enEspera": grupo.en_espera, "usos": _usos(ficha), "motivo": ficha.motivo, "falta": ficha.falta,
+        "usos": _usos(ficha), "motivo": "" if ajeno else ficha.motivo, "falta": ficha.falta,
         "cifras": cifras, "rasgos": explicacion.rasgos(grupo, ficha),
         "medicion": {
             "puntaje": m.puntaje, "detalle": m.detalle, "superposicion": m.superposicion,
@@ -264,11 +266,11 @@ def crear_app(
         trazado = grupos.trazar(almacen, grupo, _apartados())
         cifras = {x["id"]: x["cifras"] for x in trazado}
         return jsonify({
-            "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "enEspera": grupo.en_espera,
+            "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "clase": grupo.clase,
             "carpeta": grupo.carpeta, "dentro": sum(g.padre == numero for g in todos.values()),
             "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
             "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
-            "pistas": trazado if grupo.tipo in (VIDEO, grupos.MIXTO) else [],
+            "pistas": trazado if grupo.compite and grupo.tipo in (VIDEO, grupos.MIXTO) else [],
         })
 
     @app.post("/api/grupos")

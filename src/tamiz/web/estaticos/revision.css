@@ -73,6 +73,12 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
   width: 72px; height: 48px; object-fit: cover; border-radius: 4px; background: var(--linea);
 }
 .hueco { border: 1px dashed var(--tenue); background: none; }
+/* Las cajas y las salas no se parecen a un grupo: una línea, y su dibujo en lugar de una portada. */
+.emblema { display: grid; width: 72px; height: 34px; border-radius: 4px; place-items: center; }
+.emblema svg { width: 20px; height: 20px; fill: currentcolor; }
+.caja .emblema { border: 1px solid var(--linea); background: var(--panel); color: var(--tenue); }
+.sala .emblema { background: color-mix(in srgb, var(--pendiente) 20%, var(--panel)); color: var(--pendiente); }
+:is(.caja, .sala) .abrir { padding-block: 4px; }
 /* El nombre tiene su propia línea: con los botones al lado, el tipo se lo comería. */
 .texto { display: flex; flex-wrap: wrap; gap: 1px 6px; align-items: center; }
 .texto .nombre { flex: 0 0 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -215,7 +221,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   background: var(--panel); color: var(--texto); font: inherit;
 }
 #vacio { padding: 24px; color: var(--tenue); }
-#imagenes { flex: 1; min-height: 0; container-type: size; }
+#fichas { flex: 1; min-height: 0; container-type: size; }
 /* El visor ocupa lo que pida la forma del grupo, sin dejar a las tarjetas sin sitio. */
 #doble {
   display: grid; height: 100%;
@@ -242,6 +248,10 @@ article { cursor: grab; }
 article:focus { outline: none; } /* La elegida ya se ve: es la que está en la vista previa. */
 article[data-arrastre="destino"] { outline: 3px dashed var(--foco); }
 article.a-la-vista { outline: 2px solid var(--foco); }
+.dura {
+  position: absolute; top: 126px; left: 6px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / 70%); color: #fff;
+  font-size: 12px; font-variant-numeric: tabular-nums; line-height: 18px; pointer-events: none;
+}
 article .cuerpo { display: grid; gap: 6px; padding: 12px; flex: 1; align-content: start; }
 /* Abajo a la derecha, con su propia franja: el texto nunca queda debajo. */
 article > .utilidad { position: absolute; right: 8px; bottom: 8px; }
@@ -794,7 +804,17 @@ button, select { font: inherit; }
 #ampliable { position: absolute; inset: 0; }
 .capa { position: absolute; inset: 0; margin: auto; opacity: 0; outline: 1px solid #a0a59f; }
 .capa.visible { opacity: 1; }
-.capa img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.capa :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* En una caja, el marco tiene la forma de lo que se ve, y los mandos quedan justo debajo. */
+.a-solas #marco { flex: 0 1 auto; width: 100%; aspect-ratio: var(--razon); }
+#proyector { flex: none; flex-wrap: nowrap; margin: 10px 0 0; }
+#proyector.sin-video { visibility: hidden; }
+#tocar-video { flex: none; min-width: 98px; }
+#camara-video .utilidad { display: grid; width: 30px; height: 30px; padding: 0; }
+#regla-video {
+  flex: 1; height: 22px; padding: 7px 0; background: var(--linea) content-box; cursor: pointer; touch-action: none;
+}
+#regla-video i { display: block; height: 100%; background: var(--foco); }
 @media (max-width: 760px) {
   body { grid-template: 36vh minmax(0, 1fr) / minmax(0, 1fr); }
   .borde { display: none; }

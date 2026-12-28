@@ -129,7 +129,7 @@ function carril(p) {
   if (Math.abs(velocidad - 1) > 0.02) rasgos.push(`va a ×${(1 / velocidad).toFixed(2)}`);
   if (p.espejo) rasgos.push("espejo");
   if (esImagen(p)) rasgos.push(p.alineada ? instanteDe(p) : SIN_SITUAR);
-  else if (!p.alineada && !p.archivo.enEspera) rasgos.push("sin alinear");
+  else if (!p.alineada) rasgos.push("sin alinear");
   if (corte) rasgos.push(ruta.slice(0, corte - 1));
   const cabeza = crear("div", { className: "cabeza" }, botonOjo(p.archivo, acciones.mirar),
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,

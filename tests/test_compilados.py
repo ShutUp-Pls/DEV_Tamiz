@@ -6,7 +6,7 @@ import pytest
 from conftest import cobertura, escena, fichas, guardar_video
 
 from tamiz import cli, grupos
-from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, Ficha
+from tamiz.almacen import CAJA_DE_IMAGENES, CAJA_DE_VIDEOS, COMPILADOS, Almacen, Ficha
 from tamiz.calidad import Medicion
 from tamiz.compilados import CUBIERTA, HUECO, VACIA, Fuente, elegir
 from tamiz.configuracion import Calidad
@@ -90,35 +90,38 @@ def test_solo_la_seccion_compilados_trata_a_un_video_como_tal(raiz: Path, indice
     assert [s.clase for s in cobertura(indice).secciones][:2] == [CUBIERTA, CUBIERTA]
 
 
-def test_en_espera_no_se_compite(indice: Almacen, raiz: Path):
+def test_en_una_caja_no_se_compara(indice: Almacen, raiz: Path):
     f = fichas(indice)
     for ruta in ("a_baja.mp4", "b.mp4"):
-        assert grupos.mover(indice, f[ruta].archivo.id, VIDEOS_EN_ESPERA) == VIDEOS_EN_ESPERA
-    espera = grupos.obtener(indice, VIDEOS_EN_ESPERA)
-    assert not espera.desactualizado
-    cifras = [c for p in grupos.trazar(indice, espera) for c in p["cifras"]]
+        assert grupos.mover(indice, f[ruta].archivo.id, CAJA_DE_VIDEOS) == CAJA_DE_VIDEOS
+    caja = grupos.obtener(indice, CAJA_DE_VIDEOS)
+    assert not caja.desactualizado
+    trazado = grupos.trazar(indice, caja)
+    cifras = [c for p in trazado for c in p["cifras"]]
     assert cifras and all(c["marca"] is None and not c["rango"] for c in cifras)
-    with pytest.raises(ErrorOperacion, match="en espera"):
-        grupos.limpiar(indice, VIDEOS_EN_ESPERA, [])
+    assert not any(p["alineada"] or p["coincide"] for p in trazado)
+    assert not {"nota", "limpieza", "encuadre", "propio"} & {c["clave"] for c in cifras}
+    with pytest.raises(ErrorOperacion, match="De una caja"):
+        grupos.limpiar(indice, CAJA_DE_VIDEOS, [])
     with pytest.raises(ErrorOperacion, match="solo admite imágenes"):
-        grupos.mover(indice, f["a.mp4"].archivo.id, IMAGENES_EN_ESPERA)
+        grupos.mover(indice, f["a.mp4"].archivo.id, CAJA_DE_IMAGENES)
     with pytest.raises(ErrorOperacion):
-        grupos.eliminar(indice, IMAGENES_EN_ESPERA)
-    # Lo que espera sigue cubriendo su parte del compilado, y el análisis no se lo lleva.
+        grupos.eliminar(indice, CAJA_DE_IMAGENES)
+    # Lo que está en una caja sigue cubriendo su parte del compilado, y el análisis no se lo lleva.
     assert [s.clase for s in cobertura(indice).secciones][:2] == [CUBIERTA, CUBIERTA]
     shutil.copy(raiz / "b.mp4", raiz / "b_nuevo.mp4")
     assert cli.principal(["analizar", str(raiz)]) == 0
     nuevas = fichas(indice)
-    assert nuevas["a_baja.mp4"].grupo == VIDEOS_EN_ESPERA, "alguien la llevó"
-    assert nuevas["a.mp4"].grupo > 0, "los grupos fijos no atraen a sus copias"
+    assert nuevas["a_baja.mp4"].grupo == CAJA_DE_VIDEOS, "alguien la llevó"
+    assert nuevas["a.mp4"].grupo > 0, "las cajas no atraen a sus copias"
     # B estaba ahí porque no era de ningún grupo. Ahora tiene una copia.
     assert nuevas["b.mp4"].grupo == nuevas["b_nuevo.mp4"].grupo > 0
 
 
-def test_lo_que_espera_no_forma_una_familia_al_exportar(dataset: Path, almacen: Almacen, tmp_path: Path):
+def test_una_caja_no_forma_una_familia_al_exportar(dataset: Path, almacen: Almacen, tmp_path: Path):
     f = fichas(almacen)
     for ruta in ("x/unico.mp4", "x/b.mp4"):
-        grupos.mover(almacen, f[ruta].archivo.id, VIDEOS_EN_ESPERA)
+        grupos.mover(almacen, f[ruta].archivo.id, CAJA_DE_VIDEOS)
     assert cli.principal(["exportar", str(dataset), str(tmp_path / "s.jsonl")]) == 0
     filas = [json.loads(x) for x in (tmp_path / "s.jsonl").read_text().splitlines()]
     familias = {x["ruta"]: x["familia"] for x in filas}
@@ -149,7 +152,7 @@ def test_la_web_traza_el_compilado(indice: Almacen):
     fuera = c["secciones"][1]["miniatura"].rsplit("/", 1)[0] + "/99999"
     assert cliente.get(fuera, base_url=BASE).status_code == 404
     calculo = cliente.get(f"/api/archivos/{c['id']}/calculo", base_url=BASE).json
-    assert calculo["frente"] is None and "Compilados" in calculo["avisos"][0]
+    assert calculo["frente"] is None and "sala de compilados" in calculo["avisos"][0]
     titulos = {a["clave"]: "".join(t for t, _ in a["resultado"]) for a in calculo["apartados"]}
     assert titulos["cobertura"].startswith("faltan") and "nota" not in titulos
 

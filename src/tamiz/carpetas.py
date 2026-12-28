@@ -57,7 +57,7 @@ def sacar(almacen: Almacen, numeros: Collection[int]) -> None:
 def ordenar(almacen: Almacen, movidos: Collection[int], orden: Sequence[int]) -> None:
     """Guarda el orden de la lista entera. Los que alguien ha movido conservan su número al analizar."""
     todos, _ = _elegir(almacen, movidos)
-    almacen.ordenar_grupos(n for n in dict.fromkeys(orden) if n in todos and not todos[n].por_defecto)
+    almacen.ordenar_grupos(n for n in dict.fromkeys(orden) if n in todos and not todos[n].permanente)
 
 
 def _elegir(almacen: Almacen, numeros: Collection[int]) -> tuple[dict[int, Grupo], list[int]]:
@@ -66,7 +66,7 @@ def _elegir(almacen: Almacen, numeros: Collection[int]) -> tuple[dict[int, Grupo
     if not pedidos or not pedidos <= todos.keys():
         raise ErrorOperacion("Alguno de esos grupos ya no existe. Recarga la página.")
     for numero in sorted(pedidos):
-        if todos[numero].por_defecto:
+        if todos[numero].permanente:
             nombre = todos[numero].nombre
             raise ErrorOperacion(f"«{nombre}» siempre está aparte: no se agrupa ni se mueve.")
     cimas = [n for n in sorted(pedidos) if not pedidos & set(ascendientes(todos, n))]

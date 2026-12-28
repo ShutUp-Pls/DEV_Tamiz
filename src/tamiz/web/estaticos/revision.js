@@ -1,7 +1,7 @@
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
-import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, dibujar, hayDialogo, intentar, mb, ocultarGlobo,
+import { $, alDobleClic, avisar, cifrasDeTarjeta, contar, crear, dibujar, hayDialogo, intentar, mb, ocultarGlobo,
   ordenar, pedir, pedirConAvance, recolocar, tipoDe } from "./comun.js";
 import { abrirSiHaceFalta, iniciarCircuito, repasar } from "./circuito.js";
 import { bloquear } from "./espera.js";
@@ -17,6 +17,7 @@ import { ofrecerDestinos } from "./recortes.js";
 import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, enPanel, estaElegido, iniciarSeleccion,
   losElegidos, recuadro, vaciar } from "./seleccion.js";
 import { contarSimbolos, insignias } from "./simbolos.js";
+import { minutos } from "./tiempo.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
   reordenarVisor } from "./visor.js";
 import "./barras.js";
@@ -26,7 +27,8 @@ const MUCHAS = 200;
 let abierto = null;
 let mostrados = [];
 let tipo = null;
-let enEspera = false;
+/* "grupo", "caja" o "sala": de eso depende qué se ve y qué se puede hacer. */
+let clase = "grupo";
 let carpeta = false;
 /* Cuántos grupos contiene. */
 let dentro = 0;
@@ -41,21 +43,23 @@ async function abrir(numero, mantener = false) {
   const respuesta = await pedir(`/api/grupos/${numero}${sinApartados()}`);
   if (abierto !== numero) return; // Se eligió otro mientras tanto.
   const { nombre, archivos, pistas, compilados } = respuesta;
-  ({ tipo, enEspera, carpeta, dentro } = respuesta);
+  ({ tipo, clase, carpeta, dentro } = respuesta);
   // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
   const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
   mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
-  contarSimbolos(mostrados);
+  // Fuera de un grupo no hay a quién parecerse, ni nadie a quien apartar para comparar a los demás.
+  contarSimbolos(clase === "grupo" ? mostrados : []);
+  if (clase === "caja") ponerEstado(mostrados, "visible");
   ocultarGlobo();
   const deVideo = pistas.length > 0;
   const deCompilados = compilados.length > 0;
-  const deImagen = !deVideo && !deCompilados && archivos.length > 0;
+  const enTarjetas = !deVideo && !deCompilados && archivos.length > 0;
   titular(nombre, archivos.length ? contar(archivos.length, tipo) : "");
   $("vacio").hidden = archivos.length > 0;
   $("vacio").textContent = invitacion();
-  $("imagenes").hidden = !deImagen;
+  $("fichas").hidden = !enTarjetas;
   const altura = mantener ? $("tarjetas").scrollTop : 0;
-  const tarjetas = deImagen ? mostrados.map(tarjeta) : [];
+  const tarjetas = enTarjetas ? mostrados.map(tarjeta) : [];
   $("rejilla").classList.toggle("muchas", tarjetas.length > MUCHAS);
   $("rejilla").replaceChildren(...tarjetas);
   $("tarjetas").scrollTop = altura;
@@ -65,19 +69,22 @@ async function abrir(numero, mantener = false) {
   else cerrarPistas();
   if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
   else cerrarCompilados();
-  if (deImagen) abrirVisor(mostrados, tarjetas, acciones);
+  if (enTarjetas) abrirVisor(mostrados, tarjetas, acciones, clase === "caja");
   else cerrarVisor();
   conservarElegidos(mostrados);
 }
 
 function invitacion() {
-  if (tipo === "compilado") {
-    return "Aquí llegan solos los compilados que reconoce el análisis. Si se le escapa alguno, arrástralo hasta este grupo.";
+  if (clase === "sala") {
+    return "Aquí llegan solos los compilados que reconoce el análisis. Si se le escapa alguno, arrástralo hasta esta sala para ver si todas sus partes están en otros archivos.";
   }
-  if (enEspera) {
-    const quienes = tipo === "video" ? "solos los videos que no son de ningún grupo y puedes apartar otros"
-      : "solas las imágenes que no son de ningún grupo y puedes apartar otras";
-    return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no se comparan ni van a la papelera.`;
+  if (clase === "caja") {
+    const quienes = {
+      video: "Aquí llegan solos los videos que no son de ningún grupo, y puedes dejar otros arrastrándolos.",
+      imagen: "Aquí llegan solas las imágenes que no son de ningún grupo, y puedes dejar otras arrastrándolas.",
+      mixto: "Arrastra hasta aquí los videos y las imágenes que quieras apartar.",
+    }[tipo];
+    return `${quienes} Cada archivo se mira a solas, sin compararse con los demás.`;
   }
   if (carpeta && dentro) {
     return `Esta carpeta no tiene archivos sueltos: solo ${dentro === 1 ? "el grupo que contiene" : `los ${dentro} grupos que contiene`}. Si arrastras archivos hasta su bloque, se verán y se compararán aquí, sin contar con los de esos grupos.`;
@@ -176,13 +183,14 @@ function tarjeta(a) {
   const nodo = reflejable(crear("article", { tabIndex: -1 },
     crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
     insignias(a, irAUso),
-    crear("div", { className: "controles" }, botonOjo(a, mirar), botonCalculo(a)),
+    crear("div", { className: "controles" }, ...(clase === "caja" ? [] : [botonOjo(a, mirar)]), botonCalculo(a)),
+    ...(a.tipo === "video" ? [crear("span", { className: "dura", textContent: `▶ ${minutos(a.duracion, 0)}` })] : []),
     botonParecidos(a, "Ordenar grupos"),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos cifras", textContent: cifrasDeImagen(a) }),
+      crear("span", { className: "datos cifras", textContent: cifrasDeTarjeta(a) }),
       crear("span", { className: "datos motivo", textContent: a.motivo }))), a);
-  nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
+  nodo.title = `Doble clic o Enter para ${a.tipo === "video" ? "abrirlo en tu reproductor" : "abrirla en tu visor de imágenes"}`;
   alDobleClic(nodo, () => abrirFuera(a));
   arrastrable(nodo, a, trasladar, {
     orden: () => mostrados,
@@ -222,7 +230,7 @@ function mirar(archivo) {
 let comparacion = 0;
 /* Lo que se ha apartado con el ojo no cuenta: cambia quién es el mayor y el menor de los que quedan. */
 async function compararDeNuevo() {
-  if (tipo === "compilado" || enEspera) return;
+  if (clase !== "grupo") return;
   comparacion += 1;
   const [numero, turno] = [abierto, comparacion];
   const { rehecho } = await pedir(`/api/grupos/${numero}/comparar`, {});
@@ -244,7 +252,7 @@ async function compararDeNuevo() {
   contarSimbolos(mostrados);
   for (const nodo of $("rejilla").children) {
     const archivo = mostrados.find((a) => a.id === Number(nodo.dataset.refleja));
-    nodo.querySelector(".cifras").textContent = cifrasDeImagen(archivo);
+    nodo.querySelector(".cifras").textContent = cifrasDeTarjeta(archivo);
     nodo.querySelector(".motivo").textContent = archivo.motivo;
     nodo.querySelector(".insignias").replaceWith(insignias(archivo, irAUso));
   }
@@ -258,11 +266,11 @@ function prepararLimpieza() {
   const elegidos = losElegidos();
   const octetos = elegidos.reduce((suma, a) => suma + a.tamano, 0);
   const editando = !$("edicion").hidden;
-  $("limpiar").hidden = !mostrados.length || enEspera || editando;
+  $("limpiar").hidden = !mostrados.length || clase === "caja" || editando;
   $("limpiar").disabled = !elegidos.length;
   $("limpiar").textContent = elegidos.length
     ? `Mover ${elegidos.length} a la papelera · ${mb(octetos)}` : "Mover a la papelera";
-  $("decisivos").hidden = !mostrados.length || enEspera || editando || tipo === "compilado";
+  $("decisivos").hidden = !mostrados.length || clase !== "grupo" || editando;
 }
 
 $("limpiar").onclick = () => intentar(async () => {
@@ -272,7 +280,7 @@ $("limpiar").onclick = () => intentar(async () => {
 
 /* Contenido del que no quedaría ninguna copia. */
 function loQueSePierde(archivos) {
-  if (tipo === "compilado") {
+  if (clase === "sala") {
     const incompletos = archivos.filter((a) => a.falta).length;
     return incompletos ? [`${incompletos === 1 ? "Un compilado tiene" : `${incompletos} compilados tienen`} partes que no están en ningún otro archivo.`] : [];
   }
@@ -303,7 +311,7 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   const archivos = losElegidos();
   if (enPanel() && !archivos.length) return;
-  if (enEspera) avisar("Los archivos en espera no se envían a la papelera: muévelos antes a otro grupo.");
+  if (clase === "caja") avisar("De una caja no se elimina nada: lleva antes los archivos a un grupo.");
   else if (!archivos.length) avisar("Selecciona antes lo que quieras enviar a la papelera.");
   else {
     intentar(async () => {
@@ -313,7 +321,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/* Quien se queda solo en un grupo sin editar pasa a estar en espera, y el grupo desaparece. */
+/* Quien se queda solo en un grupo sin editar pasa a su caja, y el grupo desaparece. */
 async function reabrir() {
   await abrir(abierto, true);
   if (!mostrados.length && !existe(abierto)) await abrirAlguno();

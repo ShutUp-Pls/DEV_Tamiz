@@ -94,7 +94,7 @@
     </div>
     <div id="desplazador-pistas" class="desplazador" tabindex="-1" aria-hidden="true" hidden><div></div></div>
   </section>
-  <section id="compilados" aria-label="Compilados del grupo" hidden>
+  <section id="compilados" aria-label="Sala de compilados" hidden>
     <div id="montajes"></div>
     <div id="borde-montajes" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
     <div id="montaje">
@@ -152,7 +152,7 @@
       </div>
     </div>
   </section>
-  <section id="imagenes" aria-label="Imágenes del grupo" hidden>
+  <section id="fichas" aria-label="Archivos en tarjetas" hidden>
     <div id="doble">
       <div id="tarjetas">
         <div id="rejilla"></div>
@@ -163,6 +163,12 @@
           aria-pressed="false" aria-label="Lupa" title="Lupa: amplía lo que hay bajo el ratón"></button></div>
         <p id="detalles" class="datos"></p>
         <div id="marco"><div id="escenario"><div id="ampliable"></div><p id="sin-vista" hidden>Oculta. Vuelve con su ojo.</p></div></div>
+        <div id="proyector" class="mandos" hidden>
+          <button id="tocar-video">Reproducir</button>
+          <div id="regla-video" role="slider" tabindex="0" aria-label="Posición en el video" aria-valuemin="0"><i></i></div>
+          <span id="reloj-video" class="reloj"></span>
+          <span id="camara-video"></span>
+        </div>
       </div>
     </div>
   </section>
@@ -210,7 +216,7 @@
     <button id="fotograma-entero">Encuadre entero</button>
     <span class="hueco-flexible"></span>
     <button id="fotograma-cancelar">Cancelar</button>
-    <button id="fotograma-guardar">Guardar en Imágenes en espera</button>
+    <button id="fotograma-guardar">Guardar en la caja de imágenes</button>
   </div>
 </dialog>
 <dialog id="partes" class="pregunta" aria-labelledby="partes-titulo">

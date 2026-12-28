@@ -1,13 +1,16 @@
-/* Visor de imágenes, siempre a la vista junto a las tarjetas.
+/* La vista previa, siempre a la vista junto a las tarjetas.
 
-   El marco mide lo que la más ancha por lo que la más alta y no cambia en todo el grupo. Todas
-   se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
-   la proporción y el encuadre. */
+   En un grupo de imágenes sirve para compararlas: el marco mide lo que la más ancha por lo que la más alta
+   y no cambia. Todas se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el
+   tamaño, la proporción y el encuadre.
 
-import { $, cifrasDeImagen, crear, hayDialogo } from "./comun.js";
+   En una caja no se compara nada: cada archivo, sea imagen o video, llena el marco él solo. */
+
+import { $, cifrasDeTarjeta, crear, hayDialogo } from "./comun.js";
 import { crearLente } from "./lente.js";
 import { crearLupa } from "./lupa.js";
 import { estaOculto, reflejable } from "./ojo.js";
+import { apagar, prepararProyector, proyectar } from "./proyector.js";
 import { enPanel, extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
 import { insignias } from "./simbolos.js";
 
@@ -18,27 +21,42 @@ const RECORRIDO_DE_RUEDA = 50;
 let capas = [];
 let vista = null;
 let rueda = 0;
+/* ¿Va cada uno por su cuenta? */
+let aSolas = false;
 let acciones = {};
 /* Se conserva al pasar de una imagen a otra: es como se compara un mismo detalle. */
 const lupa = crearLupa($("marco"), "#escenario");
-crearLente($("marco"), "#escenario", ".capa.visible:not([data-ojo=oculto]) > img:last-of-type");
+crearLente($("marco"), "#escenario", ".capa.visible:not([data-ojo=oculto]) > :last-child");
 
-/* `tarjetas` va en el mismo orden que `archivos`. Se ve una al pasar el ratón por su tarjeta, al
-   llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba.
-   De las acciones usa `abrirFuera` e `irAUso`. */
-export function abrirVisor(archivos, tarjetas, nuevasAcciones) {
+/* `tarjetas` va en el mismo orden que `archivos`. Se ve uno al pulsar su tarjeta, al llegar con las flechas
+   o con la rueda y, en los grupos, con solo pasar el ratón: en una caja, de camino a los mandos del video se
+   cambiaría a otro. Si es el mismo sitio tras un cambio, sigue el que estaba. De las acciones usa
+   `abrirFuera` e `irAUso`. */
+export function abrirVisor(archivos, tarjetas, nuevasAcciones, enCaja = false) {
   acciones = nuevasAcciones;
+  // El que ya se veía conserva su nodo: si es un video, sigue por donde iba.
+  const previa = enCaja && aSolas && vista?.nodo ? vista : null;
+  if (!enCaja) apagar();
+  aSolas = enCaja;
+  $("visor").classList.toggle("a-solas", aSolas);
+  prepararProyector(aSolas && archivos.some(esVideo));
   const ancho = Math.max(...archivos.map((a) => a.ancho));
   const alto = Math.max(...archivos.map((a) => a.alto));
   $("doble").style.setProperty("--razon", ancho / alto);
-  capas = archivos.map((a, i) => crearCapa(a, tarjetas[i], ancho, alto));
+  $("marco").style.removeProperty("--razon");
+  capas = archivos.map((a, i) => (aSolas ? crearCapa(a, tarjetas[i], a.ancho, a.alto)
+    : crearCapa(a, tarjetas[i], ancho, alto)));
+  const sigue = previa && capas.find((c) => c.archivo.id === previa.archivo.id && c.archivo.miniatura === previa.miniatura);
+  if (sigue) Object.assign(sigue, { nodo: previa.nodo, carga: previa.carga, fallo: previa.fallo });
+  else apagar();
   for (const c of capas) {
     c.tarjeta.onclick = () => mostrar(c);
     c.tarjeta.onpointerenter = (e) => {
-      if (seHaMovido(e) && !document.body.dataset.rodeando) mostrar(c);
+      if (!aSolas && seHaMovido(e) && !document.body.dataset.rodeando) mostrar(c);
     };
   }
-  $("ampliable").replaceChildren();
+  // Sin sacarlo de la página ni un momento: un video se detendría.
+  for (const nodo of [...$("ampliable").children]) if (nodo !== sigue?.nodo) nodo.remove();
   rueda = 0;
   if (!capas.some((c) => c.archivo.id === vista?.archivo.id)) lupa.restablecer();
   mostrar(capas.find((c) => c.archivo.id === vista?.archivo.id) ?? capas[0]);
@@ -57,16 +75,19 @@ export function reordenarVisor(archivos, elegido) {
 }
 
 export function cerrarVisor() {
+  apagar();
   capas = [];
   vista = null;
   lupa.restablecer();
   $("ampliable").replaceChildren();
 }
 
-/* El nodo se crea la primera vez que hace falta: en espera puede haber miles. */
+/* El nodo se crea la primera vez que hace falta: en una caja puede haber miles. */
 function crearCapa(archivo, tarjeta, ancho, alto) {
-  return { archivo, tarjeta, ancho, alto, nodo: null, carga: null, fallo: false };
+  return { archivo, tarjeta, ancho, alto, miniatura: archivo.miniatura, nodo: null, carga: null, fallo: false };
 }
+
+const esVideo = ({ tipo }) => tipo === "video";
 
 function montar(capa) {
   if (capa.nodo) return;
@@ -82,6 +103,7 @@ function montar(capa) {
 
 function cargar(capa) {
   montar(capa);
+  if (esVideo(capa.archivo)) return null;
   capa.carga ??= (async () => {
     const original = crear("img", { src: `/medio/${capa.archivo.id}`, alt: capa.archivo.ruta, draggable: false });
     try {
@@ -96,7 +118,7 @@ function cargar(capa) {
 }
 
 async function precargar(estas) {
-  const cola = estas.slice(0, PRECARGA_MAXIMA);
+  const cola = estas.filter((c) => !esVideo(c.archivo)).slice(0, PRECARGA_MAXIMA);
   const obrero = async () => {
     // Si se abre otro grupo, se deja de pedir.
     while (cola.length && capas === estas) await cargar(cola.shift());
@@ -105,11 +127,22 @@ async function precargar(estas) {
 }
 
 function mostrar(capa) {
+  if (aSolas) {
+    // Acercar un mismo punto solo sirve para comparar.
+    if (vista && vista.archivo.id !== capa.archivo.id) lupa.restablecer();
+    $("marco").style.setProperty("--razon", capa.ancho / capa.alto || 1);
+  }
   vista?.nodo.classList.remove("visible");
   vista?.tarjeta.classList.remove("a-la-vista");
   vista = capa;
   cargar(capa);
   capa.nodo.classList.add("visible");
+  if (esVideo(capa.archivo)) {
+    proyectar(capa.archivo, capa.nodo, () => {
+      capa.fallo = true;
+      if (vista === capa) rotular();
+    });
+  } else apagar();
   capa.tarjeta.classList.add("a-la-vista");
   rotular();
 }
@@ -132,8 +165,9 @@ function rotular() {
   $("nombre").textContent = `${capas.indexOf(vista) + 1}/${capas.length} · ${archivo.ruta}`;
   $("nombre").title = archivo.ruta;
   $("simbolos").replaceChildren(insignias(archivo, acciones.irAUso));
-  $("detalles").textContent = cifrasDeImagen(archivo)
-    + (fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
+  $("detalles").textContent = cifrasDeTarjeta(archivo)
+    + (!fallo ? "" : esVideo(archivo) ? " · no se ha podido leer este video: se muestra la miniatura"
+      : " · el navegador no abre este formato: se muestra la miniatura");
   $("sin-vista").hidden = !estaOculto(archivo);
 }
 
@@ -174,7 +208,7 @@ function vecina(tecla, desde) {
 document.addEventListener("keydown", (e) => {
   if (!vista || e.ctrlKey || e.altKey || e.metaKey || document.body.dataset.arrastrando || hayDialogo()) return;
   // Donde las flechas ya sirven para algo, se quedan.
-  if (e.target.closest?.("select, input:not([type=checkbox]), #calculo")) return;
+  if (e.target.closest?.("select, input:not([type=checkbox]), [role=slider], #calculo")) return;
   if (e.key === "Enter") {
     if (e.repeat || e.shiftKey || e.target.closest?.("button")) return;
     e.preventDefault();

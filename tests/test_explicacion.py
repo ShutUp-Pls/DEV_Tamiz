@@ -101,7 +101,7 @@ def test_explica_imagenes_y_archivos_sin_copias(almacen: Almacen):
     assert "foto.jpg" in partes_de("x/foto.png", almacen)["Copia exacta"]["lineas"][0]
     partes, avisos = apartados(almacen, "x/unico.mp4")
     assert list(partes) == ["Resolución", "Fotogramas", "Bitrate", "Duración"]
-    assert "no se compara" in avisos[0] and "tienen copias" in avisos[1], "está en espera"
+    assert "no se compara" in avisos[0] and "tienen copias" in avisos[1], "está en una caja"
 
 
 def test_avisa_de_lo_que_falta(almacen: Almacen):

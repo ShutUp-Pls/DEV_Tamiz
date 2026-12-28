@@ -10,7 +10,7 @@ import pytest
 from conftest import fichas
 
 from tamiz import carpetas, cli, clips, disco, grupos, historial, papelera
-from tamiz.almacen import COMPILADOS, VIDEOS_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_VIDEOS, COMPILADOS, Almacen
 from tamiz.configuracion import DIRECTORIO_TRABAJO, Configuracion
 from tamiz.errores import ErrorOperacion
 from tamiz.web.servidor import crear_app
@@ -109,7 +109,7 @@ def test_un_grupo_vuelve_atras_sin_tocar_los_demas(almacen: Almacen):
     nuevo = llevar(almacen, None, "tiktok/video.mp4")
     ajenos = [p for p in historial.planear(almacen, a, 0)[0] if a not in p.grupos]
     assert not ajenos
-    llevar(almacen, VIDEOS_EN_ESPERA, "tiktok/video.mp4")
+    llevar(almacen, CAJA_DE_VIDEOS, "tiktok/video.mp4")
     ajenos = [p for p in historial.planear(almacen, a, 0)[0] if a not in p.grupos]
     assert len(ajenos) == 1 and nuevo in ajenos[0].grupos
 
@@ -292,14 +292,14 @@ def test_desde_la_web(dataset: Path, almacen: Almacen):
     enviar(f"/api/grupos/{a}/renombrar", nombre=" La  playa ")
     trozo = f["x/fragmento.mp4"].archivo.id
     enviar("/api/mover", archivos=[trozo], grupo=b)
-    enviar("/api/mover", archivos=[trozo], grupo=VIDEOS_EN_ESPERA)
+    enviar("/api/mover", archivos=[trozo], grupo=CAJA_DE_VIDEOS)
     assert pasos(a) == [
         (f"Llevar «fragmento.mp4» a «Grupo {b}»", False), (f"Llamar «La playa» a «Grupo {a}»", False),
         ("Mover «marca.mp4» a la papelera", False),
     ]
     # Volver al principio arrastra lo que se hizo después en otro grupo: se avisa antes.
     r = enviar("/api/historial", grupo=a, hasta=0).json
-    assert r == {"ajenos": ["Llevar «fragmento.mp4» a «Videos en espera»"]}
+    assert r == {"ajenos": ["Llevar «fragmento.mp4» a «Caja de videos»"]}
     assert not any(deshecho for _, deshecho in pasos(a))
     r = enviar("/api/historial", grupo=a, hasta=0, confirmado=True).json
     assert len(r["pasos"]) == 4 and r["grupo"] == a and not r["fallos"]

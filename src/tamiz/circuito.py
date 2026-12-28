@@ -488,7 +488,7 @@ class Circuito:
     def _mirar_revision(self, piezas: dict[str, Pieza]) -> None:
         todos = grupos.todos(self._almacen)
         archivos = sum(len(g.fichas) for g in todos.values())
-        propios = [g for g in todos.values() if not g.por_defecto and g.fichas]
+        propios = [g for g in todos.values() if not g.permanente and g.fichas]
         carpetas = sum(g.carpeta for g in todos.values())
         en_disco = disco.aplicadas(self._almacen)
         piezas[DISCO].palanca = {"puesta": en_disco, "disponible": True}

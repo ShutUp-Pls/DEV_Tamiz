@@ -10,7 +10,7 @@ import pytest
 from conftest import cobertura, fichas
 
 from tamiz import cli, clips, grupos
-from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_IMAGENES, CAJA_DE_VIDEOS, COMPILADOS, Almacen
 from tamiz.compilados import CUBIERTA, HUECO
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorOperacion
@@ -28,10 +28,10 @@ def recortar(almacen: Almacen, destino, *intervalos, de="suma.mp4"):
 def test_un_clip_del_hueco_deja_entero_el_compilado(raiz: Path, indice: Almacen):
     (hueco,) = [s for s in cobertura(indice).secciones if s.clase == HUECO]
     original = fichas(indice)["suma.mp4"].archivo
-    numero, (ruta,) = recortar(indice, VIDEOS_EN_ESPERA, (hueco.inicio, hueco.fin))
+    numero, (ruta,) = recortar(indice, CAJA_DE_VIDEOS, (hueco.inicio, hueco.fin))
     f = fichas(indice)
     clip = f[ruta]
-    assert numero == clip.grupo == VIDEOS_EN_ESPERA and ruta.startswith("suma_clip_00m12s0")
+    assert numero == clip.grupo == CAJA_DE_VIDEOS and ruta.startswith("suma_clip_00m12s0")
     assert clip.archivo.metadatos.duracion == pytest.approx(hueco.fin - hueco.inicio, abs=0.1)
     assert clip.motivo.startswith("recortado de suma.mp4") and clip.medicion.pixeles
     assert cobertura(indice).completo and f["suma.mp4"].falta == 0
@@ -42,7 +42,7 @@ def test_un_clip_del_hueco_deja_entero_el_compilado(raiz: Path, indice: Almacen)
     assert (estado.st_size, estado.st_mtime_ns) == (original.tamano, original.mtime_ns)
     # El análisis siguiente lo respeta y llega a lo mismo por su cuenta.
     assert cli.principal(["analizar", str(raiz)]) == 0
-    assert fichas(indice)[ruta].grupo == VIDEOS_EN_ESPERA and cobertura(indice).completo
+    assert fichas(indice)[ruta].grupo == CAJA_DE_VIDEOS and cobertura(indice).completo
 
 
 def test_un_clip_se_coloca_junto_a_las_copias_del_grupo(indice: Almacen):
@@ -72,7 +72,7 @@ def test_un_clip_puede_ir_a_compilados_o_a_un_grupo_nuevo(indice: Almacen):
 def quitar(almacen: Almacen, *intervalos, de="suma.mp4") -> str:
     archivo = fichas(almacen)[de].archivo
     return clips.montar(
-        almacen, AJUSTES, archivo, intervalos, True, VIDEOS_EN_ESPERA, contextlib.nullcontext()
+        almacen, AJUSTES, archivo, intervalos, True, CAJA_DE_VIDEOS, contextlib.nullcontext()
     )[1]
 
 
@@ -84,7 +84,7 @@ def test_al_quitar_lo_cubierto_queda_solo_lo_que_no_tiene_nadie(raiz: Path, indi
     ruta = quitar(indice, (2, hueco.inicio), (0, 3))
     resto = fichas(indice)[ruta]
     assert ruta == "suma_sin_00m00s0-00m12s0.mp4", "los que se pisan son uno"
-    assert resto.grupo == VIDEOS_EN_ESPERA and "sin 0:00.0 a 0:12.0" in resto.motivo
+    assert resto.grupo == CAJA_DE_VIDEOS and "sin 0:00.0 a 0:12.0" in resto.motivo
     assert resto.archivo.metadatos.duracion == pytest.approx(original.metadatos.duracion - 12, abs=0.1)
     assert [u.compilado for u in resto.usos] == [original.id]
     assert cobertura(indice).completo, "entre los grupos y lo que queda está todo"
@@ -186,18 +186,18 @@ def sacar(almacen: Almacen, segundo: float, zona=None, de="suma.mp4") -> str:
     return clips.extraer_fotograma(almacen, AJUSTES, archivo, segundo, zona, contextlib.nullcontext())
 
 
-def test_un_fotograma_se_queda_en_imagenes_en_espera(raiz: Path, indice: Almacen):
+def test_un_fotograma_se_queda_en_la_caja_de_imagenes(raiz: Path, indice: Almacen):
     f = fichas(indice)
     suma = f["suma.mp4"].archivo
     ruta = sacar(indice, 2.0)
     foto = fichas(indice)[ruta]
-    assert ruta == "suma_fotograma_00m02s0.png" and foto.grupo == IMAGENES_EN_ESPERA
+    assert ruta == "suma_fotograma_00m02s0.png" and foto.grupo == CAJA_DE_IMAGENES
     assert foto.motivo.startswith("recortado de suma.mp4") and foto.medicion.pixeles
     meta = foto.archivo.metadatos
     assert (meta.ancho, meta.alto) == (suma.metadatos.ancho, suma.metadatos.alto)
     # Es, píxel a píxel, lo que enseña el video en ese instante.
     guardada = cv2.imread(str(raiz / ruta))
-    (cifras,) = [x["cifras"] for x in grupos.trazar(indice, grupos.obtener(indice, IMAGENES_EN_ESPERA))
+    (cifras,) = [x["cifras"] for x in grupos.trazar(indice, grupos.obtener(indice, CAJA_DE_IMAGENES))
                  if x["id"] == foto.archivo.id]
     assert "detalle" in (claves := {c["clave"] for c in cifras}) and "nota" not in claves
     assert np.array_equal(guardada, clips.ver_fotograma(indice, suma, 2.0))
@@ -205,7 +205,7 @@ def test_un_fotograma_se_queda_en_imagenes_en_espera(raiz: Path, indice: Almacen
     instantes = {(r.b if r.a == foto.archivo.id else r.a): r for r in indice.relaciones(foto.archivo.id)}
     assert {suma.id, f["a.mp4"].archivo.id} <= set(instantes)
     assert cli.principal(["analizar", str(raiz)]) == 0
-    assert fichas(indice)[ruta].grupo == IMAGENES_EN_ESPERA
+    assert fichas(indice)[ruta].grupo == CAJA_DE_IMAGENES
 
 
 def test_el_fotograma_se_puede_recortar(raiz: Path, indice: Almacen):
@@ -234,11 +234,11 @@ def test_lo_que_no_se_puede_recortar(raiz: Path, indice: Almacen):
     antes = sorted(p.name for p in raiz.iterdir())
     for malo in ((5, 5.1), (3, 2), (-1, 4), (10, 99), (float("nan"), 3)):
         with pytest.raises(ErrorOperacion, match="al menos"):
-            recortar(indice, VIDEOS_EN_ESPERA, malo)
+            recortar(indice, CAJA_DE_VIDEOS, malo)
     with pytest.raises(ErrorOperacion, match="imágenes"):
-        recortar(indice, IMAGENES_EN_ESPERA, (0, 3))
+        recortar(indice, CAJA_DE_IMAGENES, (0, 3))
     with pytest.raises(ErrorOperacion):
-        recortar(indice, VIDEOS_EN_ESPERA)
+        recortar(indice, CAJA_DE_VIDEOS)
     assert sorted(p.name for p in raiz.iterdir()) == antes
 
 
@@ -247,7 +247,7 @@ def test_el_clip_conserva_el_sonido(raiz: Path, indice: Almacen):
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(raiz / "b.mp4"), "-f", "lavfi", "-i", "sine",
                     "-shortest", "-c:v", "copy", "-c:a", "aac", str(sonoro)], check=True)
     assert cli.principal(["analizar", str(raiz)]) == 0
-    _, (ruta,) = recortar(indice, VIDEOS_EN_ESPERA, (1, 4), de="sonoro.mp4")
+    _, (ruta,) = recortar(indice, CAJA_DE_VIDEOS, (1, 4), de="sonoro.mp4")
     orden = ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
              str(raiz / ruta)]
     assert subprocess.run(orden, capture_output=True, text=True).stdout.split() == ["video", "audio"]
@@ -285,10 +285,10 @@ def test_la_web_recorta_y_coteja(indice: Almacen, papelera: Path):
     grupo = cliente.get(f"/api/grupos/{hecho['grupo']}", base_url=BASE).json
     assert all(x["motivo"].startswith("recortado de suma.mp4") for x in grupo["archivos"])
     assert all(x["usos"][0]["compilado"] == suma for x in grupo["archivos"])
-    sin = cuerpo | {"montar": "quitar", "grupo": VIDEOS_EN_ESPERA}
+    sin = cuerpo | {"montar": "quitar", "grupo": CAJA_DE_VIDEOS}
     r = cliente.post("/api/clips", json=sin, base_url=BASE, headers={"Origin": BASE})
     hecho = json.loads(r.text.splitlines()[-1])["hecho"]
-    assert hecho["grupo"] == VIDEOS_EN_ESPERA and len(hecho["rutas"]) == 1
+    assert hecho["grupo"] == CAJA_DE_VIDEOS and len(hecho["rutas"]) == 1
     solo = cuerpo | {"montar": "dejar", "sustituir": True}
     r = cliente.post("/api/clips", json=solo, base_url=BASE, headers={"Origin": BASE})
     assert json.loads(r.text.splitlines()[-1])["hecho"] == {"grupo": COMPILADOS, "rutas": ["suma.mp4"]}
@@ -315,7 +315,7 @@ def test_la_web_ensena_y_guarda_un_fotograma(raiz: Path, indice: Almacen):
     assert cliente.post("/api/fotogramas", json=cuerpo, base_url=BASE).status_code == 403
     r = cliente.post("/api/fotogramas", json=cuerpo, base_url=BASE, headers={"Origin": BASE})
     assert (raiz / r.json["ruta"]).is_file()
-    espera = cliente.get(f"/api/grupos/{IMAGENES_EN_ESPERA}", base_url=BASE).json
+    espera = cliente.get(f"/api/grupos/{CAJA_DE_IMAGENES}", base_url=BASE).json
     assert r.json["ruta"] in [a["ruta"] for a in espera["archivos"]]
 
 
@@ -323,9 +323,9 @@ def test_varios_van_juntos_o_no_va_ninguno(dataset: Path, almacen: Almacen):
     f = fichas(almacen)
     a, b, foto = (f[r].archivo.id for r in ("ig/video.mp4", "x/b.mp4", "foto.jpg"))
     with pytest.raises(ErrorOperacion, match="solo admite"):
-        grupos.mover_varios(almacen, [a, foto], VIDEOS_EN_ESPERA)
+        grupos.mover_varios(almacen, [a, foto], CAJA_DE_VIDEOS)
     with pytest.raises(ErrorOperacion):
-        grupos.mover_varios(almacen, [a, 99999], VIDEOS_EN_ESPERA)
+        grupos.mover_varios(almacen, [a, 99999], CAJA_DE_VIDEOS)
     assert fichas(almacen)["ig/video.mp4"].grupo == f["ig/video.mp4"].grupo
     nuevo = grupos.mover_varios(almacen, [a, b], None)
     assert {x.archivo.id for x in grupos.obtener(almacen, nuevo).fichas} == {a, b}

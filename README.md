@@ -101,9 +101,27 @@ Al apartar uno, los símbolos y los colores pasan a hablar de los que quedan. As
 
 Es solo una forma de mirar: no mueve nada, y al recargar la página todo vuelve a ser visible.
 
+### Grupos, cajas y salas
+
+El panel izquierdo tiene tres clases de sitios:
+
+| | Qué pasa dentro | Cuáles hay |
+|---|---|---|
+| **Grupo** | Los archivos se miden unos frente a otros. Lo que entra o sale cambia la comparación | Los que encuentra el análisis y los que crees tú |
+| **Caja** | Nada: cada archivo está a solas. Es un lugar de paso | De videos, de imágenes y mixta |
+| **Sala** | Lo que haga esa sala, con una vista hecha para eso | Compilados |
+
+Las cajas y las salas están siempre ahí: no se crean ni se quitan.
+
+A la **caja de videos** y a la **caja de imágenes** llega solo todo lo que no es de ningún grupo. A la **caja mixta** solo llega lo que lleves tú, sea video o imagen. Las tres sirven para apartar archivos mientras decides. Si en un análisis posterior aparece una copia de algo que llegó solo, forma grupo con ella; lo que dejaste tú se queda.
+
+Todas las cajas se ven igual: una tarjeta por archivo y, a la derecha, el que hayas pulsado, que llena el marco él solo. Los videos se reproducen ahí mismo, y la cámara saca el fotograma que se está viendo. De cada uno se leen sus propias medidas, sin nota ni símbolos de comparación, y tampoco hay ojo porque no hay a quién apartar. Solo puede aparecer la película en ámbar, que lleva a la sala si alguna de sus partes está en un compilado. De una caja no se elimina nada: lleva antes el archivo a un grupo.
+
+La sala de **[Compilados](#compilados)** es un laboratorio: metes un video y ves si todas sus partes están ya en otros archivos.
+
 ### La lista de grupos
 
-Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a estar en espera, salvo que hayas editado o fijado el grupo.
+Si restauras un archivo desde la papelera del sistema, vuelve a su grupo al recargar. Un grupo que has limpiado sigue en la lista aunque le quede un solo archivo, para poder reunirlo con otros. Si se queda solo sin que lo limpies tú, porque sus copias han desaparecido, el archivo pasa a su caja, salvo que hayas editado o fijado el grupo.
 
 Con doble clic en un televisor o en una tarjeta, o con Enter en la imagen elegida, se abre el archivo fuera del navegador: los videos en VLC si está instalado, y lo demás en la aplicación predeterminada del sistema.
 
@@ -111,13 +129,11 @@ El **buscador** encuentra un grupo por lo que recuerdes de él: su número («16
 
 La lista se puede limitar a los grupos de solo videos, de solo imágenes o con las dos cosas, y ordenar por número, nombre, archivos o por lo que ocupan. Mientras buscas u ordenas por parecido, el orden dice «Por coincidencia» o «Por parecido»; elige cualquiera para volver a la lista normal. La chincheta de cada grupo lo fija arriba, siempre a la vista, sea cual sea el filtro; puedes fijar los que quieras.
 
-También puedes crear grupos, renombrarlos y mover archivos entre ellos. En un grupo caben videos e imágenes juntos; solo los tres que existen siempre son de un tipo. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Mayús y las flechas para ir ampliando o encogiendo la selección, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados.
+También puedes crear grupos, renombrarlos y mover archivos entre ellos. En un grupo caben videos e imágenes juntos. Uno nuevo aparece arriba hasta que le pones nombre y entonces pasa a su sitio en la lista. Para mover algo, arrastra una tarjeta, un televisor o el nombre de una pista hasta el grupo, en el panel izquierdo. Para mover **varios a la vez**, selecciónalos como en el escritorio y arrastra cualquiera de ellos: clic para uno, Ctrl para sumar o quitar, Mayús para llegar hasta otro, Mayús y las flechas para ir ampliando o encogiendo la selección, Ctrl+A para todos, Esc para ninguno, o arrastra desde un hueco o el margen para rodearlos. Vale en televisores, pistas, tarjetas y compilados.
 
 Al mover o limpiar algo, los grupos afectados quedan **desactualizados**: sus símbolos, sus pistas y su nota siguen como estaban hasta que ejecutes «Cifras y pistas» en [el circuito](#el-circuito) o uses un ojo en ellos. Los grupos que edites o fijes se respetan en los análisis siguientes.
 
 Las medidas salen de comparar cada archivo con los compañeros que tenía al analizar. «Volver a evaluar», también en el circuito, las rehace con los grupos tal como están ahora: vuelve a comparar los archivos de cada grupo que ha cambiado, sin mover nada. Como tiene que abrirlos, puede tardar.
-
-Hay tres grupos que existen siempre. A **Videos en espera** e **Imágenes en espera** llega solo todo lo que no es de ningún grupo, y también sirven para apartar archivos mientras decides: se ven sus medidas, pero no se comparan y no se limpian. Si en un análisis posterior aparece una copia de algo que llegó solo, forma grupo con ella; lo que apartaste tú se queda. El tercero es **Compilados**.
 
 Los grupos de videos se ven como **pistas**: cada video es una barra fija en una línea de tiempo común, colocada donde coincide su contenido. Encima se ven todos los videos, y se reproducen a la vez. Lo relleno coincide con otra pista en ese momento; lo rayado solo está en esa. Si falta el video completo, las partes que se solapan dibujan su recorrido.
 
@@ -174,7 +190,7 @@ Un grupo es un contenido repetido. Cuando ya has decidido con qué te quedas, pu
 
 Al pulsar un bloque se elige todo lo que contiene y se abre la carpeta. Puede tener también **archivos propios**: arrástralos hasta su bloque. Se ven, se comparan y se limpian como los de cualquier grupo, sin contar con los de los grupos que contiene. Si no tiene ninguno, la vista está vacía.
 
-Los tres grupos por defecto siempre están aparte: ni se agrupan ni se mueven.
+Las cajas y las salas siempre están aparte: ni se reúnen ni se mueven.
 
 #### Crearlas en el disco
 
@@ -186,7 +202,7 @@ Nunca se pisa nada: si dos archivos se llaman igual, el segundo se numera. Solo 
 
 ### ¿En qué otro grupo encajaría?
 
-El botón «Ordenar grupos» de cada tarjeta, y el de los dos círculos de cada pista y el de cada compilado ordenan el panel izquierdo por parecido con ese archivo: primero, el grupo en el que habría entrado de no estar en el suyo. Sirve también con lo que está en espera, para descubrir que sí tenía grupo. Al elegir un grupo se abre por el archivo que más se le parece, y desde el panel se vuelve al orden de siempre.
+El botón «Ordenar grupos» de cada tarjeta, y el de los dos círculos de cada pista y el de cada compilado ordenan el panel izquierdo por parecido con ese archivo: primero, el grupo en el que habría entrado de no estar en el suyo. Sirve también con lo que está en una caja, para descubrir que sí tenía grupo. Al elegir un grupo se abre por el archivo que más se le parece, y desde el panel se vuelve al orden de siempre.
 
 El menú es el criterio, y solo ofrece los que sirven para ese archivo:
 
@@ -203,13 +219,13 @@ Solo cambia el orden de la lista: no mueve nada. La primera vez mira todos los a
 
 ### Sacar un fotograma de un video
 
-A veces el video es la propia foto, con más calidad que la captura que alguien le hizo. La cámara de cada pista abre el fotograma que se está viendo, a su tamaño original. Puedes recortarlo arrastrando sobre él o guardarlo entero. Sale un PNG junto al video, que no cambia, y cae en «Imágenes en espera» ya medido, como un archivo más del dataset.
+A veces el video es la propia foto, con más calidad que la captura que alguien le hizo. La cámara de cada pista abre el fotograma que se está viendo, a su tamaño original. Puedes recortarlo arrastrando sobre él o guardarlo entero. Sale un PNG junto al video, que no cambia, y cae en la caja de imágenes ya medido, como un archivo más del dataset.
 
 ### Compilados
 
 Un compilado monta trozos de varios videos, a veces con fotos entre medias, así que no compite con ninguno. Lo que importa es otra cosa: qué partes suyas están ya en otros grupos.
 
-Los que reconoce el análisis caen en el grupo «Compilados». Si se le escapa alguno, arrástralo hasta allí; si se equivoca, arrástralo a cualquier otro. Esa sección es lo único que los distingue: todo video que esté en ella se mira igual, buscando qué grupos tienen sus partes, y fuera de ella es un video más.
+Los que reconoce el análisis caen en la sala «Compilados». Si se le escapa alguno, arrástralo hasta allí; si se equivoca, llévalo a cualquier grupo o caja. Estar en la sala es lo único que los distingue: todo video que entre en ella se mira igual, buscando qué grupos tienen sus partes, y fuera de ella es un video más.
 
 Cada compilado es una línea de tiempo partida en secciones:
 
@@ -235,7 +251,7 @@ La última pista, «Recortar clips», muestra todas las secciones, cubiertas o n
 - O con los tiempos de la barra: elige horas, minutos, segundos o milisegundos y usa sus flechas, que con Mayús van de 5 en 5 y si las mantienes pulsadas siguen solas. El corchete de al lado pone el instante que se está viendo.
 - Con el teclado, sobre un asa o el intervalo: flechas para 0,1 s, con Mayús 1 s; AvPág y RePág van al borde siguiente y anterior; Intro lo reproduce y Supr lo quita.
 
-Después saca el intervalo de la pista y suéltalo en un grupo: cualquiera menos «Imágenes en espera», o «Nuevo grupo». También puedes elegirlo en «Llevar a», encima de la línea, y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
+Después saca el intervalo de la pista y suéltalo en cualquier grupo o caja menos la de imágenes, o en «Nuevo grupo». También puedes elegirlo en «Llevar a», encima de la línea, y pulsar «Crear clip». Si hay varios intervalos, sale un clip de cada uno. La página se bloquea, con una barra de progreso, hasta que terminan.
 
 El clip es un MP4 nuevo junto al compilado, que no cambia, y lleva en el nombre los tiempos de los que sale. Se recodifica con una calidad muy alta, porque es la única forma de cortar en el fotograma exacto. Cuenta desde ese momento: si era lo que le faltaba al compilado, ya está entero en otros archivos.
 
@@ -301,7 +317,7 @@ En cada nivel gana la primera regla que se cumple. CLIP funciona mejor con frase
 - El grano se mide por comparación con las otras copias. Si es leve, o si la escena ya era suave o granulada de origen, la copia con más píxeles puede seguir por delante.
 - El grano se mide en casi todas las zonas lisas a la vez, para no confundirlo con una textura. En una escena con mucho desenfoque de movimiento, una copia muy comprimida todavía puede quedar por delante del original.
 - Una imagen que aparece en varios videos sin relación entre sí va solo con el más parecido.
-- Una imagen sacada en pleno movimiento rápido puede quedarse en «Imágenes en espera», porque de cada video se guardan cuatro huellas por segundo. En el banco de pruebas se reunieron con su video las de 29 de 32 escenas. Las demás, arrástralas a su grupo.
+- Una imagen sacada en pleno movimiento rápido puede quedarse en la caja de imágenes, porque de cada video se guardan cuatro huellas por segundo. En el banco de pruebas se reunieron con su video las de 29 de 32 escenas. Las demás, arrástralas a su grupo.
 - Dos cortes distintos de una misma toma fija, sin nada que se mueva, son indistinguibles.
 - Las pistas se alinean con huellas tomadas cada cuarto de segundo, así que entre dos copias puede quedar un desfase de una o dos décimas.
 - Para reconocer solo un compilado hacen falta al menos dos de sus fuentes en el dataset, y que no tengan nada en común. Las fotos cubren partes de un compilado, pero no cuentan para reconocerlo. Los demás hay que arrastrarlos a «Compilados».

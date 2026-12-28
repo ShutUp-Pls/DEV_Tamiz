@@ -35,6 +35,9 @@ PROPIO_MINIMO = 0.02
 """Y qué parte del video debe ser, para que en uno largo no cuente lo que se pierde al alinear."""
 APARTE = ", sin contar los casos especiales"
 
+DE_LA_COMPARACION = {"nota", "limpieza", "encuadre", "propio"}
+"""Lo que no significa nada sin otras copias con las que compararse."""
+
 Sospecha = Callable[[int], str | None]
 Marcas = dict[int, tuple[str, str]]
 Extremo = list[str | int | None]

@@ -18,8 +18,8 @@ from tamiz.configuracion import DIRECTORIO_TRABAJO
 from tamiz.huellas import Firma
 from tamiz.medios import Metadatos
 
-VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA, COMPILADOS = -1, -2, -3
-"""Los grupos que existen siempre. En negativo no se cruzan con la serie de los demás."""
+CAJA_DE_VIDEOS, CAJA_DE_IMAGENES, COMPILADOS, CAJA_MIXTA = -1, -2, -3, -4
+"""Las cajas y la sala de compilados. En negativo no se cruzan con la serie de los grupos."""
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS archivos (

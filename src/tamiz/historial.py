@@ -40,7 +40,7 @@ Lados = list[Any]
 class Foto:
     """Todo lo que un paso puede cambiar.
 
-    El `grupo` de un archivo es None si está suelto en espera: no es de ninguno, aunque se vea en ese.
+    El `grupo` de un archivo es None si está suelto: no es de ninguno, aunque se vea en su caja.
     """
 
     grupos: dict[int, dict]
@@ -71,7 +71,7 @@ def retratar(almacen: Almacen) -> Foto:
         for f in g.fichas:
             puesto = puestos[f.archivo.id]
             foto.archivos[f.archivo.id] = {
-                "grupo": None if g.en_espera and puesto != n else n, "puesto": puesto, "en": n,
+                "grupo": None if g.es_caja and puesto != n else n, "puesto": puesto, "en": n,
                 "contenido": f.archivo.contenido, "ruta": f.archivo.ruta,
             }
     return foto
@@ -298,7 +298,7 @@ class _Aplicador:
                 intactos.add(n)
             elif n in todos and todos[n].compite and todos[n].fichas:
                 grupos.congelar(self.almacen, todos[n])
-            if lados[self.lado] and e is None and not (n in todos and todos[n].por_defecto):
+            if lados[self.lado] and e is None and not (n in todos and todos[n].permanente):
                 self.almacen.guardar_edicion(Edicion(n))
         return intactos
 
@@ -373,7 +373,7 @@ class _Aplicador:
             actual = grupos.todos(self.almacen).get(n)
             if quiere is None:
                 # Si alguien le ha metido algo más, sigue haciendo falta.
-                if actual and not actual.fichas and not actual.por_defecto:
+                if actual and not actual.fichas and not actual.permanente:
                     self.almacen.borrar_edicion(n)
                 continue
             if actual is None:
@@ -385,7 +385,7 @@ class _Aplicador:
                 self.almacen.romper_sello(n)
                 self.almacen.sellar([(n, sello)] if sello else [])
             self.almacen.guardar_edicion(edicion)
-            if actual.por_defecto:
+            if actual.permanente:
                 continue
             if quiere["carpeta"]:
                 self.almacen.marcar_carpeta(n)

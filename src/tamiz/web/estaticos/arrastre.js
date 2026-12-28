@@ -10,8 +10,8 @@ const UMBRAL_PX = 6;
 const BORDE_PX = 44;
 const PASO_PX = 12;
 
-/* Un grupo admite de todo, salvo los que existen siempre, que son de un solo tipo. Al abierto solo puede
-   ir lo que aún no está en él. */
+/* En un grupo cabe de todo; en las salas y en casi todas las cajas, un solo tipo. Al abierto solo puede ir
+   lo que aún no está en él. */
 const grupoBajo = (nodo, tipos, alAbierto) => {
   const grupo = nodo?.closest("[data-destino]");
   const admite = grupo && (alAbierto || !grupo.dataset.abierto)
@@ -87,6 +87,8 @@ export function seguirPuntero(inicio, { mover, soltar, umbral = UMBRAL_PX }) {
   window.addEventListener("pointercancel", (e) => acabar(e, true), opciones);
 }
 
+const callar = (e) => e.stopPropagation();
+
 /* `trasladar(archivos, destino)` recibe el grupo donde se sueltan. `vecino(nodo, ids)` puede ofrecer
    otro destino bajo el cursor, y `intercambiar(vecino, ids)` lo atiende. Con `orden()`, los archivos
    tal como se ven, además se puede elegir con el ratón: entonces viajan todos los elegidos. */
@@ -120,6 +122,9 @@ export function arrastrable(nodo, archivo, trasladar, { orden, vecino = () => nu
           return;
         }
         if (ampliado) return;
+        // El navegador da el arrastre también por un clic, y nadie ha pulsado la tarjeta.
+        window.addEventListener("click", callar, true);
+        setTimeout(() => window.removeEventListener("click", callar, true));
         delete nodo.dataset.arrastre;
         const elegido = viaje.terminar(!cancelado);
         if (elegido?.dataset.destino) trasladar(archivos, elegido.dataset.destino);

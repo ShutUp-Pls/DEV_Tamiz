@@ -197,7 +197,7 @@ def con_rescate(almacen: Almacen) -> bool:
 
 
 def compilados_a_mano(almacen: Almacen) -> set[str]:
-    """Los contenidos que alguien llevó a su sección, los reconozca o no el análisis."""
+    """Los contenidos que alguien llevó a su sala, los reconozca o no el análisis."""
     fijos = almacen.miembros()
     return {a.contenido for a in almacen.archivos() if fijos.get(a.id) == COMPILADOS}
 
@@ -523,7 +523,7 @@ class Analizador:
         """Da su duración a las imágenes que un video enseña fijas, que antes eran un solo instante.
 
         Es lo que permite a una foto cubrir su parte de un compilado. Se hace con todos los videos y no
-        solo con los compilados, para que uno llevado a mano a su sección ya sepa qué fotos tiene.
+        solo con los compilados, para que uno llevado a mano a su sala ya sepa qué fotos tiene.
         """
         pendientes = [(par, r) for par, r in self.relaciones.items() if r and r.quietos]
         with ThreadPoolExecutor(HILOS_DE_FOTOS) as hilos:

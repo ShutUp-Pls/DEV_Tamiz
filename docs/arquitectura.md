@@ -96,7 +96,7 @@ Cada marca es un símbolo en la página. Cuáles se repiten entre archivos, y po
 
 El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambia uno, se guarda con sus miembros, identificados por contenido y ruta, y el siguiente análisis lo respeta: lo nuevo que se parezca entra en él y los demás grupos se numeran alrededor.
 
-Un archivo solo en un grupo sin editar se enseña en espera; limpiar un grupo cuenta como editarlo, porque lo que queda es lo elegido. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
+Un archivo solo en un grupo sin editar se enseña en su caja; limpiar un grupo cuenta como editarlo, porque lo que queda es lo elegido. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
 
 Al mover o limpiar se congelan las estadísticas de los grupos afectados. «Cifras y pistas» las rehace con lo ya medido, sin abrir archivos.
 
@@ -106,11 +106,17 @@ Rehacer las cifras no rehace las medidas: para eso hay que comparar parejas que 
 
 Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajustes que influyen. Si coincide, se salta. El sello se rompe al mover algo, aunque luego vuelva a su sitio, porque lo medido puede ya no ser lo mismo.
 
-Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
+#### Cajas y salas
+
+Se guardan igual que un grupo, y por eso mover, buscar o deshacer no las distingue, pero son otra cosa: `Grupo.clase` dice cuál, y `PERMANENTES` las enumera. Llevan número negativo, para no cruzarse con la serie de los grupos. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
+
+- **En un grupo** se compara. Es la única clase que se congela, se actualiza, se evalúa y lleva sello.
+- **En una caja** no pasa nada. El servidor ni siquiera mira las relaciones entre lo que guarda: de cada archivo manda lo que es por sí mismo, sin las cifras que solo significan algo frente a otras copias (`DE_LA_COMPARACION`). Las tres comparten vista, la de tarjetas; lo que la distingue de la de un grupo de imágenes es que cada archivo llena el marco, en lugar de verse a la misma escala que los demás.
+- **En una sala** se hace algo con lo que entra, con sus reglas y su vista. La de compilados es la única.
 
 ### 11. Compilados (`compilados`)
 
-Ningún archivo está etiquetado como compilado. Lo es lo que esté en ese grupo, el único que recibe este trato, y basta con mover un video para corregir al análisis. En cualquier otro grupo es un video como los demás.
+Ningún archivo está etiquetado como compilado. Lo es lo que esté en esa sala, y basta con mover un video para corregir al análisis. En cualquier otro sitio es un video como los demás.
 
 La cobertura sale de las relaciones ya guardadas, con videos y con imágenes. De cada grupo se toma la copia que más segundos cubre y, después, solo las que añadan al menos uno. Con todas se parte el compilado en secciones; donde coinciden dos fuentes manda la del tramo más largo. Lo que no cubre nadie es un hueco, salvo que dure menos de un segundo o que las huellas digan que ahí no hay imagen.
 

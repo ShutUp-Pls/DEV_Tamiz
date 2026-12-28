@@ -76,7 +76,7 @@ function refrescar() {
   $("fotograma-previo").disabled = guardando || numero === 0;
   $("fotograma-siguiente").disabled = guardando || numero === ultimo();
   $("fotograma-guardar").disabled = !cargado || guardando;
-  $("fotograma-guardar").textContent = guardando ? "Guardando…" : "Guardar en Imágenes en espera";
+  $("fotograma-guardar").textContent = guardando ? "Guardando…" : "Guardar en la caja de imágenes";
   $("hoja").classList.toggle("cargando", !cargado);
   if (!cargado) $("fotograma-estado").textContent = "Cargando…";
   if (!zona) return;
@@ -185,7 +185,7 @@ $("fotograma-guardar").onclick = () => intentar(async () => {
       zona: estaEntera() ? null : [zona.x0, zona.y0, zona.x1, zona.y1],
     });
     await alGuardar();
-    avisar(`Fotograma guardado en «Imágenes en espera»: ${ruta}`);
+    avisar(`Fotograma guardado en la caja de imágenes: ${ruta}`);
   } finally {
     guardando = false;
     $("fotograma").close();

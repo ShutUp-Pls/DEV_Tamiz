@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tamiz import carpetas, cli, clips, disco, grupos
-from tamiz.almacen import IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen, _con_rutas_nuevas
+from tamiz.almacen import CAJA_DE_IMAGENES, CAJA_DE_VIDEOS, Almacen, _con_rutas_nuevas
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorOperacion
 from tamiz.web.servidor import crear_app
@@ -58,7 +58,7 @@ def test_grupos_dentro_de_grupos(almacen: Almacen, abf):
         with pytest.raises(ErrorOperacion, match="dentro de sí misma"):
             carpetas.meter(almacen, [todo], destino)
     with pytest.raises(ErrorOperacion, match="siempre está aparte"):
-        carpetas.crear(almacen, [a, VIDEOS_EN_ESPERA])
+        carpetas.crear(almacen, [a, CAJA_DE_VIDEOS])
     with pytest.raises(ErrorOperacion, match="ya no existe"):
         carpetas.meter(almacen, [a], b)
     # Se sale de nivel en nivel.
@@ -93,7 +93,7 @@ def test_la_jerarquia_y_el_orden_sobreviven_a_otro_analisis(dataset: Path, almac
     a, b, f = abf
     numero = carpetas.crear(almacen, [b, f])
     grupos.renombrar(almacen, numero, "Viajes")
-    carpetas.ordenar(almacen, [f], [f, a, b, 999, VIDEOS_EN_ESPERA])
+    carpetas.ordenar(almacen, [f], [f, a, b, 999, CAJA_DE_VIDEOS])
     assert almacen.lugares() == {f: 0, a: 1, b: 2}
     dentro = {f.archivo.ruta for f in grupos.obtener(almacen, b).fichas}
     assert cli.principal(["analizar", str(dataset)]) == 0
@@ -207,7 +207,7 @@ def test_lo_que_se_crea_en_una_carpeta_tiene_su_sitio(dataset: Path, almacen: Al
     ruta = clips.extraer_fotograma(almacen, Configuracion(), video, 1.0, None, nada)
     imagen = almacen.archivo_por_ruta(ruta).id
     disco.sincronizar(almacen)
-    # Está en espera, que no es de ninguna carpeta: junto al original del que salió.
+    # Está en una caja, que no es de ninguna carpeta: junto al original del que salió.
     assert almacen.archivo(imagen).ruta == "x/b_fotograma_00m01s0.png"
     grupos.mover(almacen, imagen, numero)
     disco.sincronizar(almacen)
@@ -241,7 +241,7 @@ def test_desde_la_web(almacen: Almacen, dataset: Path, abf):
     assert (lista()[f]["padre"], lista()[f]["lugar"]) == (None, 2), "sacar no cambia el orden"
     r = enviar("/api/colocar", grupos=[numero], carpeta=numero)
     assert r.status_code == 409 and "sí misma" in r.json["error"]
-    assert enviar("/api/carpetas", grupos=[IMAGENES_EN_ESPERA]).status_code == 409
+    assert enviar("/api/carpetas", grupos=[CAJA_DE_IMAGENES]).status_code == 409
 
     assert cliente.get("/api/disco", base_url=BASE).json == {"aplicadas": False, "fallidos": []}
     lineas = [json.loads(x) for x in enviar("/api/disco", aplicar=True).data.splitlines()]

@@ -1,4 +1,4 @@
-"""Qué parte de cada video de la sección Compilados está ya en otros grupos, y en cuáles.
+"""Qué parte de cada video de la sala de compilados está ya en otro sitio, y en cuáles.
 
 Las partes pueden ser videos o fotos: un montaje a veces enseña una imagen fija unos segundos.
 
@@ -28,7 +28,7 @@ from tamiz.medios import IMAGEN
 from tamiz.pistas import Pista, Tramo, con_segmentos
 
 COMPILADO = "compilado"
-"""La categoría de la sección. Sus archivos siguen siendo videos."""
+"""La categoría de la sala. Sus archivos siguen siendo videos."""
 
 JUNTA_S = 1.0
 """Lo que puede quedar entre dos secciones sin contar como contenido: el corte entre ellas y lo que

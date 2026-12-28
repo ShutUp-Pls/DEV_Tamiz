@@ -8,16 +8,19 @@ depende del grupo (pistas, cifras que destacan, nota) se congela como estaba has
 pide actualizarlo. Medir unos frente a otros a los que nunca estuvieron juntos sí exige volver a mirar
 los archivos: de eso se encarga `reevaluacion`.
 
-Un grupo puede tener videos, imágenes o las dos cosas. Tres existen siempre y son la excepción. En dos
-esperan los videos y las imágenes que no son de ningún grupo, sin que compitan: solo se ve lo que mide
-cada uno. En el tercero caen los compilados, que se rigen por `compilados`: ningún otro grupo sabe de
-ellos.
+Un grupo puede tener videos, imágenes o las dos cosas, y es donde los archivos se miden unos frente a
+otros. Hay otras dos clases de sitio, que ni se crean ni se quitan:
+
+- Una caja solo guarda. De cada archivo se dice lo que es él, nunca cómo queda frente a los demás. A la
+  de videos y a la de imágenes llega solo lo que no es de ningún grupo; a la mixta, lo que alguien lleve.
+- En una sala se hace algo con lo que entra, y cada una tiene sus reglas y su vista. La única que hay es
+  la de compilados, que se rige por `compilados`.
 
 Una carpeta es un grupo más, con otros dentro. Lo que se diga de ella solo cuenta con los archivos de su
 raíz: de quién está dentro de quién se encarga `carpetas`.
 
-Quien está solo no se guarda como en espera: se deduce cada vez. Si aparece una copia suya, o se
-restaura la que había, vuelve a tener grupo sin que nadie lo mueva.
+Que alguien esté solo no se guarda: se deduce cada vez, y se le ve en su caja. Si aparece una copia suya,
+o se restaura la que había, vuelve a tener grupo sin que nadie lo mueva.
 """
 
 from __future__ import annotations
@@ -32,15 +35,16 @@ from hashlib import sha256
 from tamiz import calidad, compilados, papelera
 from tamiz.alineacion import Relacion
 from tamiz.almacen import (
+    CAJA_DE_IMAGENES,
+    CAJA_DE_VIDEOS,
+    CAJA_MIXTA,
     COMPILADOS,
-    IMAGENES_EN_ESPERA,
-    VIDEOS_EN_ESPERA,
     Almacen,
     Edicion,
     Ficha,
 )
 from tamiz.calidad import Medicion
-from tamiz.comparativa import Cifra, comparar
+from tamiz.comparativa import DE_LA_COMPARACION, Cifra, comparar
 from tamiz.compilados import COMPILADO
 from tamiz.configuracion import Calidad, Configuracion
 from tamiz.errores import ErrorOperacion
@@ -53,14 +57,27 @@ REGLAS = 2
 RETIRADO_DEL_SELLO = (0.95, 0.10, 0.85)
 """Con qué se sugería antes qué conservar. Ya no se usa, pero sin ello todos los grupos parecerían
 pendientes, y volver a medirlos daría lo mismo."""
-POR_DEFECTO = {
-    VIDEOS_EN_ESPERA: ("Videos en espera", VIDEO),
-    IMAGENES_EN_ESPERA: ("Imágenes en espera", IMAGEN),
-    COMPILADOS: ("Compilados", COMPILADO),
-}
 MIXTO = "mixto"
-ADMITEN = {VIDEOS_EN_ESPERA: VIDEO, IMAGENES_EN_ESPERA: IMAGEN, COMPILADOS: VIDEO}
-"""De qué tipo son los archivos de los grupos que no los admiten todos."""
+GRUPO, CAJA, SALA = "grupo", "caja", "sala"
+
+
+@dataclass(frozen=True)
+class Sitio:
+    """Una caja o una sala."""
+
+    clase: str
+    nombre: str
+    tipo: str
+    admite: str | None = None
+    """De qué tipo deben ser sus archivos, si no vale cualquiera."""
+
+
+PERMANENTES = {
+    CAJA_DE_VIDEOS: Sitio(CAJA, "Caja de videos", VIDEO, VIDEO),
+    CAJA_DE_IMAGENES: Sitio(CAJA, "Caja de imágenes", IMAGEN, IMAGEN),
+    CAJA_MIXTA: Sitio(CAJA, "Caja mixta", MIXTO),
+    COMPILADOS: Sitio(SALA, "Compilados", COMPILADO, VIDEO),
+}
 
 
 @dataclass
@@ -72,6 +89,8 @@ class Limpieza:
 
 @dataclass
 class Grupo:
+    """Un grupo, o una caja o una sala, que se guardan igual que él."""
+
     numero: int
     fichas: list[Ficha]
     edicion: Edicion | None = None
@@ -84,13 +103,22 @@ class Grupo:
     """Su sitio en la lista, si alguien la ha ordenado a mano."""
 
     @property
-    def por_defecto(self) -> bool:
-        return self.numero in POR_DEFECTO
+    def permanente(self) -> bool:
+        """¿Existe siempre? Entonces ni se crea, ni se quita, ni va en una carpeta."""
+        return self.numero in PERMANENTES
+
+    @property
+    def clase(self) -> str:
+        return PERMANENTES[self.numero].clase if self.permanente else GRUPO
+
+    @property
+    def admite(self) -> str | None:
+        return PERMANENTES[self.numero].admite if self.permanente else None
 
     @property
     def nombre_de_serie(self) -> str:
-        if self.por_defecto:
-            return POR_DEFECTO[self.numero][0]
+        if self.permanente:
+            return PERMANENTES[self.numero].nombre
         return f"{'Carpeta' if self.carpeta else 'Grupo'} {self.numero}"
 
     @property
@@ -99,9 +127,9 @@ class Grupo:
 
     @property
     def tipo(self) -> str | None:
-        """La categoría: la de sus archivos, o la suya si es de los que existen siempre."""
-        if self.por_defecto:
-            return POR_DEFECTO[self.numero][1]
+        """La categoría: la de sus archivos, o la suya si es una caja o una sala."""
+        if self.permanente:
+            return PERMANENTES[self.numero].tipo
         tipos = {f.archivo.tipo for f in self.fichas}
         return MIXTO if len(tipos) > 1 else next(iter(tipos), None)
 
@@ -110,13 +138,13 @@ class Grupo:
         return self.numero == COMPILADOS
 
     @property
-    def en_espera(self) -> bool:
-        return self.por_defecto and not self.de_compilados
+    def es_caja(self) -> bool:
+        return self.clase == CAJA
 
     @property
     def compite(self) -> bool:
-        """¿Se comparan sus archivos entre sí para quedarse con los mejores?"""
-        return not self.por_defecto
+        """¿Se comparan sus archivos entre sí?"""
+        return self.clase == GRUPO
 
     @property
     def desactualizado(self) -> bool:
@@ -124,19 +152,18 @@ class Grupo:
 
     @property
     def a_la_vista(self) -> bool:
-        return self.por_defecto or self.edicion is not None or bool(self.fichas)
+        return self.permanente or self.edicion is not None or bool(self.fichas)
 
     def comprobar_admision(self, tipos: Iterable[str]) -> None:
-        admitido = ADMITEN.get(self.numero)
-        if admitido and set(tipos) - {admitido}:
-            cuales = "videos" if admitido == VIDEO else "imágenes"
+        if self.admite and set(tipos) - {self.admite}:
+            cuales = "videos" if self.admite == VIDEO else "imágenes"
             raise ErrorOperacion(f"«{self.nombre}» solo admite {cuales}.")
 
 
 def todos(almacen: Almacen) -> dict[int, Grupo]:
     ediciones, fijados = almacen.ediciones(), almacen.fijados()
     grupos = {
-        n: Grupo(n, [], ediciones.get(n), fijado=n in fijados) for n in {*POR_DEFECTO, *ediciones}
+        n: Grupo(n, [], ediciones.get(n), fijado=n in fijados) for n in {*PERMANENTES, *ediciones}
     }
     fichas = almacen.fichas()
     compilados.completar(almacen, fichas)
@@ -145,21 +172,21 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
         grupo = grupos.setdefault(ficha.grupo, Grupo(ficha.grupo, []))
         if not ficha.presente:
             grupo.ausentes += 1
-        elif presentes[ficha.grupo] > 1 or grupo.edicion or grupo.por_defecto:
+        elif presentes[ficha.grupo] > 1 or grupo.edicion or grupo.permanente:
             grupo.fichas.append(ficha)
         else:
-            grupos[_poner_en_espera(ficha)].fichas.append(ficha)
+            grupos[_guardar_en_su_caja(ficha)].fichas.append(ficha)
     carpetas, padres, lugares = almacen.carpetas(), almacen.padres(), almacen.lugares()
     for numero, grupo in grupos.items():
         grupo.carpeta, grupo.lugar = numero in carpetas, lugares.get(numero)
         grupo.padre = padres.get(numero) if padres.get(numero) in carpetas else None
-    for n in (VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA):
-        grupos[n].fichas.sort(key=lambda f: f.archivo.ruta)
+        if grupo.es_caja:
+            grupo.fichas.sort(key=lambda f: f.archivo.ruta)
     return dict(sorted(grupos.items()))
 
 
-def _poner_en_espera(ficha: Ficha) -> int:
-    ficha.grupo = VIDEOS_EN_ESPERA if ficha.archivo.tipo == VIDEO else IMAGENES_EN_ESPERA
+def _guardar_en_su_caja(ficha: Ficha) -> int:
+    ficha.grupo = CAJA_DE_VIDEOS if ficha.archivo.tipo == VIDEO else CAJA_DE_IMAGENES
     return ficha.grupo
 
 
@@ -202,14 +229,14 @@ def renombrar(almacen: Almacen, numero: int, nombre: str) -> None:
 def fijar(almacen: Almacen, numero: int, fijado: bool) -> None:
     """Fijado conserva su número en los análisis siguientes: si no, al volver señalaría a otro."""
     grupo = obtener(almacen, numero)
-    if fijado and not grupo.por_defecto:
+    if fijado and not grupo.permanente:
         registrar(almacen, grupo)
     almacen.fijar(numero, fijado)
 
 
 def eliminar(almacen: Almacen, numero: int) -> None:
     grupo = obtener(almacen, numero)
-    if grupo.fichas or grupo.por_defecto:
+    if grupo.fichas or grupo.permanente:
         raise ErrorOperacion("Solo se puede quitar un grupo vacío que hayas creado tú.")
     if any(g.padre == numero for g in todos(almacen).values()):
         raise ErrorOperacion(f"«{grupo.nombre}» tiene grupos dentro: sácalos antes.")
@@ -275,8 +302,8 @@ def limpiar(
     se pierde contenido: ni la última copia ni un compilado con partes que no tiene nadie más.
     """
     grupo = obtener(almacen, numero)
-    if grupo.en_espera:
-        raise ErrorOperacion("Los archivos en espera no se limpian: muévelos antes a otro grupo.")
+    if grupo.es_caja:
+        raise ErrorOperacion("De una caja no se elimina nada: lleva antes los archivos a un grupo.")
     pedidos = set(elegidos)
     if not pedidos:
         raise ErrorOperacion("No hay nada seleccionado en este grupo.")
@@ -362,6 +389,8 @@ def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[
     Los de `fuera` no se comparan. Si está desactualizado, es lo congelado, que ya los tuvo en cuenta.
     """
     fichas = {f.archivo.id: f for f in grupo.fichas}
+    if grupo.es_caja:
+        return [_a_solas(f) for f in grupo.fichas]
     if grupo.de_compilados:
         return [_sin_comparar(f) for f in grupo.fichas]
     if grupo.desactualizado and grupo.edicion and grupo.edicion.congelado is not None:
@@ -379,18 +408,9 @@ def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[
         n: max(f.archivo.metadatos.duracion, 0.1)
         for n, f in fichas.items() if f.archivo.tipo == VIDEO
     }
-    if not duraciones and grupo.en_espera:
-        return [_sin_comparar(f) for f in grupo.fichas]
     if not duraciones:
         return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas, fuera=fuera).items()]
     relaciones = [r for r in almacen.relaciones() if r.a in fichas and r.b in fichas]
-    if grupo.en_espera:
-        # Casi todos están solos: colocar solo los que comparten algo es lo que lo hace rápido.
-        juntos = {n for r in relaciones for n in (r.a, r.b)}
-        pistas = ordenar_pistas({n: d for n, d in duraciones.items() if n in juntos}, relaciones)
-        return [_a_dict(p.archivo, comparar([fichas[p.archivo]], [p])[p.archivo], p) for p in pistas] + [
-            _sin_comparar(f) for n, f in fichas.items() if n not in juntos
-        ]
     pistas = ordenar_pistas(duraciones, relaciones)
     cifras = comparar(grupo.fichas, pistas, fuera, relaciones)
     pistas += situar_imagenes(fichas.keys() - duraciones.keys(), pistas, relaciones)
@@ -400,8 +420,8 @@ def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[
 def respetar(almacen: Almacen, filas: Sequence[tuple]) -> list[tuple]:
     """Aplica los grupos editados al resultado de un análisis, cuyas filas son (id, grupo, …).
 
-    Lo nuevo que se parezca a un grupo editado entra en él; el resto se numera alrededor. Los que
-    existen siempre no atraen a nadie: lo que hay dentro no tiene por qué parecerse.
+    Lo nuevo que se parezca a un grupo editado entra en él; el resto se numera alrededor. Las cajas y
+    las salas no atraen a nadie: lo que hay dentro no tiene por qué parecerse.
     """
     ediciones, fijos = almacen.ediciones(), almacen.miembros()
     ocupados = ediciones.keys() | almacen.numeros_en_historial()
@@ -431,7 +451,7 @@ def registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
     """Desde ahora conserva su número y sus miembros, aunque se vuelva a analizar."""
     edicion = grupo.edicion or Edicion(grupo.numero)
     almacen.guardar_edicion(edicion)
-    if not grupo.por_defecto:
+    if not grupo.permanente:
         almacen.fijar_miembros(grupo.numero, [f.archivo.id for f in grupo.fichas])
     return edicion
 
@@ -469,6 +489,12 @@ def _sin_comparar(ficha: Ficha) -> dict:
     duracion = max(ficha.archivo.metadatos.duracion, 0.1)
     pista = Pista(n, [Tramo(0.0, duracion, 0.0, duracion)], alineada=False)
     return _a_dict(n, comparar([ficha], [pista])[n], pista)
+
+
+def _a_solas(ficha: Ficha) -> dict:
+    """En una caja: solo lo que el archivo es por sí mismo."""
+    propio = _sin_comparar(ficha)
+    return propio | {"cifras": [c for c in propio["cifras"] if c["clave"] not in DE_LA_COMPARACION]}
 
 
 def _completar(previa: dict, ficha: Ficha) -> dict:

@@ -424,7 +424,8 @@ export function ofrecerDestinos() {
   if (!c) return;
   const elegido = $("recorte-destino").value;
   $("recorte-destino").replaceChildren(
-    ...destinosDeVideo().map((g) => crear("option", { value: g.grupo, textContent: g.nombre })),
+    ...destinosDeVideo().map(({ titulo, sitios }) => crear("optgroup", { label: titulo },
+      ...sitios.map((g) => crear("option", { value: g.grupo, textContent: g.nombre })))),
     crear("option", { value: "nuevo", textContent: "＋ Nuevo grupo" }));
   $("recorte-destino").value = elegido || "-1";
   if (!$("recorte-destino").value) $("recorte-destino").value = "-1";

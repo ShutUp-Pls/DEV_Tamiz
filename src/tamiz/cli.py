@@ -79,7 +79,7 @@ def orden_informe(argumentos: argparse.Namespace) -> None:
         cuantos = len(grupo.fichas)
         if not cuantos:
             continue
-        if grupo.en_espera and not argumentos.todos:
+        if grupo.es_caja and not argumentos.todos:
             sys.stdout.write(f"\n{grupo.nombre}: {cuantos}. Con --todos se ven uno a uno.\n")
             continue
         sys.stdout.write(f"\n{grupo.nombre} ({cuantos} {'archivo' if cuantos == 1 else 'archivos'})\n")
@@ -177,7 +177,7 @@ def construir_analizador() -> argparse.ArgumentParser:
     o = nueva("analizar", "Indexa, agrupa y mide las copias. No mueve nada.", orden_analizar)
     o.add_argument("--neuronal", action="store_true", help="añade rescate con SSCD (extra 'ia')")
     o = nueva("informe", "Muestra los grupos y lo que mide cada archivo.", orden_informe)
-    o.add_argument("--todos", action="store_true", help="incluye los que están en espera, sin grupo")
+    o.add_argument("--todos", action="store_true", help="incluye lo que hay en las cajas, sin grupo")
     o = nueva("revisar", "Abre la revisión en el navegador, esté o no analizado.", orden_revisar)
     o.add_argument("--puerto", type=int, default=8051)
     o = nueva("deshacer", "Devuelve lo que una versión anterior apartó en cuarentena.", orden_deshacer)

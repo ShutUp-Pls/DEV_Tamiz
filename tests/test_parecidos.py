@@ -6,7 +6,7 @@ import pytest
 from conftest import fichas, lienzo
 
 from tamiz import cli, grupos, parecidos
-from tamiz.almacen import IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_IMAGENES, CAJA_DE_VIDEOS, Almacen
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorOperacion
 from tamiz.web.servidor import crear_app
@@ -47,7 +47,7 @@ def test_el_reflejo_se_calcula_sin_volver_a_mirar():
 def test_lo_apartado_vuelve_a_encontrar_su_grupo(mixto: Almacen, criterio: str):
     f = fichas(mixto)
     suyo, captura = f["a.mp4"].grupo, f["captura.png"].archivo
-    grupos.mover(mixto, captura.id, IMAGENES_EN_ESPERA)
+    grupos.mover(mixto, captura.id, CAJA_DE_IMAGENES)
     primero, *resto = ordenar(mixto, "captura.png", criterio)
     assert primero["grupo"] == suyo and primero["archivo"] in ("a.mp4", "a_baja.mp4", "captura_baja.jpg")
     assert primero["parecido"] > 0.8 and all(r["parecido"] <= primero["parecido"] for r in resto)
@@ -56,7 +56,7 @@ def test_lo_apartado_vuelve_a_encontrar_su_grupo(mixto: Almacen, criterio: str):
 
 def test_un_espejo_tambien_se_reconoce(mixto: Almacen):
     f = fichas(mixto)
-    grupos.mover(mixto, f["de_b.jpg"].archivo.id, IMAGENES_EN_ESPERA)
+    grupos.mover(mixto, f["de_b.jpg"].archivo.id, CAJA_DE_IMAGENES)
     for criterio in ("huella", "detalles", "composicion"):
         assert ordenar(mixto, "de_b.jpg", criterio)[0]["archivo"] == "b.mp4", criterio
 
@@ -68,7 +68,7 @@ def test_los_detalles_encuentran_lo_que_la_huella_no_ve(dataset, almacen: Almace
     cv2.imwrite(str(dataset / "detalle.jpg"), trozo[:, :, ::-1])
     assert cli.principal(["analizar", str(dataset)]) == 0
     f = fichas(almacen)
-    grupos.mover(almacen, f["detalle.jpg"].archivo.id, IMAGENES_EN_ESPERA)
+    grupos.mover(almacen, f["detalle.jpg"].archivo.id, CAJA_DE_IMAGENES)
     assert ordenar(almacen, "detalle.jpg", "detalles")[0]["grupo"] == f["foto.jpg"].grupo
 
 
@@ -113,7 +113,7 @@ def test_el_grupo_propio_sale_por_los_demas(almacen: Almacen):
 def test_la_web_ordena_los_grupos(almacen: Almacen):
     cliente = crear_app(almacen, 8051).test_client()
     f = fichas(almacen)
-    grupos.mover(almacen, f["tiktok/marca.mp4"].archivo.id, VIDEOS_EN_ESPERA)
+    grupos.mover(almacen, f["tiktok/marca.mp4"].archivo.id, CAJA_DE_VIDEOS)
     ruta = f"/api/archivos/{f['tiktok/marca.mp4'].archivo.id}"
     r = cliente.get(f"{ruta}/criterios", base_url=BASE).json
     assert not r["ia"] and r["criterios"][0]["clave"] == "general"

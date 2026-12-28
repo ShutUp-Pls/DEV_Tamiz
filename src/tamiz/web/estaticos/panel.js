@@ -2,11 +2,11 @@
    estar la de los que más se parecen a un archivo, hasta que se cierre.
 
    Arriba, sin moverse al recorrer la lista, van los fijados y el recién creado mientras se le pone
-   nombre. Después, los que existen siempre y los demás en el orden elegido. De los bloques de las
+   nombre. Después, las cajas y las salas, que siempre están, y los grupos en el orden elegido. De los bloques de las
    carpetas, de elegir varios y de arrastrarlos se ocupa `jerarquia`. */
 
 import { buscarGrupos, MAXIMO } from "./buscador.js";
-import { $, contar, crear, intentar, mb, pedir, TIPOS } from "./comun.js";
+import { $, contar, crear, dibujar, intentar, mb, pedir, TIPOS } from "./comun.js";
 import { abrirEnPanel, conBloques, cuantosDentro, iniciarJerarquia, lugarDe, movible, pintarElegidos,
   recibirGrupos, reunir, tieneFila } from "./jerarquia.js";
 
@@ -83,14 +83,13 @@ export function ensenar(numero) {
   nodo?.scrollIntoView({ block: "nearest" });
 }
 
-/* A dónde puede ir un clip, en el orden en que se ven. */
+/* A dónde puede ir un clip, en el orden en que se ven: { titulo, sitios }. */
 export function destinosDeVideo() {
-  const { fijados, porDefecto, demas } = repartir("", () => true);
-  return [...fijados, ...porDefecto, ...demas].filter((g) => admite(g) !== "imagen");
+  const todos = enFila(repartir("", () => true)).filter((g) => g.admite !== "imagen");
+  return [["caja", "Cajas"], ["sala", "Salas"], ["grupo", "Grupos"]].map(
+    ([clase, titulo]) => ({ titulo, sitios: todos.filter((g) => g.clase === clase) }),
+  ).filter(({ sitios }) => sitios.length);
 }
-
-/* Los que existen siempre son de un solo tipo; en los demás cabe de todo. */
-const admite = (g) => (!g.porDefecto ? "" : g.tipo === "imagen" ? "imagen" : "video");
 
 function ordenados() {
   return [...grupos].sort((a, b) => ORDENES[orden](a, b) || a.grupo - b.grupo);
@@ -100,15 +99,17 @@ function ordenados() {
 function repartir(filtro = $("filtro").value, visible = tieneFila) {
   const visibles = ordenados().filter(visible);
   const resto = visibles.filter((g) => !g.fijado && g.grupo !== naciente?.grupo
-    && (!filtro || !g.tipo || (admite(g) || g.tipo) === filtro));
+    && (!filtro || !g.tipo || (g.admite || g.tipo) === filtro));
   return {
     fijados: visibles.filter((g) => g.fijado && g.grupo !== naciente?.grupo),
-    // El orden elegido es para los demás: estos tres siempre están en el mismo sitio.
-    porDefecto: ["video", "imagen", "compilado"].flatMap(
-      (tipo) => resto.filter((g) => g.porDefecto && g.tipo === tipo)),
-    demas: resto.filter((g) => !g.porDefecto),
+    // El orden elegido es para los grupos: las cajas y las salas siempre están en el mismo sitio.
+    cajas: resto.filter((g) => g.clase === "caja").sort((a, b) => b.grupo - a.grupo),
+    salas: resto.filter((g) => g.clase === "sala").sort((a, b) => b.grupo - a.grupo),
+    demas: resto.filter((g) => g.clase === "grupo"),
   };
 }
+
+const enFila = ({ fijados, cajas, salas, demas }) => [...fijados, ...cajas, ...salas, ...demas];
 
 function pintarLista() {
   const resultados = buscarGrupos(grupos, $("buscar").value);
@@ -130,9 +131,8 @@ function pintarLista() {
 }
 
 function pintarTotales() {
-  const { fijados, porDefecto, demas } = repartir();
-  const todos = [...fijados, ...porDefecto, ...demas];
-  const cuantos = todos.filter((g) => !g.porDefecto).length;
+  const todos = enFila(repartir());
+  const cuantos = todos.filter((g) => g.clase === "grupo").length;
   const total = todos.reduce((suma, g) => suma + g.octetos, 0);
   $("totales").textContent = `${cuantos} ${cuantos === 1 ? "grupo" : "grupos"} · ${mb(total)}`;
 }
@@ -173,12 +173,11 @@ function pintarParecidos() {
   $("fijados").replaceChildren();
   $("lista").replaceChildren();
   const { archivo, criterio } = parecidos;
-  const { fijados, porDefecto, demas } = repartir();
   const suyo = grupoDe(archivo.id);
   // Puede haber cambiado de carpeta.
   const ruta = suyo.rutas[suyo.ids.indexOf(archivo.id)];
   const nuevo = grupos.find((g) => g.grupo === naciente?.grupo);
-  const quedan = new Map([...fijados, ...porDefecto, ...demas].map((g) => [g.grupo, g]));
+  const quedan = new Map(enFila(repartir()).map((g) => [g.grupo, g]));
   const filas = parecidos.grupos.filter((p) => quedan.has(p.grupo)).map((p) => {
     const g = quedan.get(p.grupo);
     quedan.delete(p.grupo);
@@ -204,7 +203,7 @@ const conEntradas = (suyos) => conBloques(suyos.map((g) => ({ g, nodo: entrada(g
 
 function pintarGrupos() {
   $("resultados").replaceChildren();
-  const { fijados, porDefecto, demas } = repartir();
+  const { fijados, cajas, salas, demas } = repartir();
   const nuevo = grupos.find((g) => g.grupo === naciente?.grupo);
   const escribiendo = naciente && document.activeElement === naciente.entrada;
   $("fijados").replaceChildren(
@@ -213,7 +212,8 @@ function pintarGrupos() {
   );
   $("fijados").hidden = !$("fijados").children.length;
   $("lista").replaceChildren(
-    ...(porDefecto.length ? [rotulo("Por defecto"), ...porDefecto.map((g) => entrada(g))] : []),
+    ...(cajas.length ? [rotulo("Cajas"), ...cajas.map((g) => entrada(g))] : []),
+    ...(salas.length ? [rotulo("Salas"), ...salas.map((g) => entrada(g))] : []),
     ...(demas.length ? [rotulo($("orden").selectedOptions[0].textContent), ...conEntradas(demas)] : []),
   );
   if (escribiendo && nuevo) naciente.entrada.focus();
@@ -226,13 +226,15 @@ function resumir(g) {
     const dentro = cuantosDentro(g) === 1 ? "1 grupo dentro" : `${cuantosDentro(g)} grupos dentro`;
     return g.archivos ? `${contar(g.archivos, g.tipo)} en su raíz · ${mb(g.octetos)}` : dentro;
   }
-  if (!g.archivos) return "arrastra algo aquí";
+  if (!g.archivos) return g.clase === "caja" ? "vacía" : "arrastra algo aquí";
   const cuantos = contar(g.archivos, g.tipo);
   if (g.tipo !== "compilado" || !g.enteros) return `${cuantos} · ${mb(g.octetos)}`;
   return `${cuantos} · ${g.enteros === 1 ? "1 entero" : `${g.enteros} enteros`} en otros archivos`;
 }
 
-const portada = (g) => (g.portada ? crear("img", { src: g.portada, alt: "", loading: "lazy", draggable: false })
+/* Un grupo se reconoce por lo que tiene dentro; una caja y una sala, por lo que son. */
+const portada = (g) => (g.clase !== "grupo" ? crear("span", { className: "emblema" }, dibujar(g.clase))
+  : g.portada ? crear("img", { src: g.portada, alt: "", loading: "lazy", draggable: false })
   : crear("span", { className: "hueco" }));
 
 const etiqueta = (g) => crear("span", {
@@ -251,17 +253,17 @@ function entrada(g, encontrado, razon = `contiene ${encontrado?.split("/").at(-1
       })] : []),
       ...(suyo ? [crear("small", { className: "suyo", textContent: "está aquí ahora" })] : []),
       ...(g.desactualizado ? [crear("small", { className: "pendiente", textContent: "desactualizado" })] : [])));
-  const vacio = !g.archivos && !g.porDefecto && !cuantosDentro(g);
-  const nodo = destino(crear("div", { className: "grupo" }, boton, botonFijar(g),
+  const vacio = !g.archivos && g.clase === "grupo" && !cuantosDentro(g);
+  const nodo = destino(crear("div", { className: `grupo ${g.clase === "grupo" ? "" : g.clase}` }, boton, botonFijar(g),
     ...(vacio ? [botonQuitar(g)] : [])), g);
-  if (!g.porDefecto) nodo.dataset.agrupable = g.grupo;
+  if (g.clase === "grupo") nodo.dataset.agrupable = g.grupo;
   return movible(nodo, g, () => acciones.elegir(g.grupo, encontrado));
 }
 
 function destino(nodo, g) {
   nodo.classList.toggle("desactualizado", g.desactualizado);
   nodo.dataset.destino = g.grupo;
-  nodo.dataset.admite = admite(g);
+  nodo.dataset.admite = g.admite ?? "";
   return nodo;
 }
 
@@ -337,8 +339,8 @@ async function ponerNombre() {
 
 /* Al empezar, y cuando el que se veía deja de estar en la lista. */
 export async function abrirAlguno() {
-  const { fijados, porDefecto, demas } = repartir();
-  const orden = [...fijados, ...demas, ...porDefecto];
+  const { fijados, cajas, salas, demas } = repartir();
+  const orden = [...fijados, ...demas, ...cajas, ...salas];
   await acciones.abrir((orden.find((g) => g.archivos) ?? orden[0]).grupo);
 }
 
@@ -351,7 +353,7 @@ $("nuevo").onclick = () => {
 };
 iniciarJerarquia({
   elegir: (numero) => acciones.elegir(numero),
-  enOrden: () => ordenados().filter((g) => !g.porDefecto && tieneFila(g)).map((g) => g.grupo),
+  enOrden: () => ordenados().filter((g) => g.clase === "grupo" && tieneFila(g)).map((g) => g.grupo),
   async alCambiar(nuevo, colocados) {
     if (colocados) ponerOrden("manual");
     if (nuevo === null) await cargarLista();

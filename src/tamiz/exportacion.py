@@ -40,7 +40,7 @@ def _familias(almacen: Almacen, fichas: list[Ficha]) -> dict[int, str]:
 
     primero: dict[int, int] = {}
     for f in fichas:
-        # Los grupos que existen siempre reúnen archivos sin nada en común.
+        # Las cajas y las salas reúnen archivos sin nada en común.
         if f.grupo > 0:
             padre[raiz(f.archivo.id)] = raiz(primero.setdefault(f.grupo, f.archivo.id))
     for r in almacen.relaciones():

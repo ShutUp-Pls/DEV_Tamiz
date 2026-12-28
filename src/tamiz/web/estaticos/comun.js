@@ -104,11 +104,13 @@ export function enLinea(cifras, resto = []) {
   return [...partes, ...resto].join(" · ");
 }
 
-const DE_IMAGEN = ["resolucion", "detalle", "nota"];
+const EN_TARJETA = {
+  imagen: ["resolucion", "detalle", "nota"], video: ["duracion", "resolucion", "fps", "bitrate", "detalle"],
+};
 
-/* Lo que se lee de una imagen, en su tarjeta y en la vista previa. */
-export const cifrasDeImagen = ({ cifras, codec, medicion }) => enLinea(
-  cifras.filter((c) => DE_IMAGEN.includes(c.clave)), [codec, ...(medicion.relleno ? ["fondo de relleno"] : [])]);
+/* Lo que se lee de un archivo en su tarjeta y en la vista previa. */
+export const cifrasDeTarjeta = ({ tipo, cifras, codec, medicion }) => enLinea(
+  cifras.filter((c) => EN_TARJETA[tipo].includes(c.clave)), [codec, ...(medicion.relleno ? ["fondo de relleno"] : [])]);
 
 export function describir(a) {
   const m = a.medicion;
@@ -143,6 +145,8 @@ const SIMBOLOS = {
   camara: { nombre: "Extraer el fotograma", trazo: "M5.400 2.600h5.200l1 1.900H15v9H1v-9h3.400zM8 5.800a3.300 3.300 0 1 0 0 6.600 3.300 3.300 0 0 0 0-6.600zM8 7.300a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z" },
   parecidos: { nombre: "Ordenar los grupos por parecido", trazo: "M6 3a5 5 0 1 0 0 10A5 5 0 0 0 6 3zm0 1.500a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7zM10 3c-.500 0-1 .100-1.500.200A6 6 0 0 1 10 4.500a3.500 3.500 0 1 1 0 7 6 6 0 0 1-1.500 1.300A5 5 0 1 0 10 3z" },
   lente: { nombre: "Lupa", trazo: "M6.800 1.200a5.600 5.600 0 1 0 3.300 10.100l3.300 3.300 1.400-1.400-3.300-3.300A5.600 5.600 0 0 0 6.800 1.200zm0 1.800a3.800 3.800 0 1 1 0 7.600 3.800 3.800 0 0 1 0-7.600z" },
+  caja: { nombre: "Caja", trazo: "M1.500 2.300h13v3.500h-13zM2.500 6.900h11v6.800h-11zM6 8.400V10h4V8.400z" },
+  sala: { nombre: "Sala", trazo: "M5.300 1.300h5.400v1.600H10v3.600l3.900 6.200c.700 1-.100 2.200-1.200 2.200H3.300c-1.100 0-1.900-1.200-1.200-2.200L6 6.500V2.900h-.700zM7.600 2.900v4L6.100 9.300h3.800L8.400 6.900v-4z" },
   historial: { nombre: "Historial", trazo: "M8.600 2a6 6 0 0 0-5.700 4.100L1.300 5.200.900 10.200l4.600-2.100-1.200-.800a4.400 4.400 0 1 1 1 4.200l-1.200 1.200A6 6 0 1 0 8.600 2zM7.800 4.900h1.500v2.900l2 1.300-.800 1.300-2.700-1.800z" },
 };
 

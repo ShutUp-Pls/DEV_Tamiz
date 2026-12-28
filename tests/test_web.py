@@ -18,13 +18,13 @@ def cliente(almacen: Almacen):
 
 def test_lista_y_detalla_grupos(cliente):
     todos = cliente.get("/api/grupos", base_url=BASE).json
-    assert [(g["grupo"], g["tipo"], g["archivos"]) for g in todos if g["porDefecto"]] == [
-        (-3, "compilado", 0), (-2, "imagen", 1), (-1, "video", 1)
+    assert [(g["grupo"], g["tipo"], g["archivos"]) for g in todos if g["clase"] != "grupo"] == [
+        (-4, "mixto", 0), (-3, "compilado", 0), (-2, "imagen", 1), (-1, "video", 1)
     ]
     solo = cliente.get("/api/grupos/-1", base_url=BASE).json
-    assert [a["ruta"] for a in solo["archivos"]] == ["x/unico.mp4"] and len(solo["pistas"]) == 1
+    assert [a["ruta"] for a in solo["archivos"]] == ["x/unico.mp4"] and not solo["pistas"]
     assert next(g for g in todos if g["grupo"] == -1)["rutas"] == ["x/unico.mp4"]
-    grupos = [g for g in todos if not g["porDefecto"]]
+    grupos = [g for g in todos if g["clase"] == "grupo"]
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
     assert sorted(g["tipo"] for g in grupos) == ["imagen", "video", "video"]
     detalle = cliente.get(f"/api/grupos/{grupos[0]['grupo']}", base_url=BASE).json
@@ -195,8 +195,8 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     nuevo = enviar("/api/grupos").json["grupo"]
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
-        "desactualizado": False, "octetos": 0, "fijado": False, "porDefecto": False,
-        "enEspera": False, "enteros": 0, "rutas": [], "ids": [], "carpeta": False, "padre": None,
+        "desactualizado": False, "octetos": 0, "fijado": False, "clase": "grupo",
+        "admite": None, "enteros": 0, "rutas": [], "ids": [], "carpeta": False, "padre": None,
         "lugar": None,
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []

@@ -6,7 +6,7 @@ from conftest import cobertura, fichas
 
 from tamiz import grupos
 from tamiz.alineacion import CONTENIDO, Relacion, Segmento
-from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_IMAGENES, COMPILADOS, Almacen
 from tamiz.compilados import CUBIERTA, HUECO
 from tamiz.web.servidor import crear_app
 
@@ -32,7 +32,7 @@ def test_las_fotos_cubren_su_parte_y_un_plano_quieto_no(con_fotos: Almacen):
 def test_una_foto_en_otro_sitio_o_en_ninguno(con_fotos: Almacen):
     f = fichas(con_fotos)
     foto = f["fija.jpg"].archivo.id
-    assert f["fija.jpg"].grupo == IMAGENES_EN_ESPERA
+    assert f["fija.jpg"].grupo == CAJA_DE_IMAGENES
     grupos.mover(con_fotos, foto, None)
     assert cobertura(con_fotos).huecos == 1 and fichas(con_fotos)["fija.jpg"].usos
     (con_fotos.raiz / "fija.jpg").unlink()

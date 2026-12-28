@@ -142,10 +142,13 @@ function conEnteros(numeros) {
   return [...todos, ...enteros.map((g) => g.grupo)];
 }
 
+/* Las cajas y las salas no se eligen: ni se reúnen ni se mueven. */
+const esGrupo = (numero) => grupos.get(numero)?.clase === "grupo";
+
 export function abrirEnPanel(numero) {
   if (numero === abierto) return;
   abierto = numero;
-  if (grupos.get(numero)?.porDefecto) {
+  if (!esGrupo(numero)) {
     ancla = extremo = null;
     elegir([]);
   } else elegirSolo(numero);
@@ -182,7 +185,7 @@ export function reunir() {
 
 async function crearCarpeta(numeros) {
   const { grupo } = await pedir("/api/carpetas", { grupos: numeros });
-  if (grupos.get(abierto)?.porDefecto === false) elegirSolo(abierto);
+  if (esGrupo(abierto)) elegirSolo(abierto);
   else elegir([]);
   await acciones.alCambiar(grupo, false);
 }
@@ -227,7 +230,7 @@ export function movible(nodo, g, abrir) {
       arrastrado = false;
       return;
     }
-    if (g.porDefecto) {
+    if (g.clase !== "grupo") {
       if (e.shiftKey || suma(e)) avisar(`«${g.nombre}» siempre está aparte: no se agrupa ni se mueve.`);
       else abrir();
     } else if (e.shiftKey) elegirTramo(g.grupo, suma(e) ? [...elegidos] : []);
@@ -240,7 +243,7 @@ export function movible(nodo, g, abrir) {
     }
   });
   nodo.addEventListener("mousedown", (e) => { if (e.shiftKey) e.preventDefault(); });
-  if (g.porDefecto) return nodo;
+  if (g.clase !== "grupo") return nodo;
   nodo.addEventListener("pointerdown", (inicio) => {
     arrastrado = false;
     if (inicio.button || inicio.target.closest(".accion")) return;

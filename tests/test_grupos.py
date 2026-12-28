@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 
 from tamiz import cli, grupos
-from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_IMAGENES, CAJA_DE_VIDEOS, CAJA_MIXTA, COMPILADOS, Almacen
 from tamiz.configuracion import Calidad
 from tamiz.errores import ErrorOperacion
+from tamiz.web.servidor import crear_app
 
 
 def ficha(almacen, ruta):
@@ -102,8 +103,8 @@ def test_en_un_grupo_caben_videos_e_imagenes(almacen: Almacen):
     assert grupos.obtener(almacen, nuevo).tipo is None
     grupos.mover_varios(almacen, [foto.archivo.id, video.archivo.id], nuevo)
     assert grupos.obtener(almacen, nuevo).tipo == "mixto"
-    # Los que existen siempre son la excepción.
-    for destino, intruso in ((VIDEOS_EN_ESPERA, foto), (COMPILADOS, foto), (IMAGENES_EN_ESPERA, video)):
+    # Las cajas de un solo tipo y la sala son la excepción.
+    for destino, intruso in ((CAJA_DE_VIDEOS, foto), (COMPILADOS, foto), (CAJA_DE_IMAGENES, video)):
         with pytest.raises(ErrorOperacion, match="solo admite"):
             grupos.mover(almacen, intruso.archivo.id, destino)
 
@@ -200,22 +201,22 @@ def test_el_contenido_propio_sale_de_lo_que_no_tiene_nadie_mas(dataset: Path, al
     assert float(solo[enteros[0]]["texto"].split()[0]) == pytest.approx(4, abs=0.6)
 
 
-def test_lo_que_no_es_de_ningun_grupo_espera(dataset: Path, almacen: Almacen, papelera: Path):
-    assert rutas(almacen, VIDEOS_EN_ESPERA) == {"x/unico.mp4"}
-    assert rutas(almacen, IMAGENES_EN_ESPERA) == {"otra.jpg"}
+def test_lo_que_no_es_de_ningun_grupo_va_a_su_caja(dataset: Path, almacen: Almacen, papelera: Path):
+    assert rutas(almacen, CAJA_DE_VIDEOS) == {"x/unico.mp4"}
+    assert rutas(almacen, CAJA_DE_IMAGENES) == {"otra.jpg"}
     # El que se queda solo sin que nadie lo decida va con ellos.
     numero = ficha(almacen, "x/b.mp4").grupo
     shutil.move(dataset / "x/b.mp4", papelera / "b.mp4")
     assert not grupos.obtener(almacen, numero).a_la_vista
-    espera = {f.archivo.ruta: f for f in grupos.obtener(almacen, VIDEOS_EN_ESPERA).fichas}
+    espera = {f.archivo.ruta: f for f in grupos.obtener(almacen, CAJA_DE_VIDEOS).fichas}
     assert espera.keys() == {"x/unico.mp4", "x/b_espejo.mp4"}
     # No se ha quedado ahí: si su copia vuelve, vuelve el grupo.
     shutil.move(papelera / "b.mp4", dataset / "x/b.mp4")
     assert rutas(almacen, numero) == {"x/b.mp4", "x/b_espejo.mp4"}
-    # Y una copia nueva lo saca de la espera al analizar.
+    # Y una copia nueva lo saca de la caja al analizar.
     shutil.copy(dataset / "x/unico.mp4", dataset / "x/unico_2.mp4")
     assert cli.principal(["analizar", str(dataset)]) == 0
-    assert rutas(almacen, VIDEOS_EN_ESPERA) == set()
+    assert rutas(almacen, CAJA_DE_VIDEOS) == set()
     assert rutas(almacen, ficha(almacen, "x/unico.mp4").grupo) == {"x/unico.mp4", "x/unico_2.mp4"}
 
 
@@ -233,11 +234,11 @@ def test_un_grupo_limpiado_se_queda_aunque_le_quede_uno(dataset: Path, almacen: 
     assert rutas(almacen, numero) == {"x/b.mp4", "x/b_espejo.mp4"}
 
 
-def test_de_la_espera_se_sale_a_mano(almacen: Almacen):
+def test_de_una_caja_se_sale_a_mano(almacen: Almacen):
     unico = ficha(almacen, "x/unico.mp4").archivo.id
     b = ficha(almacen, "x/b.mp4").grupo
     grupos.mover(almacen, unico, b)
-    assert "x/unico.mp4" in rutas(almacen, b) and not rutas(almacen, VIDEOS_EN_ESPERA)
+    assert "x/unico.mp4" in rutas(almacen, b) and not rutas(almacen, CAJA_DE_VIDEOS)
 
 
 def test_limpiar_no_actua_si_algo_no_cuadra(dataset: Path, almacen: Almacen):
@@ -255,3 +256,31 @@ def test_limpiar_no_actua_si_algo_no_cuadra(dataset: Path, almacen: Almacen):
     assert (dataset / "x/b.mp4").exists() and (dataset / "x/b_espejo.mp4").exists()
     assert not grupos.obtener(almacen, numero).desactualizado
     assert grupos.limpiar(almacen, numero, ids[:1]).movidos == 1
+
+
+def test_en_la_caja_mixta_cabe_de_todo_y_nadie_se_compara(dataset: Path, almacen: Almacen):
+    dentro = ["ig/video.mp4", "tiktok/marca.mp4", "foto.jpg", "x/foto.png"]
+    copia = ficha(almacen, "x/foto.png").motivo or ficha(almacen, "foto.jpg").motivo
+    assert copia.startswith("copia exacta de ")
+    assert grupos.mover_varios(almacen, ids_de(almacen, *dentro), CAJA_MIXTA) == CAJA_MIXTA
+    caja = grupos.obtener(almacen, CAJA_MIXTA)
+    assert (caja.clase, caja.tipo, caja.nombre) == ("caja", "mixto", "Caja mixta") and not caja.compite
+    vista = crear_app(almacen, 8051).test_client().get(
+        f"/api/grupos/{CAJA_MIXTA}", base_url="http://127.0.0.1:8051"
+    ).json
+    assert vista["clase"] == "caja" and not vista["pistas"] and not vista["compilados"]
+    assert [a["ruta"] for a in vista["archivos"]] == sorted(dentro)
+    for a in vista["archivos"]:
+        assert not a["rasgos"] and not a["motivo"] and a["cifras"]
+        assert all(c["marca"] is None and not c["rango"] and c["clave"] != "nota" for c in a["cifras"])
+    # Ni se quita, ni se limpia, ni la vacía un análisis.
+    with pytest.raises(ErrorOperacion):
+        grupos.eliminar(almacen, CAJA_MIXTA)
+    with pytest.raises(ErrorOperacion, match="De una caja"):
+        grupos.limpiar(almacen, CAJA_MIXTA, ids_de(almacen, "foto.jpg"))
+    assert cli.principal(["analizar", str(dataset)]) == 0
+    assert rutas(almacen, CAJA_MIXTA) == set(dentro)
+    # Al salir de ella vuelven a medirse entre sí.
+    nuevo = grupos.mover_varios(almacen, ids_de(almacen, *dentro[:2]), None)
+    grupos.actualizar(almacen, nuevo, Calidad())
+    assert any(c["marca"] for p in pistas(almacen, nuevo).values() for c in p["cifras"])

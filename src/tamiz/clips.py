@@ -23,7 +23,7 @@ import numpy as np
 
 from tamiz import disco, grupos, historial, papelera
 from tamiz.alineacion import CONTENIDO, SOLAPADO, Relacion, Segmento, clasificar, relacionar
-from tamiz.almacen import IMAGENES_EN_ESPERA, Almacen, Archivo
+from tamiz.almacen import CAJA_DE_IMAGENES, Almacen, Archivo
 from tamiz.analisis import TODAS_LAS_COMBINACIONES, medir_solo
 from tamiz.compilados import unir
 from tamiz.configuracion import Configuracion
@@ -184,7 +184,7 @@ def extraer_fotograma(
     almacen: Almacen, ajustes: Configuracion, archivo: Archivo, segundo: float, zona: Zona | None,
     cerrojo: AbstractContextManager,
 ) -> str:
-    """Guarda un fotograma, entero o recortado, en Imágenes en espera. Devuelve su ruta.
+    """Guarda un fotograma, entero o recortado, en la caja de imágenes. Devuelve su ruta.
 
     Va en PNG, sin perder nada: se saca de un video porque se ve mejor que la captura que ya había.
     """
@@ -205,7 +205,7 @@ def extraer_fotograma(
         imagen = indexar_uno(almacen, ruta, IMAGEN, ajustes.extraccion)
         disco.heredar_origen(almacen, archivo, imagen)
         grupos.agregar(
-            almacen, imagen.id, IMAGENES_EN_ESPERA,
+            almacen, imagen.id, CAJA_DE_IMAGENES,
             f"recortado de {archivo.ruta}, fotograma en {_instante_leible(segundo)}",
             medir_solo(almacen, ajustes, imagen),
             _relacionar_fotograma(almacen, ajustes, archivo, segundo, imagen),

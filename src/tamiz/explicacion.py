@@ -18,6 +18,7 @@ from tamiz import calidad, grupos
 from tamiz.almacen import Almacen, Ficha
 from tamiz.calidad import EFICIENCIA_CODEC, Medicion, Nota
 from tamiz.comparativa import (
+    DE_LA_COMPARACION,
     ESPECIAL,
     FPS_DISTINTOS,
     FPS_EQUIVALENTES,
@@ -41,8 +42,6 @@ CUADRO = (
     "encuadre",
 )
 """El orden del cuadro y de sus explicaciones: antes lo que más resume."""
-DE_LA_COMPARACION = {"nota", "limpieza", "encuadre", "propio"}
-"""Lo que no significa nada sin otras copias con las que compararse."""
 ANCHO_VISIBLE = 2.56
 """Píxeles que ocupa un borde, del 10 al 90 % de su altura, por cada uno de desviación."""
 _TINTE = re.compile("\x02(\\w+)\x1f(.*?)\x03", re.DOTALL)
@@ -210,9 +209,10 @@ def _trocear(texto: str) -> list[list[str | None]]:
 def _avisos(grupo: Grupo, ficha: Ficha, fuera: Collection[int]) -> list[str]:
     avisos = []
     if grupo.de_compilados:
-        avisos.append("Está en Compilados: lo que cuenta es qué partes suyas están en otros archivos.")
+        avisos.append("Está en la sala de compilados: lo que cuenta es qué partes suyas están en otros "
+                      "archivos.")
     elif not grupo.compite:
-        avisos.append("En este grupo no se compara nada: son sus propias medidas.")
+        avisos.append("Está en una caja: no se compara con nadie, y esto es lo que mide él solo.")
     elif ficha.archivo.id in fuera and not grupo.desactualizado:
         avisos.append("Está opaco u oculto, así que no entra en la comparación. Con el ojo vuelve.")
     if not ficha.medicion.pixeles:

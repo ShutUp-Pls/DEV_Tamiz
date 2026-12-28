@@ -8,7 +8,7 @@ from conftest import fichas
 from tamiz import calidad, cli, grupos
 from tamiz.agrupacion import agrupar
 from tamiz.alineacion import CONTENIDO, DUPLICADO, Relacion, Segmento
-from tamiz.almacen import IMAGENES_EN_ESPERA, Almacen
+from tamiz.almacen import CAJA_DE_IMAGENES, Almacen
 from tamiz.configuracion import Alineacion, Configuracion
 from tamiz.explicacion import explicar
 from tamiz.pistas import Pista, Tramo, situar_imagenes
@@ -27,7 +27,7 @@ def test_cada_imagen_va_con_el_video_del_que_salio(mixto: Almacen):
     grupo = {r: x.grupo for r, x in f.items()}
     assert grupo["a.mp4"] == grupo["a_baja.mp4"] == grupo["captura.png"] == grupo["captura_baja.jpg"] > 0
     assert grupo["b.mp4"] == grupo["de_b.jpg"] > 0 and grupo["a.mp4"] != grupo["b.mp4"]
-    assert grupo["ajena.jpg"] == IMAGENES_EN_ESPERA
+    assert grupo["ajena.jpg"] == CAJA_DE_IMAGENES
     assert grupos.obtener(mixto, grupo["a.mp4"]).tipo == "mixto"
     # El video es la portada: enseña más que su fotograma.
     assert f["a.mp4"].representante and f["b.mp4"].representante
@@ -98,7 +98,7 @@ def test_se_puede_apagar(mixto: Almacen):
     assert cli.principal(["analizar", str(mixto.raiz)]) == 0
     f = fichas(mixto)
     assert f["captura.png"].grupo == f["captura_baja.jpg"].grupo != f["a.mp4"].grupo
-    assert f["de_b.jpg"].grupo == IMAGENES_EN_ESPERA
+    assert f["de_b.jpg"].grupo == CAJA_DE_IMAGENES
 
 
 def test_una_imagen_no_junta_dos_videos_distintos():
