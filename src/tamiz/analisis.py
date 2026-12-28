@@ -1,4 +1,4 @@
-"""Orquesta el análisis: candidatos -> relaciones -> grupos -> calidad -> veredictos.
+"""Orquesta el análisis: candidatos -> relaciones -> grupos -> calidad.
 
 Son etapas que se pueden pasar de una en una. Cada una guarda lo que ha encontrado y empieza por leer lo
 que dejó la anterior, también al analizar de un tirón: así las dos formas no pueden dar otra cosa. Los
@@ -12,7 +12,7 @@ import multiprocessing
 import os
 import threading
 import time
-from collections import Counter, OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -27,12 +27,18 @@ from tqdm import tqdm
 
 from tamiz import calidad, geometria, grupos, registro
 from tamiz.agrupacion import Agrupacion, agrupar, es_debil
-from tamiz.alineacion import FOTO_MINIMA_S, IDENTICO, Relacion, Segmento, relacionar
+from tamiz.alineacion import (
+    FOTO_MINIMA_S,
+    IDENTICO,
+    Relacion,
+    Segmento,
+    mascara_cubierta,
+    relacionar,
+)
 from tamiz.almacen import COMPILADOS, Almacen, Archivo, Etapa
 from tamiz.calidad import Medicion, Prueba, quitar_bandas
 from tamiz.candidatos import Candidato, Combinacion, buscar
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR, DESCARTAR, SIN_COPIAS, Miembro, Veredicto, decidir
 from tamiz.errores import ErrorConfiguracion, ErrorMedio
 from tamiz.huellas import COMPLETO, REGIONES, Firma, distancia
 from tamiz.indexado import Avisar, firmar, olvidar_ausentes, receta, recorrer
@@ -56,6 +62,10 @@ MAX_FOTOGRAMAS_DE_FOTO = 96
 ANCHO_DE_FOTO = 320
 HILOS_DE_FOTOS = 8
 VIDEOS_POR_IMAGEN = 8
+CASI_TODO = 0.95
+"""Desde qué parte de un archivo se da por visto en los demás."""
+DISTANCIA_INEQUIVOCA = 3.0
+"""Con huellas así de cercanas no hace falta superponer los fotogramas para saber que es una copia."""
 HILOS = max(2, (os.cpu_count() or 4) - 2)
 _log = registro.obtener("analisis")
 
@@ -70,8 +80,17 @@ TODAS_LAS_COMBINACIONES: tuple[Combinacion, ...] = (
 class Resumen:
     archivos: int = 0
     grupos: int = 0
-    estados: Counter[str] = field(default_factory=Counter)
     compilaciones: int = 0
+
+
+@dataclass
+class Valoracion:
+    """Lo que se dice de un archivo en su grupo. `motivo`, de dónde sale, si se sabe."""
+
+    archivo: int
+    medicion: Medicion
+    motivo: str = ""
+    representante: bool = False
 
 
 _contexto: tuple[Sequence[Firma], Configuracion] | None = None
@@ -169,7 +188,7 @@ def sello_de_agrupacion(almacen: Almacen, ajustes: Configuracion, etapas: Mappin
 def sello_de_evaluacion(ajustes: Configuracion, etapas: Mapping[str, Etapa]) -> str:
     return _sellar_con(
         etapas[AGRUPAR].version, grupos.REGLAS, astuple(ajustes.geometria), astuple(ajustes.calidad),
-        astuple(ajustes.decision),
+        grupos.RETIRADO_DEL_SELLO,
     )
 
 
@@ -287,7 +306,7 @@ class Analizador:
             )
 
     def evaluar(self, cerrojo: AbstractContextManager | None = None) -> Resumen:
-        """Mide los archivos de cada grupo, sugiere con cuáles quedarse y los lleva a la revisión.
+        """Mide los archivos de cada grupo y los lleva a la revisión.
 
         El cerrojo, que detiene las ediciones, solo se toma al guardar.
         """
@@ -568,17 +587,14 @@ class Analizador:
                 hilos.map(self._evaluar, multiples), total=len(multiples),
                 desc="Evaluando grupos", disable=not multiples,
             ))
-        veredictos = dict(zip(map(tuple, multiples), evaluados, strict=True))
+        valorados = dict(zip(map(tuple, multiples), evaluados, strict=True))
         filas, resumen, numeros = [], Resumen(grupos=len(multiples)), itertools.count(1)
         for grupo in agrupacion.grupos:
             compilado = grupo[0] in agrupacion.compilaciones
             if len(grupo) == 1:
-                # Tampoco se juzga aquí un compilado: cuánto está cubierto cambia con cada archivo
-                # que entra o sale, y se calcula al consultarlo.
-                propia = Veredicto(grupo[0], CONSERVAR, SIN_COPIAS, True)
-                resultado = [(propia, Medicion())]
+                resultado = [Valoracion(grupo[0], Medicion(), representante=True)]
             else:
-                resultado = veredictos[tuple(grupo)]
+                resultado = valorados[tuple(grupo)]
             filas += self._filas(COMPILADOS if compilado else next(numeros), resultado)
         self._situar_fotos()
         with cerrojo:
@@ -591,9 +607,6 @@ class Analizador:
             self._sellar(agrupacion, finales)
         resumen.archivos = sum(len(g.fichas) for g in finales)
         resumen.compilaciones = sum(len(g.fichas) for g in finales if g.de_compilados)
-        resumen.estados = Counter(
-            CONSERVAR if f.conviene else DESCARTAR for g in finales for f in g.fichas
-        )
         return resumen
 
     def _sellar(self, agrupacion: Agrupacion, finales: Collection[grupos.Grupo]) -> None:
@@ -627,15 +640,15 @@ class Analizador:
         ]
 
     def _filas(
-        self, grupo: int, resultado: list[tuple[Veredicto, Medicion]]
-    ) -> list[tuple[int, int, str, str, bool, Medicion]]:
+        self, grupo: int, resultado: list[Valoracion]
+    ) -> list[tuple[int, int, str, bool, Medicion]]:
         filas = []
-        for v, medicion in resultado:
+        for v in resultado:
             propio = self.archivos[v.archivo]
-            filas.append((propio.id, grupo, v.estado, v.motivo, v.representante, medicion))
+            filas.append((propio.id, grupo, v.motivo, v.representante, v.medicion))
             motivo = f"copia exacta de {propio.ruta}"
             filas += [
-                (copia.id, grupo, DESCARTAR, motivo, False, medicion)
+                (copia.id, grupo, motivo, False, v.medicion)
                 for copia in self.copias[v.archivo]
             ]
         return filas
@@ -670,7 +683,7 @@ class Analizador:
 
         return max(grupo, key=valor)
 
-    def _evaluar(self, grupo: Sequence[int]) -> list[tuple[Veredicto, Medicion]]:
+    def _evaluar(self, grupo: Sequence[int]) -> list[Valoracion]:
         referencia = self._elegir_referencia(grupo)
         comparaciones = {
             n: self._comparar(referencia, n) for n in grupo if n != referencia
@@ -689,17 +702,42 @@ class Analizador:
         confirmados = {n for n, c in comparaciones.items() if c.encaje is not None}
         if confirmados:
             confirmados.add(referencia)
-        miembros = [
-            Miembro(n, self.firmas[n], mediciones[n], n in confirmados)
-            for n in grupo
-        ]
+        orden = sorted(grupo, key=lambda n: -self._valor(n, mediciones[n]))
+        self._buscar_lo_comun(orden, confirmados, mediciones)
+        return [Valoracion(n, mediciones[n], representante=n == orden[0]) for n in orden]
 
-        def relacionar_miembros(x: int, y: int) -> Relacion | None:
-            # Si ambos encajan con la referencia son la misma escena: no hay que releerlos.
-            return self.relacion(x, y, comprobar=not {x, y} <= confirmados)
+    def _valor(self, n: int, medicion: Medicion) -> float:
+        """Para elegir la portada del grupo: buena, entera y sin recortar."""
+        firma = self.firmas[n]
+        segundos = float(firma.utiles.sum()) / firma.fps if firma.fps else 1.0
+        return medicion.puntaje * (segundos * medicion.encuadre) ** 0.5
 
-        veredictos = decidir(miembros, relacionar_miembros, self.configuracion.decision)
-        return [(v, mediciones[v.archivo]) for v in veredictos]
+    def _buscar_lo_comun(
+        self, orden: Sequence[int], confirmados: Collection[int], mediciones: Mapping[int, Medicion]
+    ) -> None:
+        """Completa las relaciones entre los del grupo: de ellas salen las pistas y qué es solo de uno.
+
+        Basta con comparar a cada uno con los que aportan algo que no tienen los anteriores.
+        """
+        apoyos = [orden[0]]
+        for n in orden[1:]:
+            firma, tramos, distancias = self.firmas[n], [], []
+            for otro in apoyos:
+                if firma.fps and not self.firmas[otro].fps:
+                    continue  # Una imagen no dice nada de lo que dura un video.
+                # Si ambos encajan con la referencia son la misma escena: no hay que releerlos.
+                r = self.relacion(n, otro, comprobar=not {n, otro} <= set(confirmados))
+                if r is not None:
+                    tramos += [(s.a0, s.a1) if r.a == n else (s.b0, s.b1) for s in r.segmentos]
+                    distancias.append(r.distancia)
+            utiles = firma.utiles
+            cubierto = float(bool(distancias))
+            if firma.fps and utiles.any():
+                cubierto = float((mascara_cubierta(firma, tramos) & utiles).sum() / utiles.sum())
+            if cubierto < CASI_TODO:
+                apoyos.append(n)
+            elif n not in confirmados and max(distancias) > DISTANCIA_INEQUIVOCA:
+                mediciones[n].dudosa = True
 
     def _situar_imagenes(self, grupo: Sequence[int]) -> None:
         """Comprueba cada imagen con los videos del grupo que la muestran: si falta uno, queda otro."""
@@ -828,10 +866,10 @@ class Analizador:
 def evaluar_aparte(
     almacen: Almacen, configuracion: Configuracion, archivos: Sequence[Archivo],
     relaciones: Mapping[tuple[str, str], Relacion], plantillas: np.ndarray, al_medir: Callable[[], None],
-) -> tuple[dict[str, tuple[Veredicto, Medicion]], list[Relacion]]:
-    """Juzga unos archivos de distinto contenido como si el análisis los hubiera reunido.
+) -> tuple[dict[str, Valoracion], list[Relacion]]:
+    """Mide unos archivos de distinto contenido como si el análisis los hubiera reunido.
 
-    `relaciones` son las conocidas, por los contenidos de sus dos lados. Devuelve cada veredicto por
+    `relaciones` son las conocidas, por los contenidos de sus dos lados. Devuelve cada valoración por
     contenido y las relaciones que ha habido que buscar.
     """
     aparte = Analizador(almacen, configuracion)
@@ -850,10 +888,7 @@ def evaluar_aparte(
         if conocida:
             aparte.relaciones[a, b] = replace(conocida, a=a, b=b)
     previas = set(aparte.relaciones)
-    resultado = {
-        archivos[v.archivo].contenido: (v, medicion)
-        for v, medicion in aparte._evaluar(range(len(archivos)))
-    }
+    resultado = {archivos[v.archivo].contenido: v for v in aparte._evaluar(range(len(archivos)))}
     nuevas = [
         replace(r, a=archivos[a].id, b=archivos[b].id) for (a, b), r in aparte.relaciones.items()
         if r and (a, b) not in previas and aparte._verificadas.get((a, b), True)

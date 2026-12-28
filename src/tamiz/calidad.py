@@ -93,26 +93,14 @@ class Nota:
 
 
 @dataclass
-class Puesto:
-    """Con qué se ordenaron las copias para elegir la mejor."""
-
-    nota: float
-    completitud: float
-    amplitud: float
-
-    @property
-    def valor(self) -> float:
-        return self.nota * (self.completitud * self.amplitud) ** 0.5
-
-
-@dataclass
 class Medicion:
     """`encuadre` es el área de escena visible respecto a la referencia del grupo.
 
     `alterada` señala un reflejo o un filtro de color que la mayoría de las copias no tiene.
     `ruido` es lo que varían sus zonas lisas por encima de las de la referencia, y puede ser negativo;
-    None si no se han podido comparar.
-    Desde `util`, lo que sigue no decide nada: son los pasos, para poder explicar el resultado.
+    None si no se han podido comparar. `dudosa` es que las huellas dicen que es una copia, pero no se ha
+    podido confirmar poniendo los fotogramas uno sobre otro.
+    Desde `util`, lo que sigue son los pasos, para poder explicar el resultado.
     """
 
     pixeles: float = 0.0
@@ -124,13 +112,13 @@ class Medicion:
     alterada: bool = False
     puntaje: float = 0.0
     ruido: float | None = None
+    dudosa: bool = False
     util: float | None = None
     detalles: list[float] = field(default_factory=list)
     ajuste: float = 1.0
     referencia: int | None = None
     prueba: Prueba | None = None
     nota: Nota | None = None
-    puesto: Puesto | None = None
 
     @property
     def pixeles_efectivos(self) -> float:
@@ -142,7 +130,9 @@ class Medicion:
             datos = _sin_compresion(datos)
         if "errores" in (datos.get("prueba") or {}):
             datos = datos | {"prueba": None}  # De cuando el detalle se medía de otra forma.
-        partes = {"prueba": Prueba, "nota": Nota, "puesto": Puesto}
+        # Los índices anteriores guardaban en qué puesto quedaba para sugerir con cuál quedarse.
+        datos = {k: v for k, v in datos.items() if k != "puesto"}
+        partes = {"prueba": Prueba, "nota": Nota}
         return cls(**datos | {k: t(**datos[k]) for k, t in partes.items() if datos.get(k)})
 
 
@@ -154,8 +144,7 @@ def _sin_compresion(datos: dict[str, Any]) -> dict[str, Any]:
         detalle, limpieza, _, fluidez = nota["pesos"]
         total = detalle + limpieza + fluidez
         nota["pesos"] = [p / total for p in (detalle, limpieza, fluidez)]
-        # El puesto se decidió con la nota de antes: ya no la explica.
-        datos |= {"nota": nota, "puesto": None}
+        datos |= {"nota": nota}
         datos["puntaje"] = Nota(**nota).total - PENALIZACION_ALTERADA * bool(datos.get("alterada"))
     return datos
 

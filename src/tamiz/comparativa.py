@@ -5,19 +5,20 @@ puede ser un 480p inflado, y 60 fps, 30 repetidos. Esos casos se marcan como esp
 
 Todas se eligen para que más sea mejor: así el color dice lo mismo en cualquiera.
 
-Lo marcado para descartar no entra en la comparación: ya se ha decidido, y lo que interesa es cuál
-de los que quedan es mejor.
+Lo que alguien aparta con el ojo no entra en la comparación: interesa cómo quedan los demás sin él.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from tamiz.alineacion import Relacion
 from tamiz.almacen import Ficha
 from tamiz.calidad import EFICIENCIA_CODEC, Medicion, parte_de_grano
 from tamiz.medios import VIDEO
-from tamiz.pistas import Pista
+from tamiz.pistas import Pista, con_segmentos
 
 MAYOR = "mayor"
 MENOR = "menor"
@@ -28,6 +29,10 @@ FPS_DISTINTOS = 0.8
 """Fracción de los fps declarados que deben ser distintos para no sospechar."""
 FPS_EQUIVALENTES = 0.9
 """Fracción de los fotogramas distintos con la que otra copia se considera igual de fluida."""
+PROPIO_MINIMO_S = 1.0
+"""Lo que yerran las huellas y los cortes entre escenas: menos de esto no es contenido."""
+PROPIO_MINIMO = 0.02
+"""Y qué parte del video debe ser, para que en uno largo no cuente lo que se pierde al alinear."""
 APARTE = ", sin contar los casos especiales"
 
 Sospecha = Callable[[int], str | None]
@@ -76,18 +81,27 @@ class _Columna:
         return [self.textos[iguales[0]], marca, None if visto_desde in iguales else iguales[0]]
 
 
-def comparar(fichas: Sequence[Ficha], pistas: Sequence[Pista] = ()) -> dict[int, list[Cifra]]:
-    """Las cifras de cada archivo. Los videos necesitan sus pistas, por la velocidad de cada uno."""
+def comparar(
+    fichas: Sequence[Ficha], pistas: Sequence[Pista] = (), fuera: Collection[int] = (),
+    relaciones: Sequence[Relacion] = (),
+) -> dict[int, list[Cifra]]:
+    """Las cifras de cada archivo. Los videos necesitan sus pistas, por la velocidad de cada uno.
+
+    Los de `fuera` conservan sus cifras, sin marcas, y las de los demás no cuentan con ellos.
+    """
     escalas = {p.archivo: p.tramos[0].escala for p in pistas}
     grupo = {f.archivo.id: f for f in fichas if f.archivo.tipo != VIDEO or f.archivo.id in escalas}
-    columnas = _comparadas({n: f for n, f in grupo.items() if not f.descartado}, escalas)
+    comparados = {n: f for n, f in grupo.items() if n not in fuera}
+    columnas = _comparadas(comparados, escalas)
+    if videos := {n: f for n, f in comparados.items() if f.archivo.tipo == VIDEO}:
+        columnas += [_propio(videos, grupo, relaciones)] if len(videos) > 1 else []
     cifras = {}
     for n, ficha in grupo.items():
-        if ficha.descartado:
+        if n in fuera:
             cifras[n] = [c.cifra(n) for c in _comparadas({n: ficha}, escalas) if n in c.valores]
             rangos = {c.clave: c.rango(n) for c in columnas}
             for cifra in cifras[n]:
-                cifra.rango = rangos[cifra.clave]
+                cifra.rango = rangos.get(cifra.clave, [])
         else:
             cifras[n] = [c.cifra(n) for c in columnas if n in c.valores]
     return cifras
@@ -98,6 +112,48 @@ def _comparadas(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> lis
     videos = {n: f for n, f in grupo.items() if f.archivo.tipo == VIDEO}
     duracion, *resto = _de_video(videos, escalas)
     return [duracion, _resolucion(grupo), *resto, *_de_calidad(grupo)]
+
+
+def _propio(
+    videos: Mapping[int, Ficha], grupo: Mapping[int, Ficha], relaciones: Sequence[Relacion]
+) -> _Columna:
+    """Los segundos de cada uno que no muestra ningún otro de los que se comparan."""
+    duraciones = {n: f.archivo.metadatos.duracion for n, f in videos.items()}
+    # Lo que se sabe de un archivo vale para sus copias exactas, aunque a él lo hayan apartado.
+    iguales = defaultdict(list)
+    for n, f in videos.items():
+        iguales[f.archivo.contenido].append(n)
+    comunes = {
+        n: [(0.0, d)] if len(iguales[videos[n].archivo.contenido]) > 1 else []
+        for n, d in duraciones.items()
+    }
+    for r in relaciones:
+        if r.a not in grupo or r.b not in grupo:
+            continue
+        de_a, de_b = (iguales.get(grupo[n].archivo.contenido, []) for n in (r.a, r.b))
+        if de_a and de_b:
+            for x in con_segmentos(r, {r.a: duraciones[de_a[0]], r.b: duraciones[de_b[0]]}).segmentos:
+                for n in de_a:
+                    comunes[n].append((x.a0, x.a1))
+                for n in de_b:
+                    comunes[n].append((x.b0, x.b1))
+    valores = {}
+    for n, duracion in duraciones.items():
+        solo = duracion - _cubierto(comunes[n])
+        valores[n] = round(solo, 1) if solo >= max(PROPIO_MINIMO_S, PROPIO_MINIMO * duracion) else 0.0
+    return _Columna(
+        "propio", "Contenido propio", valores, {n: f"{x:.1f} s" for n, x in valores.items()},
+        {n: (ESPECIAL, f"{x:.1f} s suyos no están en ningún otro video de los que se comparan")
+         for n, x in valores.items() if x},
+    )
+
+
+def _cubierto(zonas: Iterable[tuple[float, float]]) -> float:
+    total = hasta = 0.0
+    for inicio, fin in sorted(zonas):
+        total += max(0.0, fin - max(inicio, hasta))
+        hasta = max(hasta, fin)
+    return total
 
 
 def _de_video(grupo: Mapping[int, Ficha], escalas: Mapping[int, float]) -> list[_Columna]:

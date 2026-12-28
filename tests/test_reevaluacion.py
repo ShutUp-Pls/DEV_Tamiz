@@ -32,42 +32,41 @@ def test_da_lo_mismo_que_el_analisis(almacen: Almacen):
     antes = fichas(almacen)
     # Con otros ajustes todo está pendiente, y estos no cambian el resultado de ninguno.
     ajustes = Configuracion()
-    ajustes.decision.cobertura_descarte = 0.94
+    ajustes.calidad.superposicion_maxima = 0.1001
     hecho, pasos = rehacer(almacen, ajustes)
     assert hecho.evaluados == 3, "los que tienen copias, no los sueltos"
     assert not hecho.fallidos and pasos[-1][0] == pasos[-1][1] > 0
     for ruta, f in fichas(almacen).items():
         previa = antes[ruta]
-        assert (f.sugerencia, f.motivo, f.representante) == (
-            previa.sugerencia, previa.motivo, previa.representante
-        )
+        assert (f.motivo, f.representante) == (previa.motivo, previa.representante)
         assert f.medicion.puntaje == pytest.approx(previa.medicion.puntaje, abs=0.02)
     assert rehacer(almacen, ajustes)[0].evaluados == 0
 
 
-def test_las_razones_pasan_a_ser_las_del_grupo_actual(almacen: Almacen):
+def test_las_medidas_pasan_a_ser_las_del_grupo_actual(almacen: Almacen):
     f = fichas(almacen)
     b, baja, marca = (f[r] for r in ("x/b.mp4", "tiktok/video.mp4", "tiktok/marca.mp4"))
     nuevo = grupos.mover_varios(almacen, [baja.archivo.id, marca.archivo.id], None)
     grupos.mover(almacen, b.archivo.id, nuevo)
-    assert " (en " in fichas(almacen)["x/b.mp4"].motivo
     grupos.actualizar(almacen, nuevo, AJUSTES.calidad)
-    assert " (en " in fichas(almacen)["x/b.mp4"].motivo, "actualizar no vuelve a juzgar"
+    assert fichas(almacen)["tiktok/video.mp4"].medicion.referencia == f["ig/video.mp4"].archivo.id, (
+        "actualizar no vuelve a medir")
 
-    marcada = f["foto_baja.jpg"].archivo.id
-    almacen.decidir([marcada])
     hecho, _ = rehacer(almacen)
     # El nuevo y los dos de los que salió algo. El de las fotos no ha cambiado.
     assert hecho.evaluados == 3
     f = fichas(almacen)
-    assert not any(" (en " in x.motivo for x in f.values())
+    de_ahora = {x.archivo.id for x in f.values() if x.grupo == nuevo}
+    assert {x.medicion.referencia for x in f.values() if x.grupo == nuevo} <= {None, *de_ahora}
     assert sum(x.representante for x in f.values() if x.grupo == nuevo) == 1
-    # B no se parece a los otros dos: aporta algo. De las dos copias de A sobra la peor.
-    assert "aporta" in f["x/b.mp4"].motivo or f["x/b.mp4"].representante
-    assert f["tiktok/marca.mp4"].conviene or f["tiktok/video.mp4"].conviene
-    assert f["x/b_espejo.mp4"].motivo == "sin copias" and f["x/b_espejo.mp4"].representante
+    # B no se parece a los otros dos: todo lo suyo es propio.
+    cifras = {p["id"]: {c["clave"]: c for c in p["cifras"]}
+              for p in grupos.trazar(almacen, grupos.obtener(almacen, nuevo))}
+    assert cifras[b.archivo.id]["propio"]["marca"] == "especial"
+    assert cifras[marca.archivo.id]["propio"]["marca"] is None
+    assert f["x/b_espejo.mp4"].representante
     assert not any(g.desactualizado for g in grupos.todos(almacen).values())
-    assert f["foto_baja.jpg"].descartado and f["x/b.mp4"].grupo == nuevo, "ni marcas ni sitios cambian"
+    assert f["x/b.mp4"].grupo == nuevo, "los sitios no cambian"
     assert rehacer(almacen)[0].evaluados == 0
 
 
@@ -80,7 +79,7 @@ def test_dos_parecidos_reunidos_a_mano_se_comparan(almacen: Almacen):
         c.execute("DELETE FROM relaciones")
     rehacer(almacen)
     f = fichas(almacen)
-    assert f["ig/video.mp4"].representante and f["x/fragmento.mp4"].sugerencia == "descartar"
+    assert f["ig/video.mp4"].representante
     trazado = grupos.trazar(almacen, grupos.obtener(almacen, nuevo))
     assert all(p["alineada"] for p in trazado)
 
@@ -109,7 +108,7 @@ def test_la_compresion_ya_no_cuenta(almacen: Almacen, tmp_path):
             c.execute("UPDATE veredictos SET medicion = ? WHERE archivo = ?", (json.dumps(datos), n))
     for ruta, medida in esperada.items():
         leida = fichas(almacen)[ruta].medicion
-        assert leida.puntaje == pytest.approx(medida.puntaje) and leida.puesto is None
+        assert leida.puntaje == pytest.approx(medida.puntaje)
     calidad.puntuar([m for m in esperada.values()], AJUSTES.calidad)
     ajustes = tmp_path / "viejo.toml"
     ajustes.write_text("[calidad]\npeso_compresion = 0.15\n")

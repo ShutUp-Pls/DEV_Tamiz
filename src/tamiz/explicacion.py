@@ -1,8 +1,8 @@
-"""Cuenta, con las cifras de un archivo concreto, cómo se llegó a cada conclusión sobre él.
+"""Cuenta, con los datos de un archivo concreto, de dónde sale cada una de sus cifras.
 
-No mide nada: enseña los pasos que el análisis dejó guardados. Primero va el cuadro, para decidir
-de un vistazo; después, los apartados que lo explican, cada uno con un resultado, las líneas que
-lo justifican y, si hace falta, una tabla.
+No mide nada ni aconseja: enseña los pasos que el análisis dejó guardados. Primero va el cuadro, para
+verlas de un vistazo; después, un apartado por cada una, con su resultado, las líneas que lo justifican
+y, si hace falta, una tabla. Los dos comparten la clave: así se puede enseñar una sola.
 
 Una cifra del cuadro que reaparece en un apartado lleva el mismo color.
 """
@@ -10,16 +10,19 @@ Una cifra del cuadro que reaparece en un apartado lleva el mismo color.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from statistics import median
 
-from tamiz import calidad, grupos, relevo
+from tamiz import calidad, grupos
 from tamiz.almacen import Almacen, Ficha
 from tamiz.calidad import EFICIENCIA_CODEC, Medicion, Nota
 from tamiz.comparativa import (
+    ESPECIAL,
     FPS_DISTINTOS,
     FPS_EQUIVALENTES,
+    PROPIO_MINIMO,
+    PROPIO_MINIMO_S,
     VENTAJA_CLARA,
     bitrate_de,
     texto_bitrate,
@@ -27,7 +30,6 @@ from tamiz.comparativa import (
     texto_pct,
 )
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR
 from tamiz.errores import ErrorOperacion
 from tamiz.grupos import Grupo
 from tamiz.medios import VIDEO
@@ -35,9 +37,12 @@ from tamiz.medios import VIDEO
 RESPALDOS = 3
 BITS_DE_HUELLA = 64
 CUADRO = (
-    "nota", "resolucion", "detalle", "efectivos", "fps", "bitrate", "duracion", "limpieza", "encuadre",
+    "nota", "resolucion", "detalle", "efectivos", "fps", "bitrate", "duracion", "propio", "limpieza",
+    "encuadre",
 )
-"""El orden del cuadro: antes lo que más pesa al decidir."""
+"""El orden del cuadro y de sus explicaciones: antes lo que más resume."""
+DE_LA_COMPARACION = {"nota", "limpieza", "encuadre", "propio"}
+"""Lo que no significa nada sin otras copias con las que compararse."""
 ANCHO_VISIBLE = 2.56
 """Píxeles que ocupa un borde, del 10 al 90 % de su altura, por cada uno de desviación."""
 _TINTE = re.compile("\x02(\\w+)\x1f(.*?)\x03", re.DOTALL)
@@ -48,74 +53,133 @@ Cifras = Mapping[str, dict]
 
 @dataclass
 class Apartado:
+    clave: str
     titulo: str
     resultado: str
     lineas: list[str] = field(default_factory=list)
     tabla: list[list[str]] = field(default_factory=list)
 
 
-def explicar(almacen: Almacen, archivo: int, ajustes: Configuracion) -> dict:
+def explicar(
+    almacen: Almacen, archivo: int, ajustes: Configuracion, fuera: Collection[int] = ()
+) -> dict:
+    """`fuera` son los que se han apartado con el ojo: no se comparan con los demás."""
     grupo, ficha = next(
         ((g, f) for g in grupos.todos(almacen).values() for f in g.fichas if f.archivo.id == archivo),
         (None, None),
     )
     if grupo is None or ficha is None:
         raise ErrorOperacion("El archivo no está en ningún grupo.")
-    marcados = {f.archivo.id for f in grupo.fichas if f.descartado}
-    relevo.sin_contar(almacen, grupo, marcados, ajustes.decision)
-    es_video = ficha.archivo.tipo == VIDEO
-    del_grupo = {p["id"]: {c["clave"]: c for c in p["cifras"]} for p in grupos.trazar(almacen, grupo)}
-    cifras = del_grupo[archivo]
+    del_grupo = {
+        p["id"]: {c["clave"]: c for c in p["cifras"]} for p in grupos.trazar(almacen, grupo, fuera)
+    }
+    contado = contar(almacen, grupo, ficha, ajustes, del_grupo, fuera)
+    contado["frente"] = _frente(grupo, fuera)
+    contado["avisos"] = _avisos(grupo, ficha, fuera)
+    contado["apartados"] += _presentar(_de_donde_sale(almacen, grupo, ficha, del_grupo, fuera))
+    return contado
+
+
+def contar(
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, ajustes: Configuracion,
+    del_grupo: Mapping[int, Cifras], fuera: Collection[int] = (), sin: Collection[str] = (),
+) -> dict:
+    """El cuadro y sus explicaciones. `sin` son las cifras que aquí no vienen a cuento."""
+    cifras, medido = del_grupo[ficha.archivo.id], bool(ficha.medicion.pixeles)
+    explicaciones = {
+        "nota": lambda: _nota(grupo, ficha, ajustes, cifras),
+        "resolucion": lambda: _resolucion(grupo, ficha, del_grupo, fuera),
+        "detalle": lambda: _detalle(almacen, ficha, cifras),
+        "efectivos": lambda: _efectivos(ficha, cifras),
+        "fps": lambda: _fotogramas(ficha, cifras),
+        "bitrate": lambda: _bitrate(ficha, cifras),
+        "duracion": lambda: _duracion(ficha, cifras),
+        "propio": lambda: _propio(almacen, grupo, ficha, del_grupo, fuera),
+        "limpieza": lambda: _limpieza(ficha, ajustes, cifras),
+        "encuadre": lambda: _encuadre(ficha, cifras),
+    }
+    claves = [c for c in CUADRO if c not in sin and (grupo.compite or c not in DE_LA_COMPARACION)]
+    # Un análisis antiguo no guardaba el desglose de estas dos, pero algo se puede decir de ellas.
+    apartados = [
+        explicaciones[c]() for c in claves if c in cifras or (medido and c in ("nota", "limpieza"))
+    ]
+    return {
+        "id": ficha.archivo.id, "ruta": ficha.archivo.ruta, "frente": None, "avisos": [],
+        "cuadro": [cifras[c] for c in claves if c in cifras], "apartados": _presentar(apartados),
+    }
+
+
+def rasgos(grupo: Grupo, ficha: Ficha) -> list[dict]:
+    """Lo que llama la atención de un archivo y no es una cifra, con la misma forma que ellas."""
     if not grupo.compite:
-        return _sin_comparar(almacen, grupo, ficha, cifras)
-    apartados = [_sugerencia(almacen, grupo, ficha, ajustes, del_grupo)]
-    if ficha.medicion.pixeles:
-        apartados += [
-            _nota(grupo, ficha, ajustes, cifras), _detalle(almacen, ficha, cifras),
-            _resolucion(grupo, ficha, del_grupo),
-        ]
-        if es_video:
-            apartados += [_fotogramas(ficha, cifras), _bitrate(ficha, cifras)]
-        apartados.append(_limpieza(ficha, ajustes, cifras))
-        if es_video:
-            apartados.append(_duracion(ficha, cifras))
-    return {
-        "id": archivo, "ruta": ficha.archivo.ruta, "sugerido": ficha.conviene, "frente": _frente(grupo),
-        "avisos": _avisos(grupo, ficha), "cuadro": [cifras[c] for c in CUADRO if c in cifras],
-        "apartados": _presentar(apartados),
-    }
+        return []
+    hallados = []
+    iguales = _identicas(grupo, ficha)
+    if iguales:
+        resto = f" y {len(iguales) - 1} más" if len(iguales) > 1 else ""
+        hallados.append(("identica", "Copia exacta", f"es idéntica a {iguales[0]}{resto}"))
+    if ficha.medicion.alterada:
+        hallados.append(("alterada", "Alterada", "está en espejo o con otro color que la mayoría"))
+    if ficha.medicion.dudosa:
+        hallados.append(("duda", "Por confirmar", "parece una copia, pero no se ha podido comprobar "
+                         "superponiendo los fotogramas"))
+    return [
+        {"clave": clave, "nombre": nombre, "texto": "", "marca": ESPECIAL, "nota": nota, "rango": []}
+        for clave, nombre, nota in hallados
+    ]
 
 
-def _sin_comparar(almacen: Almacen, grupo: Grupo, ficha: Ficha, cifras: Cifras) -> dict:
-    """Lo que se midió del archivo por sí solo, sin nota ni sugerencia."""
-    avisos = ["Está en Compilados: lo que cuenta es qué partes suyas están en otros archivos."
-              if grupo.de_compilados else "En este grupo no se compara nada: son sus propias medidas."]
+def _identicas(grupo: Grupo, ficha: Ficha) -> list[str]:
+    return [f.archivo.ruta for f in grupo.fichas
+            if f is not ficha and f.archivo.contenido == ficha.archivo.contenido]
+
+
+def _de_donde_sale(
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras], fuera: Collection[int]
+) -> list[Apartado]:
+    """Lo que no explica ninguna cifra: sus rasgos, de qué se recortó y dónde más está."""
     apartados = []
-    if ficha.medicion.pixeles:
-        apartados = [_detalle(almacen, ficha, cifras)]
-        if ficha.archivo.tipo == VIDEO:
-            apartados += [_fotogramas(ficha, cifras), _bitrate(ficha, cifras)]
-    else:
-        avisos += _avisos(grupo, ficha)
-    return {
-        "id": ficha.archivo.id, "ruta": ficha.archivo.ruta, "sugerido": None, "avisos": avisos,
-        "cuadro": [cifras[c] for c in CUADRO if c in cifras and c != "nota"],
-        "apartados": _presentar(apartados),
-    }
+    for rasgo in rasgos(grupo, ficha):
+        clave, lineas = rasgo["clave"], [f"{rasgo['nota'].capitalize()}."]
+        if clave == "identica":
+            lineas = ["Tienen los mismos bytes, así que todas sus medidas son iguales: "
+                      f"{', '.join(_identicas(grupo, ficha))}."]
+        elif clave == "duda":
+            lineas.append("Las huellas se parecen, pero al poner un fotograma sobre otro no encajan lo "
+                          "bastante. Puede ser otra toma o llevar mucho encima: míralo tú.")
+        elif clave == "alterada":
+            lineas.append("Resta en la nota, donde aparece como una fila aparte.")
+        apartados.append(Apartado(clave, rasgo["nombre"], "", lineas))
+    if ficha.motivo and not ficha.motivo.startswith("copia exacta de "):
+        apartados.append(Apartado("procedencia", "Procedencia", "", [
+            f"{ficha.motivo[0].upper()}{ficha.motivo[1:]}."]))
+    if ficha.falta is not None:
+        apartados.append(Apartado(
+            "cobertura", "En otros archivos", f"faltan {ficha.falta:.1f} s" if ficha.falta else "entero",
+            ["Es lo que muestra este compilado y no está, por separado, en ningún otro archivo."
+             if ficha.falta else "Todo lo que muestra está, por separado, en otros archivos."],
+        ))
+    if ficha.archivo.tipo != VIDEO and grupo.compite:
+        tabla = _respaldos(almacen, grupo, ficha, del_grupo, fuera)
+        if tabla:
+            apartados.append(Apartado("copias", "En otras copias", "", [], tabla))
+    return apartados
 
 
-def _frente(grupo: Grupo) -> str:
-    """Con quién se compara: lo marcado para descartar queda fuera."""
-    quedan = sum(not f.descartado for f in grupo.fichas)
+def _frente(grupo: Grupo, fuera: Collection[int]) -> str | None:
+    """Con quién se compara, o None si aquí no se compara nada."""
+    if not grupo.compite:
+        return None
+    quedan = sum(f.archivo.id not in fuera for f in grupo.fichas)
     if quedan == len(grupo.fichas) or grupo.desactualizado:
         return "Frente al grupo"
-    return f"Frente a {'los' if quedan != 1 else 'el'} {quedan} sin marcar"
+    return "Frente al único visible" if quedan == 1 else f"Frente a los {quedan} visibles"
 
 
 def _presentar(apartados: list[Apartado]) -> list[dict]:
     return [
         {
-            "titulo": a.titulo, "resultado": _trocear(a.resultado),
+            "clave": a.clave, "titulo": a.titulo, "resultado": _trocear(a.resultado),
             "lineas": [_trocear(x) for x in a.lineas],
             "tabla": [[_trocear(x) for x in fila] for fila in a.tabla],
         }
@@ -143,11 +207,14 @@ def _trocear(texto: str) -> list[list[str | None]]:
     return [t for t in trozos if t[0]]
 
 
-def _avisos(grupo: Grupo, ficha: Ficha) -> list[str]:
+def _avisos(grupo: Grupo, ficha: Ficha, fuera: Collection[int]) -> list[str]:
     avisos = []
-    if ficha.descartado:
-        avisos.append("Lo has marcado para descartar, así que no entra en la comparación. Desmárcalo "
-                      "para sumarlo.")
+    if grupo.de_compilados:
+        avisos.append("Está en Compilados: lo que cuenta es qué partes suyas están en otros archivos.")
+    elif not grupo.compite:
+        avisos.append("En este grupo no se compara nada: son sus propias medidas.")
+    elif ficha.archivo.id in fuera and not grupo.desactualizado:
+        avisos.append("Está opaco u oculto, así que no entra en la comparación. Con el ojo vuelve.")
     if not ficha.medicion.pixeles:
         avisos.append("Solo se miden los archivos que tienen copias, y este no las tenía al analizar.")
     elif ficha.medicion.prueba is None:
@@ -189,51 +256,30 @@ def _conclusion(cifras: Cifras, clave: str) -> list[str]:
     return [f"{_tinte('Conclusión:', cifras, clave)} {nota}."]
 
 
-def _sugerencia(
-    almacen: Almacen, grupo: Grupo, ficha: Ficha, ajustes: Configuracion, del_grupo: Mapping[int, Cifras]
+def _propio(
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras], fuera: Collection[int]
 ) -> Apartado:
-    limites, m = ajustes.decision, ficha.medicion
     cifras = del_grupo[ficha.archivo.id]
-    lineas = [f"Motivo: {ficha.razon}."]
-    if any(f.descartado for f in grupo.fichas) and not grupo.desactualizado:
-        lineas.append("Lo que has marcado para descartar no cuenta: ni compite ni respalda a las demás.")
-    if m.puesto:
-        p = m.puesto
-        lineas.append(
-            "Las copias se ordenan por nota × √(contenido × encuadre), estos dos respecto a la que más "
-            f"tiene: {_tinte_si_es(f'{p.nota:.2f}', cifras, 'nota')} × "
-            f"√({p.completitud:.2f} × {p.amplitud:.2f}) = {p.valor:.2f}."
-        )
-        lineas.append(
-            "La primera se conserva. Otra solo sobra si las ya conservadas cubren al menos el "
-            f"{texto_pct(limites.cobertura_descarte)} de su contenido, muestran al menos el "
-            f"{texto_pct(limites.encuadre_minimo)} de su encuadre y su nota no es más de "
-            f"{limites.tolerancia_calidad:.2f} peor."
-        )
-    tabla = _respaldos(almacen, grupo, ficha, del_grupo)
-    if tabla:
-        lineas.append("Frente a las otras que se sugiere conservar:")
-    return Apartado(
-        "Sugerencia", "★ conservar" if ficha.conviene else "se puede descartar",
-        lineas, tabla,
-    )
+    duracion = ficha.archivo.metadatos.duracion
+    return Apartado("propio", "Contenido propio", _tinte(cifras["propio"]["texto"], cifras, "propio"), [
+        f"De sus {duracion:.1f} s, los que no aparecen en ningún otro video de los que se comparan. "
+        f"Menos de {PROPIO_MINIMO_S:g} s o del {texto_pct(PROPIO_MINIMO)} de lo que dura no cuenta: es "
+        "lo que yerran las huellas.",
+        *_conclusion(cifras, "propio"),
+    ], _respaldos(almacen, grupo, ficha, del_grupo, fuera))
 
 
 def _respaldos(
-    almacen: Almacen, grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]
+    almacen: Almacen, grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras], fuera: Collection[int]
 ) -> list[list[str]]:
+    """Las del grupo que más tienen de él."""
     propio = ficha.archivo.id
-    # Las de su grupo ya tienen en cuenta lo marcado.
-    todas = {f.archivo.id: f for f in (*almacen.fichas(), *grupo.fichas)}
-    sugeridas = {
-        n: f for n, f in todas.items()
-        if f.sugerencia == CONSERVAR and f.presente and not f.descartado and n != propio
-    }
+    otras = {f.archivo.id: f for f in grupo.fichas if f is not ficha and f.archivo.id not in fuera}
     filas = []
-    for r in almacen.relaciones(propio):
-        otra = sugeridas.get(r.b if r.a == propio else r.a)
+    for x in almacen.relaciones(propio):
+        otra = otras.get(x.b if x.a == propio else x.a)
         if otra:
-            filas.append((r.cobertura_a if r.a == propio else r.cobertura_b, r.distancia, otra))
+            filas.append((x.cobertura_a if x.a == propio else x.cobertura_b, x.distancia, otra))
     filas.sort(key=lambda x: (-x[0], x[1]))
     encuadre = max(ficha.medicion.encuadre, 0.05)
     tabla = [
@@ -243,7 +289,7 @@ def _respaldos(
          f"{distancia:.1f} de {BITS_DE_HUELLA}"]
         for cubre, distancia, f in filas[:RESPALDOS]
     ]
-    return [["Copia", "Cubre", "Encuadre", "Nota", "Bits distintos"], *tabla] if tabla else []
+    return [["Copia", "Tiene de esta", "Encuadre", "Nota", "Bits distintos"], *tabla] if tabla else []
 
 
 def _desglose(grupo: Grupo, ficha: Ficha, ajustes: Configuracion) -> Nota | None:
@@ -262,7 +308,7 @@ def _penalizacion(m: Medicion) -> float:
 
 def _nota(grupo: Grupo, ficha: Ficha, ajustes: Configuracion, cifras: Cifras) -> Apartado:
     m = ficha.medicion
-    apartado = Apartado("Nota", f"{_tinte(f'{m.puntaje:.2f}', cifras, 'nota')} de 1")
+    apartado = Apartado("nota", "Nota", f"{_tinte(f'{m.puntaje:.2f}', cifras, 'nota')} de 1")
     n = _desglose(grupo, ficha, ajustes)
     if n is None:
         apartado.lineas.append("No quedó guardado con qué copias se comparó.")
@@ -274,7 +320,7 @@ def _nota(grupo: Grupo, ficha: Ficha, ajustes: Configuracion, cifras: Cifras) ->
         ("Detalle", f"{1 - nominal:.2f} × √({densidad} / {texto_mp(n.mejor_densidad)}) + "
                     f"{nominal:.2f} × √({texto_mp(n.nominal)} / {texto_mp(n.mejor_nominal)})",
          n.detalle),
-        ("Limpieza", "lleva fondo de relleno" if m.relleno else "ver «Limpieza y encuadre»", n.limpieza),
+        ("Limpieza", "lleva fondo de relleno" if m.relleno else "ver «Limpieza»", n.limpieza),
         ("Fluidez", f"{m.fps:.1f} / {n.tope_fps:.1f} fps distintos, como mucho 1"
          if n.tope_fps else "no se aplica a imágenes", n.fluidez),
     ]
@@ -307,7 +353,7 @@ def _detalle(almacen: Almacen, ficha: Ficha, cifras: Cifras) -> Apartado:
     detalle = _tinte(texto_pct(m.detalle), cifras, "detalle")
     medido = median(m.detalles) if m.detalles else m.detalle / m.ajuste
     sin_ajustar = _tinte_si_es(texto_pct(medido), cifras, "detalle")
-    apartado = Apartado("Detalle real", f"{detalle} por lado", [
+    apartado = Apartado("detalle", "Detalle real", f"{detalle} por lado", [
         "Se mira cuántos píxeles ocupan los bordes más marcados al pasar de un lado a otro: un 540p "
         "ampliado a 1080p declara el doble por lado, pero sus bordes ocupan el doble. Ni el grano ni "
         "los rótulos cuentan como detalle.",
@@ -327,17 +373,23 @@ def _detalle(almacen: Almacen, ficha: Ficha, cifras: Cifras) -> Apartado:
                 f"{sin_ajustar} × {m.ajuste:.2f} = {detalle}"
                 f"{', que es el máximo' if medido * m.ajuste > 1.005 else ''}."
             )
-    util = _zona_util(ficha)
-    contenido = m.pixeles / max(1.0, ficha.archivo.metadatos.ancho * ficha.archivo.metadatos.alto * util)
-    apartado.lineas.append(
-        f"Píxeles efectivos: {_tinte(_medidas(ficha), cifras, 'resolucion')} × ({detalle})²"
-        + (f" × {util:.2f} sin bandas" if util < 0.995 else "")
-        + (f" × {contenido:.2f} sin el fondo de relleno" if contenido < 0.995 else "")
-        + f" = {_tinte(texto_mp(m.pixeles_efectivos), cifras, 'efectivos')}, "
-        f"como un {_equivalente(ficha)} auténtico."
-    )
     apartado.lineas += _conclusion(cifras, "detalle")
     return apartado
+
+
+def _efectivos(ficha: Ficha, cifras: Cifras) -> Apartado:
+    m, util = ficha.medicion, _zona_util(ficha)
+    contenido = m.pixeles / max(1.0, ficha.archivo.metadatos.ancho * ficha.archivo.metadatos.alto * util)
+    efectivos = _tinte(texto_mp(m.pixeles_efectivos), cifras, "efectivos")
+    return Apartado("efectivos", "Píxeles efectivos", efectivos, [
+        "Los que harían falta para guardar el mismo detalle sin ampliar nada: "
+        f"{_tinte(_medidas(ficha), cifras, 'resolucion')} × "
+        f"({_tinte(texto_pct(m.detalle), cifras, 'detalle')})²"
+        + (f" × {util:.2f} sin bandas" if util < 0.995 else "")
+        + (f" × {contenido:.2f} sin el fondo de relleno" if contenido < 0.995 else "")
+        + f" = {efectivos}, como un {_equivalente(ficha)} auténtico.",
+        *_conclusion(cifras, "efectivos"),
+    ])
 
 
 def _bordes(m: Medicion, cifras: Cifras) -> str:
@@ -350,14 +402,21 @@ def _bordes(m: Medicion, cifras: Cifras) -> str:
             f"{nitido:.1f} / {ocupan:.1f} = {_tinte_si_es(texto_pct(p.escala), cifras, 'detalle')}.")
 
 
-def _resolucion(grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]) -> Apartado:
+def _resolucion(
+    grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras], fuera: Collection[int]
+) -> Apartado:
     m, meta, cifras = ficha.medicion, ficha.archivo.metadatos, del_grupo[ficha.archivo.id]
     declara = _tinte(texto_mp(meta.ancho * meta.alto), cifras, "resolucion")
+    apartado = Apartado("resolucion", "Resolución", _tinte(_medidas(ficha), cifras, "resolucion"))
+    if not m.pixeles:
+        apartado.lineas = [f"Declara {declara}.", *_conclusion(cifras, "resolucion")]
+        return apartado
     efectivos = _tinte(texto_mp(m.pixeles_efectivos), cifras, "efectivos")
-    apartado = Apartado("Resolución", _tinte(_medidas(ficha), cifras, "resolucion"), [
-        f"Declara {declara} y muestra {efectivos} efectivos.",
-    ])
-    otras = [f for f in grupo.fichas if f is not ficha and f.medicion.pixeles and not f.descartado]
+    apartado.lineas.append(f"Declara {declara} y muestra {efectivos} efectivos.")
+    if not grupo.compite:
+        return apartado
+    otras = [f for f in grupo.fichas
+             if f is not ficha and f.medicion.pixeles and f.archivo.id not in fuera]
     mejor = max(otras, key=lambda f: f.medicion.pixeles_efectivos, default=None)
     if mejor:
         suyas = del_grupo[mejor.archivo.id]
@@ -378,9 +437,13 @@ def _resolucion(grupo: Grupo, ficha: Ficha, del_grupo: Mapping[int, Cifras]) -> 
 
 def _fotogramas(ficha: Ficha, cifras: Cifras) -> Apartado:
     declarados, reales = ficha.archivo.metadatos.fps, ficha.medicion.fps
+    if not reales:
+        return Apartado("fps", "Fotogramas", _tinte(cifras["fps"]["texto"], cifras, "fps"), [
+            "Son los que declara: no se ha medido cuántos son distintos.", *_conclusion(cifras, "fps"),
+        ])
     parte = reales / declarados if declarados else 1.0
     distintos = _tinte(f"{reales:.1f}", cifras, "fps")
-    return Apartado("Fotogramas", f"{distintos} distintos por segundo", [
+    return Apartado("fps", "Fotogramas", f"{distintos} distintos por segundo", [
         "En los 2.5 segundos centrales se quitan los fotogramas casi iguales al anterior y se cuentan "
         f"los que quedan: {distintos} por segundo de {_tinte(f'{declarados:.2f}', cifras, 'fps')} "
         f"declarados, el {_tinte(texto_pct(parte), cifras, 'fps')}.",
@@ -393,7 +456,7 @@ def _fotogramas(ficha: Ficha, cifras: Cifras) -> Apartado:
 def _bitrate(ficha: Ficha, cifras: Cifras) -> Apartado:
     codec, bitrate = ficha.archivo.metadatos.codec, bitrate_de(ficha)
     eficiencia = EFICIENCIA_CODEC.get(codec, 1.0)
-    return Apartado("Bitrate", _tinte(texto_bitrate(bitrate), cifras, "bitrate"), [
+    return Apartado("bitrate", "Bitrate", _tinte(texto_bitrate(bitrate), cifras, "bitrate"), [
         "Solo informa: no cuenta en la nota.",
         f"El códec {codec} cuenta ×{eficiencia:g} respecto a h264: "
         f"rinde como {texto_bitrate(bitrate * eficiencia)}.",
@@ -420,8 +483,7 @@ def _limpieza(ficha: Ficha, ajustes: Configuracion, cifras: Cifras) -> Apartado:
     por_grano = calidad.parte_de_grano(grano)
     limpieza = 0.0 if m.relleno else (1 - min(1.0, m.superposicion / tope)) * (1 - por_grano)
     limpia = _tinte(texto_pct(limpieza), cifras, "limpieza")
-    encuadre = _tinte(texto_pct(m.encuadre), cifras, "encuadre")
-    apartado = Apartado("Limpieza y encuadre", f"{limpia} y {encuadre}", [
+    apartado = Apartado("limpieza", "Limpieza", limpia, [
         f"Rótulos o marcas que otras copias no llevan: {_fino(rotulos)} de la imagen.",
         f"Bandas alrededor: {_fino(bandas)} de la imagen, que cuenta la décima parte.",
         _de_grano(m, grano, por_grano),
@@ -434,17 +496,23 @@ def _limpieza(ficha: Ficha, ajustes: Configuracion, cifras: Cifras) -> Apartado:
             f"(1 − {_fino(m.superposicion)} / {_fino(tope)}) × (1 − {_fino(por_grano)}) = {limpia}, "
             "con mínimo 0."
         )
-    apartado.lineas.append(
-        f"Muestra el {encuadre} de la escena que se ve en la referencia del grupo."
-    )
-    if m.alterada:
-        apartado.lineas.append("Está en espejo o con otro color que la mayoría de las copias.")
-    for clave in ("limpieza", "encuadre"):
-        if cifras.get(clave, {}).get("marca"):
-            apartado.lineas += _conclusion(cifras, clave)
+    apartado.lineas += _conclusion(cifras, "limpieza")
     return apartado
+
+
+def _encuadre(ficha: Ficha, cifras: Cifras) -> Apartado:
+    encuadre = _tinte(texto_pct(ficha.medicion.encuadre), cifras, "encuadre")
+    return Apartado("encuadre", "Encuadre", encuadre, [
+        f"Muestra el {encuadre} de la escena que se ve en la referencia del grupo. Más del 100 % es que "
+        "enseña algo que a ella le falta.",
+        *_conclusion(cifras, "encuadre"),
+    ])
 
 
 def _duracion(ficha: Ficha, cifras: Cifras) -> Apartado:
     duracion = _tinte(f"{ficha.archivo.metadatos.duracion:.1f} s", cifras, "duracion")
-    return Apartado("Duración", duracion, _conclusion(cifras, "duracion"))
+    return Apartado("duracion", "Duración", duracion, [
+        "Es lo que declara el archivo. Engaña si va más lento o más rápido que los demás: dura distinto "
+        "sin mostrar más ni menos.",
+        *_conclusion(cifras, "duracion"),
+    ])

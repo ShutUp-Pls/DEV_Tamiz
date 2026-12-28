@@ -1,8 +1,8 @@
 """Revisión visual en el navegador.
 
 Solo tocan el dataset limpiar, que manda archivos a la papelera; recortar y extraer, que los crean o
-sustituyen uno dejando el original en la papelera, y llevar las carpetas al disco, que los mueve a ellas
-mientras esté activado.
+sustituyen uno dejando el original en la papelera; deshacer cualquiera de esas cosas, y llevar las
+carpetas al disco, que los mueve a ellas mientras esté activado.
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ import json
 import mimetypes
 import queue
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import cv2
 from flask import Flask, Response, abort, jsonify, request, send_file
@@ -27,16 +27,15 @@ from tamiz import (
     disco,
     explicacion,
     grupos,
+    historial,
     parecidos,
     registro,
-    relevo,
     reproduccion,
 )
-from tamiz.almacen import Almacen, Archivo, Ficha
+from tamiz.almacen import Almacen, Archivo, Ficha, Paso
 from tamiz.circuito import Circuito
 from tamiz.compilados import Cobertura
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR, DESCARTAR, desglosar_motivo
 from tamiz.errores import ErrorMedio, ErrorOperacion, ErrorTamiz
 from tamiz.geometria import reducir
 from tamiz.grupos import Grupo
@@ -63,25 +62,18 @@ def _resumir(grupo: Grupo) -> dict:
         "grupo": grupo.numero, "nombre": grupo.nombre, "tipo": grupo.tipo,
         "portada": portada and _miniatura(portada.archivo), "archivos": len(grupo.fichas),
         "desactualizado": grupo.desactualizado, "fijado": grupo.fijado,
-        "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera, "sobran": len(grupo.sobrantes),
-        "recuperable": sum(f.archivo.tamano for f in grupo.sobrantes),
+        "porDefecto": grupo.por_defecto, "enEspera": grupo.en_espera,
+        "octetos": sum(f.archivo.tamano for f in grupo.fichas),
+        # De los compilados, los que ya están enteros en otros archivos.
+        "enteros": sum(f.falta == 0 for f in grupo.fichas),
         "carpeta": grupo.carpeta, "padre": grupo.padre, "lugar": grupo.lugar,
         # Para el buscador: se puede recordar un archivo y no el nombre de su grupo.
         "rutas": [f.archivo.ruta for f in grupo.fichas], "ids": [f.archivo.id for f in grupo.fichas],
     }
 
 
-def _senalar(grupo: Grupo, ficha: Ficha) -> dict:
-    """Qué se dice de un archivo con símbolos: por qué se conserva y qué compilados lo necesitan.
-
-    Donde no se compite no hay sugerencias, pero que un compilado lo necesite sigue siendo cierto.
-    """
-    razones = [] if grupo.en_espera or ficha.sugerencia != CONSERVAR else desglosar_motivo(ficha.motivo)
-    return {
-        "sugerido": ficha.conviene and not grupo.en_espera,
-        "senas": [{"clase": clase, "texto": texto} for clase, texto in razones],
-        "usos": [asdict(u) | {"texto": u.texto} for u in ficha.usos],
-    }
+def _usos(ficha: Ficha) -> list[dict]:
+    return [asdict(u) | {"texto": u.texto} for u in ficha.usos]
 
 
 def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
@@ -90,9 +82,8 @@ def _detallar(grupo: Grupo, ficha: Ficha, cifras: list[dict]) -> dict:
         "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "tipo": a.tipo, "tamano": a.tamano,
         "ancho": a.metadatos.ancho, "alto": a.metadatos.alto,
         "duracion": a.metadatos.duracion, "fps": a.metadatos.fps, "codec": a.metadatos.codec,
-        "enEspera": grupo.en_espera, **_senalar(grupo, ficha),
-        "motivo": "" if grupo.en_espera else ficha.razon,
-        "descartado": ficha.descartado, "representante": ficha.representante, "cifras": cifras,
+        "enEspera": grupo.en_espera, "usos": _usos(ficha), "motivo": ficha.motivo, "falta": ficha.falta,
+        "cifras": cifras, "rasgos": explicacion.rasgos(grupo, ficha),
         "medicion": {
             "puntaje": m.puntaje, "detalle": m.detalle, "superposicion": m.superposicion,
             "encuadre": m.encuadre, "relleno": m.relleno, "alterada": m.alterada,
@@ -106,22 +97,44 @@ def _trazar_compilado(c: Cobertura, todos: dict[int, Grupo]) -> dict:
     fuentes = []
     for f in c.fuentes:
         a, grupo = f.ficha.archivo, todos[f.ficha.grupo]
-        suyas, ajenas = compilados.enfrentar(c.ficha, f.ficha)
         fuentes.append({
             "id": a.id, "ruta": a.ruta, "miniatura": _miniatura(a), "ancho": a.metadatos.ancho,
             "alto": a.metadatos.alto, "grupo": grupo.numero, "nombre": grupo.nombre,
             "tipo": a.tipo, "duracion": a.metadatos.duracion, "fps": a.metadatos.fps,
-            "codec": a.metadatos.codec, **_senalar(grupo, f.ficha),
+            "codec": a.metadatos.codec, "usos": _usos(f.ficha),
             "espejo": f.espejo, "segundos": f.segundos, "tramos": [asdict(x) for x in f.tramos],
-            "cifras": ajenas, "cifrasDelCompilado": suyas,
+            "cifras": compilados.describir(f.ficha),
         })
     return {
         "id": propio.id, "completo": c.completo, "cubierto": c.cubierto, "falta": c.falta,
-        "huecos": c.huecos, "fuentes": fuentes,
+        "huecos": c.huecos, "fuentes": fuentes, "cifras": compilados.describir(c.ficha),
         "secciones": [
             asdict(s) | {"miniatura": _miniatura(propio, (s.inicio + s.fin) / 2)} for s in c.secciones
         ],
     }
+
+
+def _numeros(datos: Iterable) -> list[int]:
+    return [int(n) for n in datos]
+
+
+def _apartados() -> list[int]:
+    """Los que alguien ha dejado opacos u ocultos con el ojo: no se comparan con los demás."""
+    return _numeros(n for n in request.args.get("fuera", "").split(",") if n)
+
+
+def _varios(cuantos: int, uno: str, varios: str) -> str:
+    return f"1 {uno}" if cuantos == 1 else f"{cuantos} {varios}"
+
+
+def _nombrar(almacen: Almacen, archivos: Collection[int]) -> str:
+    """Para el historial: por su nombre si es uno solo."""
+    unico = almacen.archivo(next(iter(archivos))) if len(archivos) == 1 else None
+    return f"«{PurePosixPath(unico.ruta).name}»" if unico else f"{len(archivos)} archivos"
+
+
+def _contar_paso(paso: Paso) -> dict:
+    return {"id": paso.id, "texto": paso.texto, "momento": paso.momento, "deshecho": paso.deshecho}
 
 
 def _acotar_rango() -> None:
@@ -243,14 +256,12 @@ def crear_app(
         grupo = todos.get(numero)
         if grupo is None:
             abort(404)
-        marcados = {f.archivo.id for f in grupo.fichas if f.descartado}
-        relevo.sin_contar(almacen, grupo, marcados, ajustes.decision)
         coberturas = {}
         if grupo.de_compilados:
             coberturas = compilados.cubrir(
                 almacen, grupo.fichas, [f for g in todos.values() for f in g.fichas]
             )
-        trazado = grupos.trazar(almacen, grupo)
+        trazado = grupos.trazar(almacen, grupo, _apartados())
         cifras = {x["id"]: x["cifras"] for x in trazado}
         return jsonify({
             "grupo": numero, "nombre": grupo.nombre, "tipo": grupo.tipo, "enEspera": grupo.en_espera,
@@ -258,18 +269,21 @@ def crear_app(
             "archivos": [_detallar(grupo, f, cifras[f.archivo.id]) for f in grupo.fichas],
             "compilados": [_trazar_compilado(c, todos) for c in coberturas.values()],
             "pistas": trazado if grupo.tipo in (VIDEO, grupos.MIXTO) else [],
-            "fiable": not grupos.sin_respaldo(almacen, grupo),
         })
 
     @app.post("/api/grupos")
     def crear() -> Response:
-        with edicion:
+        with edicion, historial.anotar(almacen, "Crear un grupo"):
             return jsonify(grupo=grupos.crear(almacen))
 
     @app.post("/api/carpetas")
     def agrupar() -> Response:
+        reunidos = _numeros(request.get_json()["grupos"])
         with edicion:
-            numero = carpetas.crear(almacen, [int(n) for n in request.get_json()["grupos"]])
+            with historial.anotar(
+                almacen, f"Crear una carpeta con {_varios(len(reunidos), 'grupo', 'grupos')}"
+            ):
+                numero = carpetas.crear(almacen, reunidos)
             llevar_al_disco()
         return jsonify(grupo=numero)
 
@@ -277,14 +291,22 @@ def crear_app(
     def colocar() -> Response:
         """Mete grupos en una carpeta, los saca de ella o los cambia de sitio en la lista."""
         datos = request.get_json()
-        movidos = [int(n) for n in datos["grupos"]]
+        movidos = _numeros(datos["grupos"])
+        cuales = _varios(len(movidos), "grupo", "grupos")
         with edicion:
-            if datos.get("carpeta") is not None:
-                carpetas.meter(almacen, movidos, int(datos["carpeta"]))
-            elif datos.get("sacar") is True:
-                carpetas.sacar(almacen, movidos)
-            if datos.get("orden") is not None:
-                carpetas.ordenar(almacen, movidos, [int(n) for n in datos["orden"]])
+            carpeta = datos.get("carpeta")
+            texto = (
+                f"Meter {cuales} en «{grupos.obtener(almacen, int(carpeta)).nombre}»"
+                if carpeta is not None else f"Sacar {cuales} de su carpeta" if datos.get("sacar") is True
+                else "Ordenar los grupos a mano"
+            )
+            with historial.anotar(almacen, texto):
+                if carpeta is not None:
+                    carpetas.meter(almacen, movidos, int(carpeta))
+                elif datos.get("sacar") is True:
+                    carpetas.sacar(almacen, movidos)
+                if datos.get("orden") is not None:
+                    carpetas.ordenar(almacen, movidos, _numeros(datos["orden"]))
             llevar_al_disco()
         return jsonify(ok=True)
 
@@ -310,11 +332,17 @@ def crear_app(
     def editar(numero: int, accion: str) -> Response:
         with edicion:
             if accion == "renombrar":
-                grupos.renombrar(almacen, numero, str(request.get_json()["nombre"]))
+                nombre = str(request.get_json()["nombre"])
+                previo = grupos.obtener(almacen, numero).nombre
+                nuevo = f"«{' '.join(nombre.split())}»" if nombre.strip() else "de nuevo por su número"
+                with historial.anotar(almacen, f"Llamar {nuevo} a «{previo}»"):
+                    grupos.renombrar(almacen, numero, nombre)
             elif accion == "fijar":
                 grupos.fijar(almacen, numero, request.get_json().get("fijado") is True)
             elif accion == "eliminar":
-                grupos.eliminar(almacen, numero)
+                previo = grupos.obtener(almacen, numero).nombre
+                with historial.anotar(almacen, f"Quitar «{previo}»"):
+                    grupos.eliminar(almacen, numero)
             else:
                 abort(404)
             if accion in ("renombrar", "eliminar"):
@@ -324,16 +352,56 @@ def crear_app(
     @app.post("/api/grupos/<int(signed=True):numero>/limpiar")
     def limpiar(numero: int) -> Response:
         datos = request.get_json()
-        with edicion:
+        elegidos = _numeros(datos["archivos"])
+        texto = f"Mover {_nombrar(almacen, elegidos)} a la papelera"
+        with edicion, historial.anotar(almacen, texto):
             hecho = grupos.limpiar(
-                almacen, numero, [int(i) for i in datos["archivos"]], datos.get("vaciar") is True,
-                datos.get("directos") is True, ajustes.decision,
+                almacen, numero, elegidos, datos.get("vaciar") is True, _numeros(datos.get("fuera", [])),
             )
         return jsonify(asdict(hecho))
 
+    @app.post("/api/grupos/<int(signed=True):numero>/comparar")
+    def comparar(numero: int) -> Response:
+        """Va a cambiar con quién se compara cada uno. Si las cifras del grupo estaban congeladas desde
+        un cambio anterior, hay que ponerlo antes al día: `rehecho` dice si ha hecho falta."""
+        with edicion:
+            rehecho = grupos.obtener(almacen, numero).desactualizado
+            if rehecho:
+                grupos.actualizar(almacen, numero, ajustes.calidad)
+        return jsonify(rehecho=rehecho)
+
+    @app.get("/api/historial")
+    def ver_historial() -> Response:
+        """Los pasos de un grupo, del último al primero."""
+        numero = request.args.get("grupo", type=int)
+        if numero is None:
+            abort(400)
+        return jsonify(pasos=[_contar_paso(p) for p in historial.de_grupo(almacen, numero)])
+
+    @app.post("/api/historial")
+    def volver_atras() -> Response:
+        """Deshace lo último o, con `grupo` y `hasta`, deja ese grupo como quedó tras ese paso.
+
+        Si para eso hay que cambiar también lo hecho en otros, lo dice y no toca nada hasta que se
+        confirme.
+        """
+        datos = request.get_json()
+        with edicion:
+            if datos.get("grupo") is None:
+                vuelta = historial.deshacer(almacen)
+            else:
+                numero, hasta = int(datos["grupo"]), int(datos["hasta"])
+                atras, adelante = historial.planear(almacen, numero, hasta)
+                ajenos = [p.texto for p in (*atras, *adelante) if numero not in p.grupos]
+                if ajenos and datos.get("confirmado") is not True:
+                    return jsonify(ajenos=ajenos)
+                vuelta = historial.volver(almacen, numero, hasta)
+            llevar_al_disco()
+        return jsonify(asdict(vuelta))
+
     @app.get("/api/archivos/<int:identificador>/calculo")
     def calculo(identificador: int) -> Response:
-        return jsonify(explicacion.explicar(almacen, identificador, ajustes))
+        return jsonify(explicacion.explicar(almacen, identificador, ajustes, _apartados()))
 
     @app.post("/api/archivos/<int:identificador>/abrir")
     def abrir(identificador: int) -> Response:
@@ -363,10 +431,14 @@ def crear_app(
     def mover() -> Response:
         datos = request.get_json()
         destino = datos.get("grupo")
+        movidos, fuera = _numeros(datos["archivos"]), _numeros(datos.get("fuera", []))
         with edicion:
-            numero = grupos.mover_varios(
-                almacen, [int(i) for i in datos["archivos"]], None if destino is None else int(destino)
-            )
+            a_donde = "un grupo nuevo"
+            if destino is not None:
+                destino = int(destino)
+                a_donde = f"«{grupos.obtener(almacen, destino).nombre}»"
+            with historial.anotar(almacen, f"Llevar {_nombrar(almacen, movidos)} a {a_donde}"):
+                numero = grupos.mover_varios(almacen, movidos, destino, fuera)
             llevar_al_disco()
         return jsonify(grupo=numero)
 
@@ -457,7 +529,7 @@ def crear_app(
     @app.get("/api/compilados/<int:compilado>/cotejo/<int:fuente>")
     def comparar_parte(compilado: int, fuente: int) -> Response:
         with turno:
-            return jsonify(asdict(cotejo.cotejar(almacen, ajustes, compilado, fuente)))
+            return jsonify(cotejo.cotejar(almacen, ajustes, compilado, fuente))
 
     @app.get("/medio/<int:identificador>")
     def medio(identificador: int) -> Response:
@@ -509,22 +581,6 @@ def crear_app(
             _, datos = cv2.imencode(".jpg", reducir(fotograma, LADO_MINIATURA))
             guardada.write_bytes(datos.tobytes())
         return send_file(guardada, mimetype="image/jpeg", max_age=86400)
-
-    @app.post("/api/decidir")
-    def decidir() -> Response:
-        """Nada se descarta por defecto: solo lo que alguien marca, y se puede desmarcar.
-
-        Con cada cambio se vuelve a comparar el grupo, sin lo marcado. Si estaba desactualizado, sus
-        cifras estaban congeladas y hay que ponerlo antes al día: `rehechos` dice cuáles.
-        """
-        datos = request.get_json()
-        descartar, conservar = ([int(i) for i in datos.get(k, [])] for k in (DESCARTAR, CONSERVAR))
-        for identificador in (*descartar, *conservar):
-            buscar_archivo(identificador)
-        with edicion:
-            almacen.decidir(descartar, conservar)
-            rehechos = grupos.actualizar_los_de(almacen, [*descartar, *conservar], ajustes.calidad)
-        return jsonify(rehechos=rehechos)
 
     return app
 

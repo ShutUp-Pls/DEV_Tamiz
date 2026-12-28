@@ -15,14 +15,19 @@ const ORDENES = {
   nuevos: (a, b) => b.grupo - a.grupo,
   nombre: (a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true, sensitivity: "base" }),
   archivos: (a, b) => b.archivos - a.archivos,
-  recuperable: (a, b) => b.recuperable - a.recuperable,
+  octetos: (a, b) => b.octetos - a.octetos,
   // Los que no tienen sitio empatan, y entonces decide el número.
   manual: (a, b) => lugarDe(a) - lugarDe(b),
 };
 const CLAVE_DEL_ORDEN = "tamiz.orden";
+/* El que sale en el desplegable mientras la lista no sigue ninguno de los suyos: buscando, o por parecido.
+   Así, elegir cualquiera, aunque sea el que había, es un cambio y devuelve la lista a él. */
+const NINGUNO = "ninguno";
 
 let grupos = [];
 let abierto = null;
+/* El elegido por quien usa la lista. */
+let orden = "numero";
 /* El grupo que espera nombre: { grupo, entrada }. La entrada es siempre la misma, para que lo
    escrito sobreviva a los cambios de la lista. */
 let naciente = null;
@@ -88,8 +93,7 @@ export function destinosDeVideo() {
 const admite = (g) => (!g.porDefecto ? "" : g.tipo === "imagen" ? "imagen" : "video");
 
 function ordenados() {
-  const orden = ORDENES[$("orden").value];
-  return [...grupos].sort((a, b) => orden(a, b) || a.grupo - b.grupo);
+  return [...grupos].sort((a, b) => ORDENES[orden](a, b) || a.grupo - b.grupo);
 }
 
 /* Lo fijado se ve con cualquier filtro. Uno vacío aún no es de ningún tipo: también. */
@@ -114,6 +118,8 @@ function pintarLista() {
   $("resultados").hidden = !buscando && !parecidos;
   $("fijados").hidden = $("lista").hidden = !$("resultados").hidden;
   pintarTotales();
+  $("sin-orden").textContent = buscando ? "Por coincidencia" : "Por parecido";
+  $("orden").value = buscando || parecidos ? NINGUNO : orden;
   // Nunca las dos a la vez: cada grupo está en la página una sola vez.
   if (buscando) pintarResultados(resultados);
   else if (parecidos) pintarParecidos();
@@ -127,8 +133,8 @@ function pintarTotales() {
   const { fijados, porDefecto, demas } = repartir();
   const todos = [...fijados, ...porDefecto, ...demas];
   const cuantos = todos.filter((g) => !g.porDefecto).length;
-  const total = todos.reduce((suma, g) => suma + g.recuperable, 0);
-  $("totales").textContent = `${cuantos} ${cuantos === 1 ? "grupo" : "grupos"} · ${mb(total)} recuperables`;
+  const total = todos.reduce((suma, g) => suma + g.octetos, 0);
+  $("totales").textContent = `${cuantos} ${cuantos === 1 ? "grupo" : "grupos"} · ${mb(total)}`;
 }
 
 function pintarResultados(resultados) {
@@ -218,14 +224,12 @@ const rotulo = (texto) => crear("h3", { textContent: texto });
 function resumir(g) {
   if (g.carpeta && cuantosDentro(g)) {
     const dentro = cuantosDentro(g) === 1 ? "1 grupo dentro" : `${cuantosDentro(g)} grupos dentro`;
-    return g.archivos ? `${contar(g.archivos, g.tipo)} en su raíz · ${mb(g.recuperable)}` : dentro;
+    return g.archivos ? `${contar(g.archivos, g.tipo)} en su raíz · ${mb(g.octetos)}` : dentro;
   }
   if (!g.archivos) return "arrastra algo aquí";
   const cuantos = contar(g.archivos, g.tipo);
-  if (g.enEspera) return cuantos;
-  if (g.tipo !== "compilado") return `${cuantos} · ${mb(g.recuperable)}`;
-  if (!g.sobran) return cuantos;
-  return `${cuantos} · ${g.sobran === 1 ? "1 sobra" : `${g.sobran} sobran`} · ${mb(g.recuperable)}`;
+  if (g.tipo !== "compilado" || !g.enteros) return `${cuantos} · ${mb(g.octetos)}`;
+  return `${cuantos} · ${g.enteros === 1 ? "1 entero" : `${g.enteros} enteros`} en otros archivos`;
 }
 
 const portada = (g) => (g.portada ? crear("img", { src: g.portada, alt: "", loading: "lazy", draggable: false })
@@ -375,9 +379,9 @@ $("filtro").onchange = () => intentar(async () => {
   if (!document.querySelector('nav [data-abierto="si"]')) await abrirAlguno();
 });
 const guardado = localStorage.getItem(CLAVE_DEL_ORDEN);
-if (guardado in ORDENES) $("orden").value = guardado;
-function ponerOrden(orden) {
-  $("orden").value = orden;
+if (guardado in ORDENES) orden = guardado;
+function ponerOrden(nuevo) {
+  orden = nuevo;
   localStorage.setItem(CLAVE_DEL_ORDEN, orden);
 }
 $("orden").onchange = () => {

@@ -28,7 +28,7 @@ def test_lista_y_detalla_grupos(cliente):
     assert sorted(g["archivos"] for g in grupos) == [2, 3, 4]
     assert sorted(g["tipo"] for g in grupos) == ["imagen", "video", "video"]
     detalle = cliente.get(f"/api/grupos/{grupos[0]['grupo']}", base_url=BASE).json
-    assert sum(a["representante"] for a in detalle["archivos"]) == 1
+    assert grupos[0]["octetos"] == sum(a["tamano"] for a in detalle["archivos"])
     assert cliente.get("/api/grupos/9999", base_url=BASE).status_code == 404
 
 
@@ -62,10 +62,10 @@ def test_la_direccion_de_una_miniatura_es_de_un_solo_contenido(cliente, almacen:
 
 def test_rechaza_otros_anfitriones_y_origenes(cliente):
     assert cliente.get("/api/grupos", base_url="http://malo.example:8051").status_code == 403
-    cuerpo = {"id": 1, "estado": "descartar"}
-    assert cliente.post("/api/decidir", json=cuerpo, base_url=BASE).status_code == 403
+    cuerpo = {"archivos": [1], "grupo": None}
+    assert cliente.post("/api/mover", json=cuerpo, base_url=BASE).status_code == 403
     ajeno = {"Origin": "http://malo.example"}
-    assert cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ajeno).status_code == 403
+    assert cliente.post("/api/mover", json=cuerpo, base_url=BASE, headers=ajeno).status_code == 403
 
 
 def test_los_videos_pueden_venir_por_el_otro_nombre_local(cliente, almacen: Almacen):
@@ -78,72 +78,29 @@ def test_los_videos_pueden_venir_por_el_otro_nombre_local(cliente, almacen: Alma
     assert [cliente.get(f"/medio/{video.id}", base_url=m).status_code for m in medios] == [200, 200]
 
 
-def test_nada_sale_marcado_y_se_marca_y_desmarca(cliente, almacen: Almacen):
-    grupo = next(f for f in almacen.fichas() if f.archivo.ruta == "foto.jpg").grupo
-
-    def archivos():
-        r = cliente.get(f"/api/grupos/{grupo}", base_url=BASE).json
-        return {a["id"]: a for a in r["archivos"]}
-
-    def decidir(**cuerpo):
-        return cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN).status_code
-
-    antes = archivos()
-    assert not any(a["descartado"] for a in antes.values())
-    (sugerido,) = [n for n, a in antes.items() if a["sugerido"]]
-    otros = [n for n in antes if n != sugerido]
-    assert decidir(descartar=[sugerido]) == 200 and archivos()[sugerido]["descartado"]
-    # Todos menos el sugerido, de una vez.
-    assert decidir(descartar=otros, conservar=[sugerido]) == 200
-    assert {n for n, a in archivos().items() if a["descartado"]} == set(otros)
-    assert archivos()[sugerido]["sugerido"], "marcar no cambia la sugerencia"
-    assert decidir(conservar=list(antes)) == 200
-    assert not any(a["descartado"] for a in archivos().values())
-    assert decidir(descartar=[99999]) == 404
-
-
-def test_marcar_pone_al_dia_las_cifras_del_grupo(cliente, almacen: Almacen):
+def test_apartar_con_el_ojo_cambia_con_quien_se_compara(cliente, almacen: Almacen):
     f = {x.archivo.ruta: x for x in almacen.fichas()}
     entero, marca = f["ig/video.mp4"], f["tiktok/marca.mp4"]
     baja = f["tiktok/video.mp4"].archivo.id
 
-    def decidir(**cuerpo):
-        return cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN).json
+    def comparar():
+        ruta = f"/api/grupos/{entero.grupo}/comparar"
+        return cliente.post(ruta, json={}, base_url=BASE, headers=ORIGEN).json
 
-    def resoluciones():
-        r = cliente.get(f"/api/grupos/{entero.grupo}", base_url=BASE).json
+    def resoluciones(fuera=""):
+        r = cliente.get(f"/api/grupos/{entero.grupo}?fuera={fuera}", base_url=BASE).json
         return {a["id"]: a["cifras"][1]["marca"] for a in r["archivos"]}
 
-    assert resoluciones()[baja] == "menor"
-    assert decidir(descartar=[baja]) == {"rehechos": []}
-    assert set(resoluciones().values()) == {None}, "las que quedan miden lo mismo"
-    assert entero.grupo not in almacen.ediciones(), "marcar no cuenta como editar el grupo"
-    assert decidir(conservar=[baja]) == {"rehechos": []} and resoluciones()[baja] == "menor"
-    # Tras un traslado las cifras están congeladas: marcar las rehace.
+    assert resoluciones()[baja] == "menor" and comparar() == {"rehecho": False}
+    assert set(resoluciones(baja).values()) == {None}, "las que quedan miden lo mismo"
+    assert entero.grupo not in almacen.ediciones(), "no cuenta como editar el grupo"
+    calculo = cliente.get(f"/api/archivos/{baja}/calculo?fuera={baja}", base_url=BASE).json
+    assert "opaco" in calculo["avisos"][0] and calculo["frente"] == "Frente a los 3 visibles"
+    # Tras un traslado las cifras están congeladas: hay que rehacerlas para que se note.
     cuerpo = {"archivos": [marca.archivo.id], "grupo": None}
     cliente.post("/api/mover", json=cuerpo, base_url=BASE, headers=ORIGEN)
-    assert decidir(descartar=[baja]) == {"rehechos": [entero.grupo]}
-    assert set(resoluciones().values()) == {None}
-
-
-def test_marcar_la_mejor_pasa_la_sugerencia_a_la_siguiente(cliente, almacen: Almacen):
-    mejor = next(x for x in almacen.fichas() if x.archivo.ruta == "ig/video.mp4")
-
-    def estrellas():
-        r = cliente.get(f"/api/grupos/{mejor.grupo}", base_url=BASE).json
-        return {a["ruta"] for a in r["archivos"] if any(s["clase"] == "mejor" for s in a["senas"])}
-
-    def decidir(**cuerpo):
-        cliente.post("/api/decidir", json=cuerpo, base_url=BASE, headers=ORIGEN)
-
-    assert estrellas() == {"ig/video.mp4"}
-    decidir(descartar=[mejor.archivo.id])
-    (siguiente,) = estrellas()
-    assert siguiente != "ig/video.mp4"
-    calculo = cliente.get(f"/api/archivos/{mejor.archivo.id}/calculo", base_url=BASE)
-    assert "no cuenta" in calculo.text
-    decidir(conservar=[mejor.archivo.id])
-    assert estrellas() == {"ig/video.mp4"}
+    assert resoluciones(baja)[baja] == "menor"
+    assert comparar() == {"rehecho": True} and set(resoluciones(baja).values()) == {None}
 
 
 def test_volver_a_evaluar_desde_la_web(cliente, almacen: Almacen):
@@ -162,7 +119,7 @@ def test_volver_a_evaluar_desde_la_web(cliente, almacen: Almacen):
     assert (pasos[0]["parte"], pasos[-1]["parte"]) == (0, 1)
     assert ultimo["hecho"]["hechos"] == ["reevaluar"]
     (sola,) = cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"]
-    assert sola["motivo"] == "sin copias"
+    assert sola["motivo"] == "" and not any(c["marca"] for c in sola["cifras"])
 
 
 def test_limpiar_un_grupo_desde_la_web(cliente, almacen: Almacen, dataset, papelera):
@@ -172,36 +129,31 @@ def test_limpiar_un_grupo_desde_la_web(cliente, almacen: Almacen, dataset, papel
         ruta = f"/api/grupos/{f.grupo}/limpiar"
         return cliente.post(ruta, json=cuerpo, base_url=BASE, headers=ORIGEN)
 
-    assert limpiar(archivos=[f.archivo.id]).status_code == 409, "sin marcar no se mueve nada"
-    almacen.decidir([f.archivo.id])
+    assert limpiar(archivos=[]).status_code == 409, "sin elegir nada no se mueve nada"
     assert cliente.post(f"/api/grupos/{f.grupo}/limpiar", json={}, base_url=BASE).status_code == 403
     r = limpiar(archivos=[f.archivo.id])
     assert r.json == {"movidos": 1, "octetos": f.archivo.tamano, "quedan": 1}
     assert not (dataset / "x/b_espejo.mp4").exists() and (papelera / "b_espejo.mp4").exists()
     # Sigue en la lista con lo que se ha conservado, para poder reunirlo con otros.
     queda = next(g for g in cliente.get("/api/grupos", base_url=BASE).json if g["grupo"] == f.grupo)
-    assert (queda["rutas"], queda["desactualizado"], queda["sobran"]) == (["x/b.mp4"], False, 0)
-
-
-def test_lo_que_un_indice_antiguo_dejo_por_revisar_se_conserva(cliente, almacen: Almacen):
-    unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
-    assert unico.grupo not in {g["grupo"] for g in cliente.get("/api/grupos", base_url=BASE).json}
-    with sqlite3.connect(almacen.directorio / "indice.db") as c:
-        c.execute(
-            "UPDATE veredictos SET estado = 'revisar', representante = 0 WHERE archivo = ?",
-            (unico.archivo.id,),
-        )
-    unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
-    assert unico.sugerencia == "conservar"
+    assert (queda["rutas"], queda["desactualizado"]) == (["x/b.mp4"], False)
 
 
 def test_los_compilados_de_un_indice_antiguo_se_reunen(cliente, almacen: Almacen):
     """Antes cada uno tenía su propio grupo, y solo se distinguían por el motivo."""
     unico = next(f for f in almacen.fichas() if f.archivo.ruta == "x/unico.mp4")
+    copia = next(f for f in almacen.fichas() if f.motivo.startswith("copia exacta de"))
+    video = next(f for f in almacen.fichas() if f.archivo.ruta == "ig/video.mp4")
     with sqlite3.connect(almacen.directorio / "indice.db") as c:
-        c.execute("UPDATE veredictos SET motivo = 'compilación; el 40 % no está en otros archivos' "
-                  "WHERE archivo = ?", (unico.archivo.id,))
-    Almacen(almacen.raiz)
+        c.execute("ALTER TABLE veredictos ADD COLUMN estado TEXT NOT NULL DEFAULT 'revisar'")
+        for archivo, motivo in (
+            (unico, "compilación; el 40 % no está en otros archivos"), (video, "mejor copia del grupo"),
+            (copia, f"{copia.motivo} (en Grupo 2)"),
+        ):
+            c.execute("UPDATE veredictos SET motivo = ? WHERE archivo = ?", (motivo, archivo.archivo.id))
+    # Se convierte al abrirlo, y las sugerencias que llevaba desaparecen.
+    motivos = {f.archivo.ruta: f.motivo for f in Almacen(almacen.raiz).fichas()}
+    assert motivos["ig/video.mp4"] == "" and motivos[copia.archivo.ruta] == copia.motivo
     grupo = cliente.get("/api/grupos/-3", base_url=BASE).json
     assert [a["ruta"] for a in grupo["archivos"]] == ["x/unico.mp4"]
 
@@ -243,8 +195,8 @@ def test_editar_grupos_desde_la_web(cliente, almacen: Almacen):
     nuevo = enviar("/api/grupos").json["grupo"]
     assert lista()[nuevo] == {
         "grupo": nuevo, "nombre": f"Grupo {nuevo}", "tipo": None, "portada": None, "archivos": 0,
-        "desactualizado": False, "recuperable": 0, "fijado": False, "porDefecto": False,
-        "enEspera": False, "sobran": 0, "rutas": [], "ids": [], "carpeta": False, "padre": None,
+        "desactualizado": False, "octetos": 0, "fijado": False, "porDefecto": False,
+        "enEspera": False, "enteros": 0, "rutas": [], "ids": [], "carpeta": False, "padre": None,
         "lugar": None,
     }
     assert cliente.get(f"/api/grupos/{nuevo}", base_url=BASE).json["archivos"] == []

@@ -29,10 +29,8 @@ def test_cada_imagen_va_con_el_video_del_que_salio(mixto: Almacen):
     assert grupo["b.mp4"] == grupo["de_b.jpg"] > 0 and grupo["a.mp4"] != grupo["b.mp4"]
     assert grupo["ajena.jpg"] == IMAGENES_EN_ESPERA
     assert grupos.obtener(mixto, grupo["a.mp4"]).tipo == "mixto"
-    # El video se queda: enseña más que su fotograma, y lo contiene.
+    # El video es la portada: enseña más que su fotograma.
     assert f["a.mp4"].representante and f["b.mp4"].representante
-    assert f["captura_baja.jpg"].sugerencia == "descartar"
-    assert "copia mejor o igual" in f["captura_baja.jpg"].motivo
 
 
 def test_la_pista_de_una_imagen_es_el_instante_de_su_fotograma(mixto: Almacen):
@@ -61,14 +59,13 @@ def test_un_grupo_mixto_se_explica_actualiza_y_limpia(mixto: Almacen):
     calculo = explicar(mixto, f["captura.png"].archivo.id, Configuracion())
     titulos = [a["titulo"] for a in calculo["apartados"]]
     assert "Resolución" in titulos and not {"Fotogramas", "Bitrate", "Duración"} & set(titulos)
-    # Sin el video, las imágenes ya no están en ninguna parte: vuelve a hacer falta una.
+    # Sin los videos pasa a ser de imágenes, y una de ellas es la portada.
     videos = [f[r].archivo.id for r in ("a.mp4", "a_baja.mp4")]
-    mixto.decidir(videos)
     grupos.limpiar(mixto, numero, videos)
     assert grupos.obtener(mixto, numero).tipo == "imagen"
     grupos.actualizar(mixto, numero, Configuracion().calidad)
     quedan = grupos.obtener(mixto, numero).fichas
-    assert sum(x.sugerencia == "conservar" for x in quedan) >= 1
+    assert sum(x.representante for x in quedan) == 1
 
 
 def test_una_imagen_no_pierde_nota_por_no_moverse(mixto: Almacen):
@@ -81,11 +78,11 @@ def test_una_imagen_no_pierde_nota_por_no_moverse(mixto: Almacen):
     assert "no se aplica a imágenes" in str(nota["tabla"])
 
 
-def test_una_foto_mas_definida_que_su_video_se_conserva():
+def test_una_foto_mas_definida_que_su_video_tiene_mejor_nota():
     video, foto = calidad.Medicion(pixeles=1e6, fps=30.0), calidad.Medicion(pixeles=4e6)
     ajustes = Configuracion()
     calidad.puntuar([video, foto], ajustes.calidad)
-    assert foto.puntaje == 1 and foto.puntaje - video.puntaje > ajustes.decision.tolerancia_calidad
+    assert foto.puntaje == 1 and foto.puntaje - video.puntaje > 0.1
 
 
 def test_la_web_sirve_un_grupo_mixto(mixto: Almacen):

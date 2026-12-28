@@ -77,7 +77,7 @@ def test_solo_se_analiza_lo_de_su_raiz(almacen: Almacen, abf):
     a, b, _ = abf
     numero = carpetas.crear(almacen, [a, b])
     vacio = grupos.obtener(almacen, numero)
-    assert (vacio.fichas, vacio.tipo, vacio.sobrantes) == ([], None, [])
+    assert (vacio.fichas, vacio.tipo) == ([], None)
     antes = json.dumps(grupos.trazar(almacen, grupos.obtener(almacen, a)))
     sueltas = [ficha(almacen, r).archivo.id for r in ("foto.jpg", "foto_baja.jpg")]
     grupos.mover_varios(almacen, sueltas, numero)
@@ -106,8 +106,6 @@ def test_la_jerarquia_y_el_orden_sobreviven_a_otro_analisis(dataset: Path, almac
 def test_las_carpetas_llegan_al_disco_y_se_deshacen(dataset: Path, almacen: Almacen, abf):
     a, b, _ = abf
     original = en_disco(dataset)
-    marcado = ficha(almacen, "tiktok/video.mp4").archivo
-    almacen.decidir(descartar=[marcado.id])
     dentro = carpetas.crear(almacen, [a])
     fuera = carpetas.crear(almacen, [dentro, b])
     grupos.renombrar(almacen, fuera, "Viajes: 2024/25")
@@ -121,8 +119,7 @@ def test_las_carpetas_llegan_al_disco_y_se_deshacen(dataset: Path, almacen: Alma
         "Viajes- 2024-25/Playa/video_2.mp4", "Viajes- 2024-25/Playa/marca.mp4",
         "Viajes- 2024-25/Playa/fragmento.mp4",
     }
-    # Todo lo decidido va con cada archivo, y repetirlo no mueve nada.
-    assert [x.archivo.id for x in almacen.fichas() if x.descartado] == [marcado.id]
+    # Repetirlo no mueve nada.
     assert len(grupos.obtener(almacen, a).fichas) == 4
     assert disco.sincronizar(almacen).movidos == 0
     # Tampoco al analizar, que reconoce los archivos en su sitio nuevo.
@@ -216,7 +213,7 @@ def test_lo_que_se_crea_en_una_carpeta_tiene_su_sitio(dataset: Path, almacen: Al
     disco.sincronizar(almacen)
     assert almacen.archivo(imagen).ruta == "B/b_fotograma_00m01s0.png"
     suya = next(x for x in almacen.fichas() if x.archivo.id == imagen)
-    assert "recortado de B/b.mp4, fotograma" in suya.motivo or suya.motivo.startswith("estaba en")
+    assert "recortado de B/b.mp4, fotograma" in suya.motivo
     # Las copias exactas nombran al original por su ruta, que ha cambiado.
     carpetas.meter(almacen, [f], numero)
     disco.sincronizar(almacen)

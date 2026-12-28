@@ -12,15 +12,16 @@ import os
 import subprocess
 import tempfile
 import threading
+import uuid
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import cv2
 import numpy as np
 
-from tamiz import disco, grupos, operaciones
+from tamiz import disco, grupos, historial, papelera
 from tamiz.alineacion import CONTENIDO, SOLAPADO, Relacion, Segmento, clasificar, relacionar
 from tamiz.almacen import IMAGENES_EN_ESPERA, Almacen, Archivo
 from tamiz.analisis import TODAS_LAS_COMBINACIONES, medir_solo
@@ -68,6 +69,8 @@ def crear(
     """
     _comprobar(almacen, archivo, intervalos, destino)
     numero, rutas, total = destino, [], len(intervalos)
+    cuales = "un clip" if total == 1 else f"{total} clips"
+    texto, lote = f"Crear {cuales} de «{ruta_corta(archivo)}»", uuid.uuid4().hex
     for i, intervalo in enumerate(intervalos):
         def avanzar(parte: float, i: int = i) -> None:
             avisar((i + parte) / total, i + 1, total)
@@ -78,7 +81,7 @@ def crear(
             almacen, archivo, [intervalo], nombre, lambda x, f=avanzar: f(PARTE_DE_CORTAR * x)
         )
         avanzar(PARTE_DE_CORTAR)
-        with cerrojo:
+        with cerrojo, historial.anotar(almacen, texto, lote):
             numero = _incorporar(
                 almacen, ajustes, archivo, [intervalo], ruta, numero, f"de {_leible(intervalo)}"
             )
@@ -99,7 +102,7 @@ def montar(
     piezas, nombre, detalle = _repartir(almacen, archivo, intervalos, quitar, destino)
     ruta = _cortar(almacen, archivo, piezas, nombre, lambda x: avisar(PARTE_DE_CORTAR * x))
     avisar(PARTE_DE_CORTAR)
-    with cerrojo:
+    with cerrojo, historial.anotar(almacen, f"Crear una copia recortada de «{ruta_corta(archivo)}»"):
         numero = _incorporar(almacen, ajustes, archivo, piezas, ruta, destino, detalle)
     return numero, ruta.relative_to(almacen.raiz).as_posix()
 
@@ -120,12 +123,13 @@ def sustituir(
         nuevo = _escribir(origen, piezas, Path(carpeta), lambda x: avisar(PARTE_DE_CORTAR * x))
         avisar(PARTE_DE_CORTAR)
         leido = firmar(nuevo, VIDEO, ajustes.extraccion)
-        with cerrojo:
+        texto = f"Recortar «{ruta_corta(archivo)}»"
+        with cerrojo, historial.anotar(almacen, texto, cambia=archivo.id):
             ficha = next((f for g in grupos.todos(almacen).values() for f in g.fichas
                           if f.archivo.id == archivo.id), None)
             if ficha is None or ficha.archivo.contenido != archivo.contenido:
                 raise ErrorOperacion("El video cambió mientras tanto. Recarga la página.")
-            operaciones.a_la_papelera(almacen, [ficha])
+            papelera.llevar(almacen, [ficha])
             # Siempre se escribe en MP4: con otra extensión, el nombre mentiría.
             ruta = _reservar(origen if origen.suffix.lower() == ".mp4" else origen.with_suffix(".mp4"))
             nuevo.replace(ruta)
@@ -134,6 +138,10 @@ def sustituir(
                 _incorporar(almacen, ajustes, archivo, piezas, ruta, ficha.grupo, detalle, leido),
                 ruta.relative_to(almacen.raiz).as_posix(),
             )
+
+
+def ruta_corta(archivo: Archivo) -> str:
+    return PurePosixPath(archivo.ruta).name
 
 
 def _repartir(
@@ -192,7 +200,8 @@ def extraer_fotograma(
         provisional = Path(carpeta) / "fotograma.png"
         provisional.write_bytes(datos.tobytes())
         ruta = _colocar(provisional, origen, f"fotograma_{_instante_en_nombre(segundo)}")
-    with cerrojo, _sin_dejar_restos(ruta):
+    texto = f"Extraer un fotograma de «{ruta_corta(archivo)}»"
+    with cerrojo, historial.anotar(almacen, texto), _sin_dejar_restos(ruta):
         imagen = indexar_uno(almacen, ruta, IMAGEN, ajustes.extraccion)
         disco.heredar_origen(almacen, archivo, imagen)
         grupos.agregar(

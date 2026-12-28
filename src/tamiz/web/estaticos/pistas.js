@@ -6,13 +6,16 @@
 
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, crearImagen, describir, enLinea, equis, insignias, ocultarGlobo, ordenar, recolocar,
-  reflejable, rotuloDeConversion } from "./comun.js";
+import { $, alDobleClic, crear, crearImagen, describir, enLinea, ocultarGlobo, ordenar, recolocar,
+  rotuloDeConversion } from "./comun.js";
 import { botonFotograma } from "./fotograma.js";
 import { botonParecidos } from "./parecidos.js";
+import { crearLente } from "./lente.js";
 import { crearLupa } from "./lupa.js";
+import { botonOjo, estaOculto, reflejable } from "./ojo.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
+import { insignias } from "./simbolos.js";
 import { crearVentana, deslizador, limitar, minutos, ritmo, situar, ubicar } from "./tiempo.js";
 
 const TELEVISORES_DE_ENTRADA = 12;
@@ -45,6 +48,7 @@ let pagina = 0;
 let acciones = {};
 
 const lupa = crearLupa($("monitores"), ".pantalla");
+crearLente($("monitores"), ".pantalla", ":scope > :is(video, img)");
 const ventana = crearVentana({
   lienzo: $("linea"), marcas: $("marcas"), barra: $("desplazador-pistas"), zona: $("recorrido"),
   total: () => total, posicion: () => posicion,
@@ -82,18 +86,23 @@ export function cerrarPistas() {
   monitores = [];
   pistas = enTeles = [];
   lupa.restablecer();
-  $("monitores").replaceChildren();
+  $("monitores").replaceChildren($("sin-televisores"));
   $("carriles").replaceChildren();
   $("pistas").hidden = true;
 }
 
 /* Para llegar a una desde fuera: a la vista su pista y también su televisor. */
 export function mostrarPista(id) {
-  const lugar = enTeles.findIndex((p) => p.id === id);
-  if (lugar < 0) return;
+  if (!pistas.some((p) => p.id === id)) return;
+  const lugar = encendibles().findIndex((p) => p.id === id);
   const suPagina = Math.floor(lugar / porPagina);
-  if (suPagina !== pagina) irAPagina(suPagina);
+  if (lugar >= 0 && suPagina !== pagina) irAPagina(suPagina);
   $("carriles").querySelector(`[data-refleja="${id}"]`).scrollIntoView({ block: "nearest" });
+}
+
+/* Alguien ha usado un ojo: los televisores son para los que no están ocultos. */
+export function repartirTelevisores() {
+  if (pistas.length) prepararPaginas(pagina);
 }
 
 /* Solo ha cambiado lo que se dice de cada uno: ni los videos ni las pistas se tocan. */
@@ -101,7 +110,7 @@ export function refrescarPistas() {
   for (const p of pistas) {
     p.cifras = p.archivo.cifras;
     const nodo = $("carriles").querySelector(`[data-refleja="${p.id}"]`);
-    nodo.querySelector(".cifras").replaceChildren(...cifrasDe(p));
+    nodo.querySelector(".cifras").textContent = cifrasDe(p);
     nodo.querySelector(".insignias").replaceWith(insignias(p.archivo, acciones.irAUso));
   }
   for (const m of monitores) ponerSimbolos(m);
@@ -122,16 +131,17 @@ function carril(p) {
   if (esImagen(p)) rasgos.push(p.alineada ? instanteDe(p) : SIN_SITUAR);
   else if (!p.alineada && !p.archivo.enEspera) rasgos.push("sin alinear");
   if (corte) rasgos.push(ruta.slice(0, corte - 1));
-  const cabeza = crear("div", { className: "cabeza" },
+  const cabeza = crear("div", { className: "cabeza" }, botonOjo(p.archivo, acciones.mirar),
     crear("span", { className: "nombre" }, `${p.numero} · ${ruta.slice(corte)} `,
       crear("small", { textContent: rasgos.join(" · ") })),
-    crear("div", { className: "controles" },
-      insignias(p.archivo, acciones.irAUso),
-      ...(esImagen(p) ? [] : [botonFotograma(p.archivo, () => instanteEnSuVideo(p))]),
-      botonParecidos(p.archivo), botonCalculo(p.archivo), equis(p.archivo, acciones.decidir)),
-    crear("small", { className: "cifras" }, ...cifrasDe(p)));
+    crear("div", { className: "lado" },
+      crear("div", { className: "controles" },
+        ...(esImagen(p) ? [] : [botonFotograma(p.archivo, () => instanteEnSuVideo(p))]),
+        botonParecidos(p.archivo), botonCalculo(p.archivo)),
+      insignias(p.archivo, acciones.irAUso)),
+    crear("small", { className: "cifras", textContent: cifrasDe(p) }));
   cabeza.onpointerenter = () => {
-    cabeza.title = [ruta, rasgos.join(" · "), describir(p.archivo), p.archivo.motivo].join("\n");
+    cabeza.title = [ruta, rasgos.join(" · "), describir(p.archivo), p.archivo.motivo].filter(Boolean).join("\n");
   };
   arrastrable(cabeza, p.archivo, acciones.trasladar, {
     ...HACIA_OTRO_TELEVISOR, orden: () => pistas.map((x) => x.archivo),
@@ -171,8 +181,11 @@ function pintarCursor() {
 
 /* Televisores: siempre a la vista, por páginas de 1, 2, 4, 6… hasta todos los del grupo. */
 
+const encendibles = () => enTeles.filter((p) => !estaOculto(p.archivo));
+
 function prepararPaginas(inicial) {
-  const cantidad = pistas.length;
+  const cantidad = encendibles().length;
+  $("sin-televisores").hidden = cantidad > 0;
   const opciones = [1];
   for (let n = 2; n < cantidad; n += 2) opciones.push(n);
   if (cantidad > 1) opciones.push(cantidad);
@@ -185,7 +198,7 @@ function prepararPaginas(inicial) {
 }
 
 function irAPagina(numero) {
-  const ultima = Math.ceil(pistas.length / porPagina) - 1;
+  const ultima = Math.max(0, Math.ceil(encendibles().length / porPagina) - 1);
   pagina = limitar(numero, 0, ultima);
   $("pagina").textContent = `${pagina + 1} / ${ultima + 1}`;
   $("previa").disabled = pagina === 0;
@@ -194,7 +207,7 @@ function irAPagina(numero) {
 }
 
 function encenderPagina() {
-  encender(enTeles.slice(pagina * porPagina, (pagina + 1) * porPagina));
+  encender(encendibles().slice(pagina * porPagina, (pagina + 1) * porPagina));
 }
 
 /* Al soltar una pista o un televisor sobre otro, los dos videos se cambian el sitio, aunque uno
@@ -263,8 +276,7 @@ function crearMonitor(pista) {
   const figura = crear("figure", {},
     crear("div", { className: "pantalla", title: `Doble clic para ${abrir}` }, video ?? imagen, aviso,
       simbolos, conversion.nodo,
-      crear("div", { className: "controles" },
-        botonCalculo(pista.archivo), equis(pista.archivo, acciones.decidir))),
+      crear("div", { className: "controles" }, botonCalculo(pista.archivo))),
     crear("figcaption", { title: pista.archivo.ruta }, numero, " · ", situacion));
   elegible(reflejable(figura, pista.archivo), pista.archivo);
   alDobleClic(figura, () => acciones.abrirFuera(pista.archivo));

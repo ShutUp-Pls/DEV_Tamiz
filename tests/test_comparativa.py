@@ -18,7 +18,7 @@ def marcas(columna, *videos):
         metadatos = Metadatos(ancho, alto, duracion, fps, v.get("bitrate", 2e6), v.get("codec", "h264"))
         medicion = Medicion(ancho * alto, v.get("detalle", 1.0), fps=v.get("reales", fps))
         archivo = Archivo(n, f"{n}.mp4", "video", 1000, 0, str(n), metadatos)
-        fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, False, medicion))
+        fichas.append(Ficha(archivo, 1, "", n == 0, medicion))
         pistas.append(Pista(n, [Tramo(0, duracion, 0, duracion * v.get("escala", 1.0))]))
     cifras = comparar(fichas, pistas)
     return [cifras[n][columna].marca for n in cifras], [cifras[n][columna].nota for n in cifras]
@@ -34,8 +34,10 @@ def de_imagenes(clave, *imagenes):
             ancho * alto if v.get("medida_real", True) else 0.0, v.get("detalle", 1.0), puntaje=0.5
         )
         archivo = Archivo(n, f"{n}.jpg", "imagen", 1_000_000, 0, str(n), metadatos)
-        fichas.append(Ficha(archivo, 1, "conservar", "", n == 0, v.get("marcada", False), medicion))
-    cifras = [{c.clave: c for c in propias}.get(clave) for propias in comparar(fichas).values()]
+        fichas.append(Ficha(archivo, 1, "", n == 0, medicion))
+    fuera = {n for n, v in enumerate(imagenes) if v.get("opaca")}
+    todas = comparar(fichas, fuera=fuera).values()
+    cifras = [{c.clave: c for c in propias}.get(clave) for propias in todas]
     return [c and c.marca for c in cifras], cifras
 
 
@@ -50,9 +52,9 @@ def test_las_imagenes_se_marcan_como_los_videos():
 
 def test_una_imagen_y_un_video_se_comparan_en_lo_que_tienen_los_dos():
     video = Ficha(Archivo(0, "0.mp4", "video", 1, 0, "0", Metadatos(1280, 720, 10.0, 30.0, 2e6, "h264")),
-                  1, "conservar", "", True, False, Medicion(1280 * 720, fps=30))
+                  1, "", True, Medicion(1280 * 720, fps=30))
     foto = Ficha(Archivo(1, "1.jpg", "imagen", 1, 0, "1", Metadatos(1920, 1080, codec="jpg")),
-                 1, "conservar", "", False, False, Medicion(1920 * 1080))
+                 1, "", False, Medicion(1920 * 1080))
     cifras = comparar([video, foto], [Pista(0, [Tramo(0, 10, 0, 10)])])
     del_video, de_la_foto = ({c.clave: c for c in cifras[n]} for n in (0, 1))
     assert (del_video["resolucion"].marca, de_la_foto["resolucion"].marca) == ("menor", "mayor")
@@ -65,8 +67,8 @@ def test_se_dice_si_es_por_el_grano():
     calidad.puntuar([limpia, granulada], Calidad())
     assert granulada.puntaje < limpia.puntaje
     fichas = [
-        Ficha(Archivo(n, f"{n}.jpg", "imagen", 1, 0, str(n), Metadatos(1000, 1000)), 1, "conservar", "",
-              n == 0, False, m)
+        Ficha(Archivo(n, f"{n}.jpg", "imagen", 1, 0, str(n), Metadatos(1000, 1000)), 1, "",
+              n == 0, m)
         for n, m in enumerate((limpia, granulada))
     ]
     cifras = {c.clave: c for c in comparar(fichas)[1]}
@@ -82,10 +84,10 @@ def test_el_porcentaje_de_detalle_engana_segun_el_tamano():
     assert de_imagenes("detalle", {}, {"detalle": 0.7})[0] == ["mayor", "menor"]
 
 
-def test_lo_marcado_para_descartar_no_compite():
+def test_lo_apartado_con_el_ojo_no_compite():
     grande, media, pequena = {"medida": (2000, 2000)}, {}, {"medida": (500, 500)}
     assert de_imagenes("resolucion", grande, media, pequena)[0] == ["mayor", None, "menor"]
-    estado, cifras = de_imagenes("resolucion", grande | {"marcada": True}, media, pequena)
+    estado, cifras = de_imagenes("resolucion", grande | {"opaca": True}, media, pequena)
     assert estado == [None, "mayor", "menor"]
     # Se ve lo suyo, frente a los que quedan; los demás ya no lo tienen de extremo.
     assert cifras[0].texto == "2000×2000" and cifras[0].nota == ""
@@ -94,9 +96,9 @@ def test_lo_marcado_para_descartar_no_compite():
     # Tampoco sirve para decir que otra engaña.
     inflada = {"medida": (2000, 2000), "detalle": 0.4}
     assert de_imagenes("resolucion", inflada, media, pequena)[0] == ["especial", "mayor", "menor"]
-    estado = de_imagenes("resolucion", inflada, media | {"marcada": True}, pequena)[0]
+    estado = de_imagenes("resolucion", inflada, media | {"opaca": True}, pequena)[0]
     assert estado == ["mayor", None, "menor"]
-    todas = de_imagenes("nota", *[x | {"marcada": True} for x in (grande, media)])[1]
+    todas = de_imagenes("nota", *[x | {"opaca": True} for x in (grande, media)])[1]
     assert all(x.marca is None and x.rango == [] for x in todas)
 
 

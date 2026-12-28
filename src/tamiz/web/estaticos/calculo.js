@@ -1,62 +1,89 @@
-/* Tarjeta flotante con el cálculo de un archivo: primero el cuadro para decidir de un vistazo y
-   después las explicaciones. El servidor manda el texto y los colores; aquí se colocan.
+/* Tarjeta flotante con las cifras de un archivo: primero el cuadro, para verlas de un vistazo, y después de
+   dónde sale cada una. Con su símbolo se abre una sola. El servidor manda el texto y los colores; aquí se
+   colocan.
 
    Los extremos de cada rango llevan a la tarjeta de quien los tiene, y una flecha, de vuelta al archivo
    desde el que se empezó: así se compara uno con los demás sin buscarlos.
 
    Es un popover del navegador: se cierra solo al pulsar fuera. */
 
-import { $, avisar, crear, ocultarGlobo, pedir, valor } from "./comun.js";
+import { $, avisar, crear, ocultarGlobo, pedir, simbolo, valor } from "./comun.js";
+import { sinApartados } from "./ojo.js";
 
 const MARGEN = 8;
 
 let deQuien = null;
-/* El archivo cuya tarjeta se abrió con su botón: { id, ruta }. */
+/* El archivo cuya tarjeta se abrió con uno de sus botones: { id, ruta }. */
 let partida = null;
+/* La única que se enseña, o null si están todas. */
+let metrica = null;
+let origen = delGrupo;
 let ensenar = () => {};
+
+/* De dónde salen los datos si no se dice otra cosa: del archivo entero, frente a su grupo. */
+export function delGrupo(id) {
+  return pedir(`/api/archivos/${id}/calculo${sinApartados()}`);
+}
 
 /* `alSaltar(id)` elige el archivo en el grupo que se está viendo. */
 export function iniciarCalculo(alSaltar) {
   ensenar = alSaltar;
 }
 
-export function botonCalculo(archivo) {
+/* Reúne todas las cifras. `cargar(id)` da los datos, por si no son los del grupo. */
+export function botonCalculo(archivo, cargar = delGrupo) {
   const boton = crear("button", {
-    type: "button", className: "info", textContent: "!", title: "Cómo se ha calculado",
-    ariaLabel: `Cómo se ha calculado ${archivo.ruta}`, ariaExpanded: "false",
+    type: "button", className: "info", textContent: "!", title: "Todas sus cifras y de dónde salen",
+    ariaLabel: `Todas las cifras de ${archivo.ruta}`,
   });
+  return abridor(boton, archivo, null, cargar);
+}
+
+/* El símbolo de una cifra que destaca: abre solo esa. */
+export function botonMetrica(archivo, { clave, nombre, texto, marca, nota }, cargar = delGrupo) {
+  const boton = simbolo(clave, `${texto ? `${nombre}: ${texto}` : nombre} · ${nota}`, "button", nombre);
+  boton.type = "button";
+  boton.classList.add(marca);
+  return abridor(boton, archivo, clave, cargar);
+}
+
+function abridor(boton, archivo, clave, cargar) {
   boton.dataset.calculo = archivo.id;
+  boton.dataset.metrica = clave ?? "";
+  boton.ariaExpanded = "false";
   // Pulsar fuera ya cierra la tarjeta; sin esto, el mismo clic la volvería a abrir.
   let estabaAbierta = false;
-  boton.onpointerdown = () => { estabaAbierta = deQuien === archivo.id; };
+  boton.addEventListener("pointerdown", () => { estabaAbierta = boton.ariaExpanded === "true"; });
   boton.onclick = async (e) => {
     e.stopPropagation();
+    ocultarGlobo();
     if (estabaAbierta) {
       estabaAbierta = false;
       $("calculo").hidePopover();
       return;
     }
-    const calculo = await cargar(archivo.id);
+    const calculo = await obtener(archivo.id, cargar);
     if (!calculo) return;
     partida = { id: archivo.id, ruta: archivo.ruta };
+    [metrica, origen] = [clave, cargar];
     mostrar(calculo);
     situar(boton);
   };
   return boton;
 }
 
-async function cargar(id) {
+async function obtener(id, cargar) {
   try {
-    return await pedir(`/api/archivos/${id}/calculo`);
+    return await cargar(id);
   } catch {
-    avisar("No se pudo cargar el cálculo.");
+    avisar("No se han podido cargar sus cifras.");
     return null;
   }
 }
 
 /* La tarjeta cambia de archivo sin moverse: el mismo extremo sigue bajo el ratón. */
 async function saltar(id) {
-  const calculo = await cargar(id);
+  const calculo = await obtener(id, origen);
   if (!calculo || !$("calculo").matches(":popover-open")) return;
   mostrar(calculo);
   acomodar(parseFloat($("calculo").style.top));
@@ -65,20 +92,37 @@ async function saltar(id) {
   $("calculo").querySelector("header button").focus({ preventScroll: true });
 }
 
-function mostrar({ id, ruta, sugerido, frente, avisos, cuadro, apartados }) {
+function mostrar(calculo) {
+  const { id, ruta, frente, avisos } = calculo;
+  const elegidas = (partes) => partes.filter((x) => !metrica || x.clave === metrica);
+  const [cuadro, apartados] = [elegidas(calculo.cuadro), elegidas(calculo.apartados)];
   const cerrar = crear("button", { type: "button", className: "cerrar", textContent: "✕", ariaLabel: "Cerrar" });
   cerrar.onclick = () => $("calculo").hidePopover();
+  $("calculo").classList.toggle("una", metrica !== null);
   $("calculo").replaceChildren(
     crear("header", {}, ...(id === partida.id ? [] : [flecha()]),
-      crear("h3", { textContent: ruta, title: ruta }), cerrar),
-    comparacion(cuadro, sugerido, frente),
+      crear("h3", { textContent: ruta, title: ruta }), ...(metrica ? [botonDeTodas(calculo)] : []), cerrar),
+    ...(cuadro.length ? [comparacion(cuadro, frente)] : []),
     ...avisos.map((texto) => crear("p", { className: "pendiente", textContent: texto })),
     ...apartados.map(apartado),
+    // Al saltar a otro archivo puede no haber nada de esa cifra.
+    ...(cuadro.length || apartados.length ? [] : [crear("p", { textContent: "De este archivo no se ha medido." })]),
   );
   $("calculo").showPopover();
   $("calculo").scrollTop = 0;
   deQuien = id;
   senalarBotones();
+}
+
+function botonDeTodas(calculo) {
+  return crear("button", {
+    type: "button", className: "info", textContent: "!", title: "Ver todas sus cifras", ariaLabel: "Ver todas sus cifras",
+    onclick: () => {
+      metrica = null;
+      mostrar(calculo);
+      acomodar(parseFloat($("calculo").style.top));
+    },
+  });
 }
 
 function flecha() {
@@ -89,24 +133,22 @@ function flecha() {
   });
 }
 
-/* Un video tiene dos botones, en su pista y en su televisor: los dos dicen de quién es la tarjeta. */
+/* Un video los tiene en su pista y en su televisor: los dos dicen que su tarjeta está abierta. */
 function senalarBotones() {
-  for (const boton of document.querySelectorAll(".info[data-calculo]")) {
-    boton.ariaExpanded = String(Number(boton.dataset.calculo) === deQuien);
+  for (const boton of document.querySelectorAll("[data-calculo]")) {
+    boton.ariaExpanded = String(Number(boton.dataset.calculo) === deQuien && boton.dataset.metrica === (metrica ?? ""));
   }
 }
 
-/* Bajo cada cifra, la menor y la mayor del grupo, también con su color. */
-function comparacion(cuadro, sugerido, frente) {
-  // Donde no se compite no hay sugerencia: solo sus medidas.
-  const titulo = sugerido === null ? [crear("span", { className: "leyenda", textContent: "Sin comparar" })] : [
-    crear("span", { className: "leyenda" }, `${frente}:`,
-      crear("b", { className: "mayor", textContent: "mayor" }),
-      crear("b", { className: "menor", textContent: "menor" }),
-      crear("b", { className: "especial", textContent: "caso especial" })),
-    crear("span", { textContent: sugerido ? "conviene conservarlo" : "se puede descartar" })];
+/* Bajo cada cifra, la menor y la mayor de las que se comparan, también con su color. */
+function comparacion(cuadro, frente) {
+  const titulo = frente ? crear("span", { className: "leyenda" }, `${frente}:`,
+    crear("b", { className: "mayor", textContent: "mayor" }),
+    crear("b", { className: "menor", textContent: "menor" }),
+    crear("b", { className: "especial", textContent: "caso especial" }))
+    : crear("span", { className: "leyenda", textContent: "Sin comparar" });
   return crear("section", { className: "comparacion" },
-    crear("h4", {}, ...titulo),
+    crear("h4", {}, titulo),
     crear("dl", {}, ...cuadro.map((c) => crear("div", {},
       crear("dt", { textContent: c.nombre }), crear("dd", {}, valor(c)),
       crear("dd", { className: "rango" }, ...rango(c.rango))))));

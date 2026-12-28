@@ -1,6 +1,7 @@
-"""Aparta archivos sin borrarlos nunca: a la papelera del sistema o a la cuarentena.
+"""Mueve archivos sin pisar nunca nada, y devuelve los que apartó una versión anterior.
 
-La cuarentena vive en el dataset, lleva un diario previo y se deshace con una orden.
+Aquella tenía una cuarentena propia dentro del dataset, con un diario previo. Ya no se usa, porque se
+limpia mandando a la papelera del sistema, pero lo que siga en ella se puede devolver con una orden.
 """
 
 from __future__ import annotations
@@ -8,67 +9,14 @@ from __future__ import annotations
 import errno
 import os
 import shutil
-import time
-import uuid
 from pathlib import Path
 
-from send2trash import send2trash
-
 from tamiz import registro
-from tamiz.almacen import Almacen, Ficha
-from tamiz.configuracion import DIRECTORIO_TRABAJO
+from tamiz.almacen import Almacen
 from tamiz.errores import ErrorOperacion
 
-CUARENTENA = "cuarentena"
 PENDIENTE, HECHA, DESHECHA, ANULADA = "pendiente", "hecha", "deshecha", "anulada"
 _log = registro.obtener("operaciones")
-
-
-def por_descartar(almacen: Almacen) -> list[Ficha]:
-    """Lo que alguien marcó para descartar. Las sugerencias del análisis no cuentan."""
-    return [f for f in almacen.fichas() if f.descartado and f.presente]
-
-
-def comprobar_vigencia(almacen: Almacen, fichas: list[Ficha]) -> None:
-    """Lo que se decidió era sobre archivos concretos: si cambiaron, ya no vale."""
-    for ficha in fichas:
-        ruta = almacen.ruta_absoluta(ficha.archivo)
-        if not ruta.is_file():
-            raise ErrorOperacion(f"Ya no existe {ficha.archivo.ruta}. Vuelve a analizar.")
-        estado = ruta.stat()
-        if (estado.st_size, estado.st_mtime_ns) != (ficha.archivo.tamano, ficha.archivo.mtime_ns):
-            raise ErrorOperacion(f"{ficha.archivo.ruta} cambió. Vuelve a analizar.")
-
-
-def a_la_papelera(almacen: Almacen, fichas: list[Ficha]) -> list[Ficha]:
-    """Usa la papelera del sistema: se restauran desde ella, y entonces vuelven a su grupo."""
-    comprobar_vigencia(almacen, fichas)
-    movidos: list[Ficha] = []
-    for ficha in fichas:
-        try:
-            send2trash(almacen.ruta_absoluta(ficha.archivo))
-        except OSError as error:
-            raise ErrorOperacion(
-                f"No se pudo mover {ficha.archivo.ruta} a la papelera: {error}. "
-                f"Antes se movieron {len(movidos)} de {len(fichas)}."
-            ) from error
-        # Quien lo restaure lo quiere de vuelta: que no aparezca otra vez marcado.
-        almacen.decidir(conservar=[ficha.archivo.id])
-        movidos.append(ficha)
-    return movidos
-
-
-def aplicar(almacen: Almacen) -> tuple[str, int]:
-    _reconciliar(almacen)
-    fichas = por_descartar(almacen)
-    if not fichas:
-        return "", 0
-    comprobar_vigencia(almacen, fichas)
-    lote = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
-    base = Path(DIRECTORIO_TRABAJO) / CUARENTENA / lote
-    pares = [(f.archivo.ruta, (base / f.archivo.ruta).as_posix()) for f in fichas]
-    almacen.anotar_operaciones(lote, pares)
-    return lote, _ejecutar(almacen, lote, PENDIENTE, HECHA, invertir=False)
 
 
 def deshacer(almacen: Almacen, lote: str | None = None) -> tuple[str, int]:
@@ -79,7 +27,7 @@ def deshacer(almacen: Almacen, lote: str | None = None) -> tuple[str, int]:
     lote = lote or vigentes[-1]
     if lote not in vigentes:
         raise ErrorOperacion(f"El lote {lote} no existe o ya se deshizo.")
-    return lote, _ejecutar(almacen, lote, HECHA, DESHECHA, invertir=True)
+    return lote, _devolver(almacen, lote)
 
 
 def _reconciliar(almacen: Almacen) -> None:
@@ -95,27 +43,28 @@ def _reconciliar(almacen: Almacen) -> None:
             almacen.completar_operacion(identificador, ANULADA, origen, origen)
 
 
-def _ejecutar(almacen: Almacen, lote: str, previo: str, final: str, invertir: bool) -> int:
+def _devolver(almacen: Almacen, lote: str) -> int:
     hechas: list[tuple[int, str, str]] = []
-    for identificador, origen, destino in almacen.operaciones(lote, previo):
-        desde, hacia = (destino, origen) if invertir else (origen, destino)
+    for identificador, origen, apartado in almacen.operaciones(lote, HECHA):
         try:
-            mover_sin_pisar(almacen.raiz / desde, almacen.raiz / hacia)
+            mover_sin_pisar(almacen.raiz / apartado, almacen.raiz / origen)
         except OSError as error:
-            _revertir(almacen, hechas, DESHECHA if not invertir else HECHA)
-            raise ErrorOperacion(f"No se pudo mover {desde}: {error}. Se revirtió el lote.") from error
-        almacen.completar_operacion(identificador, final, desde, hacia)
-        hechas.append((identificador, desde, hacia))
+            _revertir(almacen, hechas)
+            raise ErrorOperacion(
+                f"No se pudo mover {apartado}: {error}. Se revirtió el lote."
+            ) from error
+        almacen.completar_operacion(identificador, DESHECHA, apartado, origen)
+        hechas.append((identificador, apartado, origen))
     return len(hechas)
 
 
-def _revertir(almacen: Almacen, hechas: list[tuple[int, str, str]], estado: str) -> None:
-    for identificador, desde, hacia in reversed(hechas):
+def _revertir(almacen: Almacen, hechas: list[tuple[int, str, str]]) -> None:
+    for identificador, apartado, origen in reversed(hechas):
         try:
-            mover_sin_pisar(almacen.raiz / hacia, almacen.raiz / desde)
-            almacen.completar_operacion(identificador, estado, hacia, desde)
+            mover_sin_pisar(almacen.raiz / origen, almacen.raiz / apartado)
+            almacen.completar_operacion(identificador, HECHA, origen, apartado)
         except OSError as error:
-            _log.error("No se pudo devolver %s a %s: %s", hacia, desde, error)
+            _log.error("No se pudo devolver %s a %s: %s", origen, apartado, error)
 
 
 def mover_sin_pisar(desde: Path, hacia: Path) -> None:

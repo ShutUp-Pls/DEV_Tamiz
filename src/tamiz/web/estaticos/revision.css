@@ -175,7 +175,7 @@ nav h3 { margin: 0; padding: 8px 16px 4px; color: var(--tenue); font-size: 12px;
 #calculo .volver:hover { background: var(--foco); color: var(--panel); }
 #calculo .cerrar { border: 0; background: none; color: var(--tenue); cursor: pointer; }
 #calculo h4 { display: flex; gap: 12px; justify-content: space-between; margin: 14px 0 4px; font-size: 14px; }
-/* Lo primero que se ve: las nueve cifras de un video caben en dos filas. */
+/* Lo primero que se ve: las diez cifras de un video caben en dos filas. */
 .comparacion { padding-bottom: 12px; border-bottom: 1px solid var(--linea); }
 .comparacion dl {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; margin: 8px 0 0;
@@ -247,22 +247,14 @@ article .cuerpo { display: grid; gap: 6px; padding: 12px; flex: 1; align-content
 article > .utilidad { position: absolute; right: 8px; bottom: 8px; }
 article .cuerpo { padding-bottom: 36px; }
 article .ruta { overflow-wrap: anywhere; font-weight: 600; }
-/* La misma equis en televisores, pistas y tarjetas, con colores fijos: se ven sobre cualquier
-   imagen y en los dos temas. Es blanca y al pulsarla se oscurece; el botón de información, al revés en el
-   tema claro e igual en el oscuro, donde el negro se confundiría con el fondo. */
+/* Los mismos botones en televisores, pistas y tarjetas, con colores fijos: se ven sobre cualquier imagen y en
+   los dos temas. El de información va al revés en el tema claro e igual en el oscuro, donde el negro se
+   confundiría con el fondo. */
 .controles { display: flex; gap: 6px; align-items: center; }
-.equis { display: flex; cursor: pointer; }
-.equis input, .info {
+.info {
   width: 22px; height: 22px; margin: 0; padding: 0; flex: none; border: 1.5px solid #8a8f89;
   background: #fff; color: #111; cursor: pointer;
 }
-.equis input { display: grid; place-items: center; border-radius: 5px; appearance: none; }
-.equis input::before {
-  width: 12px; height: 12px; background: currentcolor; opacity: 0.45; content: "";
-  clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%);
-}
-.equis input:hover::before { opacity: 0.7; }
-.equis input:checked::before { opacity: 1; }
 .utilidad {
   display: grid; width: 22px; height: 22px; margin: 0; padding: 0; flex: none; place-items: center;
   border: 1.5px solid #8a8f89; border-radius: 5px; background: #fff; color: #111; cursor: pointer;
@@ -270,10 +262,10 @@ article .ruta { overflow-wrap: anywhere; font-weight: 600; }
 .utilidad svg { display: block; width: 15px; height: 15px; fill: currentcolor; }
 .info { border-radius: 50%; font-size: 13px; font-weight: 700; line-height: 1; }
 .utilidad.escrita { width: auto; padding: 0 7px; font-size: 12px; white-space: nowrap; }
-.equis input:checked { background: #111; color: #fff; }
+.ojo:not([data-estado="visible"]) { background: #111; color: #fff; }
 .info { background: light-dark(#111, #fff); color: light-dark(#fff, #111); }
 .info[aria-expanded="true"] { background: light-dark(#fff, #111); color: light-dark(#111, #fff); }
-:is(.equis input, .info, .utilidad):hover { border-color: var(--foco); }
+:is(.info, .utilidad):hover { border-color: var(--foco); }
 /* El extremo de un rango lleva a la tarjeta de quien lo tiene. */
 .extremo {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500;
@@ -419,27 +411,32 @@ article .ruta { overflow-wrap: anywhere; font-weight: 600; }
   .girando { animation-duration: 4s; }
   #cables [data-en-marcha] .hilo { animation: none; }
 }
-/* Un símbolo por cada cosa que se dice de un archivo. El que se puede pulsar tiene borde de botón. */
-.insignias { display: flex; flex: none; gap: 3px; align-items: center; }
+/* Un símbolo por cada cosa en la que destaca un archivo, con el color de lo que es: más, menos o curioso. */
+.insignias { display: flex; flex: none; flex-wrap: wrap; gap: 3px; align-items: center; }
 .simbolo { display: inline-flex; gap: 2px; align-items: center; padding: 0; color: var(--pendiente); line-height: 1; cursor: help; }
 .simbolo svg { display: block; width: 15px; height: 15px; fill: currentcolor; }
 button.simbolo {
-  height: 22px; padding: 0 3px; border: 1px solid var(--foco); border-radius: 5px; background: none;
-  color: var(--foco); font-size: 12px; font-weight: 700; cursor: pointer;
+  --tono: var(--pendiente); height: 22px; min-width: 22px; justify-content: center; padding: 0 2px;
+  border: 1px solid var(--tono); border-radius: 5px; background: none; color: var(--tono); font-size: 12px;
+  font-weight: 700; cursor: pointer;
 }
-button.simbolo:hover { background: var(--foco); color: var(--panel); }
+button.simbolo.mayor { --tono: var(--mayor); }
+button.simbolo.menor { --tono: var(--menor); }
+button.simbolo.especial { --tono: var(--foco); text-decoration: none; }
+button.simbolo:is(:hover, [aria-expanded="true"]) { background: var(--tono); color: var(--panel); }
+[data-decisivos] [data-repetido] { display: none; }
 :is(#monitores, #cine) .controles, article .controles { position: absolute; z-index: 1; top: 6px; right: 6px; }
-#monitores .insignias, article > .insignias, .veredicto { position: absolute; z-index: 1; top: 6px; left: 6px; }
-/* Sobre la imagen, con los colores fijos del botón de información: se ven con cualquier fondo y en los
-   dos temas. */
-:is(#monitores .insignias, article > .insignias, .veredicto) .simbolo {
-  min-width: 26px; height: 26px; justify-content: center; border: 1.5px solid #8a8f89; border-radius: 5px;
-  background: #111; color: #ffce54;
+#monitores .insignias, article > .insignias, #cine .insignias { position: absolute; z-index: 1; top: 6px; left: 6px; }
+/* Sobre la imagen, con fondo y colores fijos: se ven con cualquiera y en los dos temas. */
+:is(#monitores .insignias, article > .insignias, #cine .insignias) .simbolo {
+  --tono: #ffce54; min-width: 24px; height: 24px; justify-content: center; border: 1.5px solid var(--tono);
+  border-radius: 5px; background: #111; color: var(--tono);
 }
-:is(#monitores .insignias, article > .insignias, .veredicto) .simbolo svg { width: 17px; height: 17px; }
-#monitores .insignias { flex-wrap: wrap; max-width: calc(100% - 74px); }
-:is(#monitores .insignias, article > .insignias) button.simbolo { border-color: #9cc0ff; color: #9cc0ff; }
-:is(#monitores .insignias, article > .insignias) button.simbolo:hover { background: #9cc0ff; color: #111; }
+:is(#monitores .insignias, article > .insignias, #cine .insignias) .simbolo.mayor { --tono: #5cc08d; }
+:is(#monitores .insignias, article > .insignias, #cine .insignias) .simbolo.menor { --tono: #ef857b; }
+:is(#monitores .insignias, article > .insignias, #cine .insignias) .simbolo.especial { --tono: #86aefc; }
+:is(#monitores .insignias, article > .insignias, #cine .insignias) button.simbolo:is(:hover, [aria-expanded="true"]) { background: var(--tono); color: #111; }
+:is(#monitores, #cine) .insignias, article > .insignias { max-width: calc(100% - 74px); }
 .convertido {
   position: absolute; z-index: 1; bottom: 6px; left: 6px; padding: 1px 6px; border-radius: 4px;
   background: rgb(0 0 0 / 70%); color: #d5d8d3; font-size: 11px; cursor: help;
@@ -471,11 +468,33 @@ body:has([data-arrastre="origen"]) [data-elegido] { opacity: 0.45; }
 #menu [aria-current="true"] { box-shadow: inset 3px 0 var(--foco); }
 #menu p { max-width: 330px; padding: 6px 10px; color: var(--tenue); font-size: 12px; }
 #menu .titulo { font-weight: 600; }
-/* Descartado: se distingue lo que es, pero no compite con lo que se queda. */
-[data-descartado="true"] :is(video, .pantalla > img, .clip, .instante, .barra) { opacity: 0.55; filter: brightness(0.6) saturate(0.7); }
-article[data-descartado="true"] > img { filter: brightness(0.4) saturate(0.7); }
-article[data-descartado="true"], .carril[data-descartado="true"] { background: var(--apagado); }
-article[data-descartado="true"] .cuerpo, .carril[data-descartado="true"] :is(.nombre, .cifras) { opacity: 0.5; }
+/* Opaco: se atenúa lo que se ve, sin tocar su pista. Oculto: también ella, que es lo único que queda. */
+:is(figure, .capa, article)[data-ojo="opaco"] :is(video, img, .lente),
+article[data-ojo="oculto"] > img { opacity: 0.55; filter: brightness(0.6) saturate(0.7); }
+.capa[data-ojo="oculto"] { visibility: hidden; }
+:is(article, .carril)[data-ojo="oculto"] { background: var(--apagado); }
+article[data-ojo="oculto"] .cuerpo, .carril[data-ojo="oculto"] :is(.nombre, .cifras, .insignias, .clip, .instante) { opacity: 0.4; }
+#sin-televisores, #sin-vista { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; color: var(--tenue); }
+#sin-vista { color: #a0a59f; }
+/* La lupa va por encima de la imagen y por debajo de sus botones, y no estorba al ratón. */
+.lente {
+  position: absolute; border: 2px solid #fff; border-radius: 8px; box-shadow: 0 0 0 1px #111, 0 4px 18px rgb(0 0 0 / 60%);
+  pointer-events: none;
+}
+[data-mirando] :is(.pantalla, #escenario) { cursor: crosshair; }
+[data-lente] { display: grid; width: 30px; height: 30px; place-items: center; }
+#rotulo [data-lente], .mandos [data-lente], #cabecera #ver-historial { padding: 0; }
+:is([data-lente], #ver-historial) svg { display: block; width: 16px; height: 16px; fill: currentcolor; }
+[data-lente][aria-pressed="true"] { border-color: var(--texto); background: var(--texto); color: var(--fondo); }
+#ver-historial { display: grid; place-items: center; }
+#cabecera #decisivos { display: flex; gap: 8px; align-items: center; border-color: transparent; background: none; }
+#decisivos::before {
+  width: 30px; height: 16px; border: 1.5px solid var(--tenue); border-radius: 8px; content: "";
+  background: radial-gradient(circle at 7px 50%, var(--tenue) 4.5px, transparent 5px);
+}
+#decisivos[aria-checked="true"]::before {
+  border-color: var(--foco); background: radial-gradient(circle at 20px 50%, var(--panel) 4.5px, transparent 5px) var(--foco);
+}
 button, select { font: inherit; }
 .mandos button, #cabecera button, .pregunta button, #nuevo, select {
   padding: 4px 10px; border: 1px solid var(--linea); border-radius: 5px; background: var(--fondo);
@@ -485,7 +504,7 @@ button, select { font: inherit; }
 :is(.mandos, #cabecera, .pregunta) button:disabled { opacity: 0.4; cursor: default; }
 :focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
 #pistas {
-  --cabeza: 360px; display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 24px;
+  --cabeza: 400px; display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 24px;
 }
 #recorrido { flex: 1; min-height: 60px; overflow: hidden auto; }
 #monitores {
@@ -555,15 +574,22 @@ button, select { font: inherit; }
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center;
   padding: 3px 12px 3px 0; cursor: grab;
 }
+#carriles .cabeza { grid-template-columns: auto minmax(0, 1fr) auto; }
+#carriles :is(.ojo, .lado) { grid-row: span 2; }
+#carriles .cifras { grid-column: 2; }
+/* A la derecha, los botones y debajo los símbolos: hasta seis por fila. */
+.lado { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.lado .insignias { max-width: 147px; justify-content: flex-end; }
+/* Sin comparar pierde sus símbolos, pero la fila no encoge: las de debajo no se mueven al usar el ojo. */
+.carril:is([data-ojo="opaco"], [data-ojo="oculto"]) .lado { min-height: 48px; }
 .cabeza .nombre, .cabeza small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cabeza small { color: var(--tenue); }
-.cabeza .controles { grid-row: span 2; }
+#capas .cabeza .controles, .recorte .cabeza .controles { grid-row: span 2; }
 .mayor { color: var(--mayor); }
 .menor { color: var(--menor); }
 .especial { color: var(--foco); }
 /* Subrayado, lo que se explica al pasar el ratón. */
 .especial[aria-label] { cursor: help; text-decoration: underline dotted; text-underline-offset: 2px; }
-#tarjetas .leyenda { margin-bottom: 10px; }
 .via { position: relative; }
 #carriles .via { overflow: clip; }
 .clip { position: absolute; top: 6px; bottom: 6px; overflow: hidden; border-radius: 4px; }
@@ -592,7 +618,6 @@ button, select { font: inherit; }
   border-radius: 8px; background: var(--panel); cursor: pointer;
 }
 .montaje[aria-pressed="true"] { border-color: var(--foco); box-shadow: inset 3px 0 var(--foco); }
-.montaje[data-descartado="true"] { background: var(--apagado); }
 .montaje .fila { display: flex; gap: 8px; align-items: center; }
 .montaje .nombre { flex: 1; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .montaje small { color: var(--tenue); }
@@ -715,6 +740,18 @@ button, select { font: inherit; }
 #tirar ul { max-height: 40vh; margin: 0; padding-left: 20px; overflow-y: auto; overflow-wrap: anywhere; }
 #tirar-pegas:empty { display: none; }
 #tirar-pegas { color: var(--menor); font-weight: 600; }
+#historial ol { display: grid; max-height: 50vh; margin: 12px 0; padding: 0; overflow-y: auto; list-style: none; }
+#historial li button {
+  display: flex; gap: 12px; align-items: baseline; justify-content: space-between; width: 100%; padding: 8px 12px;
+  border: 0; border-left: 3px solid var(--linea); border-radius: 0; background: none; text-align: left; opacity: 1;
+}
+#historial li button:enabled:hover { background: var(--fondo); }
+#historial li button[aria-current] { color: var(--texto); border-left-color: var(--foco); background: color-mix(in srgb, var(--foco) 14%, var(--panel)); }
+#historial li button.deshecho { color: var(--tenue); }
+#historial li button.deshecho span { text-decoration: line-through; }
+#historial li small { flex: none; color: var(--tenue); font-variant-numeric: tabular-nums; }
+#historial-ajenos { margin-bottom: 12px; padding: 12px; border: 1px solid var(--pendiente); border-radius: 6px; }
+#historial-ajenos ul { max-height: 24vh; margin: 6px 0; padding-left: 20px; overflow-y: auto; }
 #recorte-crear:enabled { border-color: var(--texto); background: var(--texto); color: var(--fondo); font-weight: 600; }
 #capas .carril { min-height: 46px; }
 :is(#capas, .recorte) .cabeza { align-content: center; cursor: default; }
@@ -767,7 +804,7 @@ button, select { font: inherit; }
   #buscador { grid-row: 2; grid-column: 1 / -1; }
   #ajustes { grid-row: 3; grid-column: 1 / -1; }
   .mandos .leyenda { display: none; }
-  #pistas { --cabeza: 190px; padding: 12px; }
+  #pistas { --cabeza: 230px; padding: 12px; }
   #compilados { grid-template: 26% minmax(0, 1fr) / minmax(0, 1fr); }
   #montaje { --cabeza: 130px; padding: 12px; }
   #cine { min-height: 180px; }

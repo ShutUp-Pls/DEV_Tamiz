@@ -3,9 +3,9 @@
 ```
 archivos ─ indexado ─▶ firmas ─ candidatos ─▶ parejas ─ alineacion ─▶ relaciones
                                                                           │
-            veredictos ◀─ decision ◀─ calidad + geometria ◀─ agrupacion ◀─┘
+            comparativa ◀─ calidad + geometria ◀─ agrupacion ◀─┘
                  │
-     revisión web · operaciones (papelera, cuarentena) · exportacion
+     revisión web · operaciones (papelera, historial) · exportacion
 ```
 
 Todo se guarda en `<dataset>/.tamiz/indice.db` (SQLite). Los archivos se identifican por el hash de su contenido: renombrarlos o moverlos no obliga a decodificarlos otra vez, y dos archivos con el mismo nombre en carpetas distintas nunca se confunden.
@@ -50,17 +50,23 @@ Todo se mide contra una referencia del grupo y nunca entre contenidos distintos:
 
 La compresión no puntúa. Lo que estropea la imagen ya se nota en el detalle, y lo que no, solo cambia lo que ocupa el archivo. El peso no se compara ni se enseña: solo sirve para sumar lo que se libera. Los índices que la llevaban en la nota se corrigen al leerlos, porque guardan cada parte por separado.
 
-### 6. Decisión (`decision`)
+### 6. Datos, no decisiones
 
-Se recorren las copias de mejor a peor. Una copia sobra solo si las ya conservadas cubren a la vez su tiempo, su encuadre y su calidad. Si la geometría no confirma que es copia, se conserva, pero no sirve de respaldo para descartar otras. Una imagen tampoco respalda a un video.
+Tamiz no dice con qué copia quedarse. Lo hacía, y se quitó a propósito: la elección depende de para qué es el dataset, y una sugerencia pesa aunque esté equivocada. Se queda lo que la sostenía, que son las medidas, las comparaciones y su explicación. De cada archivo se guarda solo un motivo si es una copia exacta de otro o se recortó de él.
 
-El resultado es solo una **sugerencia**. Se guarda aparte de lo que alguien marca, que es lo único que mueve archivos o los deja fuera de la exportación.
+### 7. Operaciones (`operaciones`, `papelera`)
 
-### 7. Operaciones (`operaciones`)
+La web limpia un grupo mandando lo seleccionado a la papelera del sistema. La petición lleva la lista que se tenía delante: si algo ya no está en el grupo o ha cambiado desde el análisis, no se mueve nada. Vaciar un grupo, o perder partes de un compilado, exige decirlo expresamente. El índice conserva la fila del archivo y solo mira si sigue en su sitio, así que al restaurarlo vuelve a su grupo.
 
-La web limpia un grupo mandando lo marcado a la papelera del sistema. La petición lleva la lista que se tenía delante: si ya no coincide con lo guardado, no se mueve nada. Con `directos` (la tecla Supr) la lista es de archivos del grupo, marcados o no; las demás comprobaciones son las mismas. El índice conserva la fila del archivo y solo mira si sigue en su sitio, así que al restaurarlo vuelve a su grupo.
+La cuarentena de versiones anteriores ya no se llena, pero `tamiz deshacer` sigue devolviendo lo que haya en ella. Mover es enlazar y luego desvincular, porque `rename` sobrescribe en silencio.
 
-`tamiz aplicar` hace lo mismo con todos los grupos, pero hacia una cuarentena propia. Mover es enlazar y luego desvincular, porque `rename` sobrescribe en silencio. Cada movimiento se anota antes de hacerse, y un lote interrumpido se resuelve en la siguiente ejecución. En ambos casos se comprueba antes que los archivos no cambiaron desde el análisis.
+#### Volver atrás (`historial`)
+
+De cada cambio se guarda cómo estaba antes y cómo queda lo que toca: los grupos, dónde está cada archivo y el orden de la lista. Deshacer es dejarlo como decía el «antes», y rehacer, como el «después». No hay una operación inversa por cada operación: se compara el retrato de antes con el de después, y las nuevas quedan cubiertas solas.
+
+Dos pasos que no tocan nada en común son independientes, y por eso cada grupo tiene su propio historial. Si se vuelve atrás en uno y otro paso posterior tocó lo mismo, ese también se deshace; cuando es de otro grupo, el servidor no hace nada hasta que se confirma.
+
+Lo eliminado se busca en la papelera por la ruta de la que salió, que cada archivo lleva anotada (la especificación de freedesktop.org), y se comprueba que sea el mismo. Nunca pisa lo que haya ahora en su sitio. Analizar o evaluar no son pasos: lo deshecho después vuelve igual, y el grupo queda desactualizado.
 
 ### 8. Pistas (`pistas`)
 
@@ -82,11 +88,9 @@ TS y MPEG no llevan índice y un salto cae entre dos fotogramas clave, donde aú
 
 Marca la mayor y la menor cifra de cada grupo: duración, resolución, fps y bitrate entre los videos, y entre todos la resolución, el detalle real, los píxeles efectivos, la limpieza, el encuadre y la nota. Todas se expresan para que más sea mejor. Antes de dar por buena una cifra alta la contrasta con lo medido: detalle real, fotogramas distintos, eficiencia del códec y velocidad. Si otra copia con una cifra menor la supera, se marca como especial y el puesto de «mayor» pasa a la siguiente que no engañe. También ocurre al revés: un detalle del 70 % puede ser el mejor si es de muchos más píxeles.
 
-Lo marcado para descartar queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo y de ella salió la sugerencia. Se calcula en cada consulta, así que al marcar basta con volver a pedir el grupo; solo si estaba congelado hay que actualizarlo antes.
+Lo que alguien aparta con el ojo queda fuera: ni compite ni sirve para decir que otra engaña. La nota no se toca, porque es respecto al mejor del grupo. El estado del ojo vive en la página y viaja en cada petición (`fuera`), sin guardarse: es una forma de mirar, no una decisión. Se calcula en cada consulta, así que basta con volver a pedir el grupo; solo si estaba congelado hay que actualizarlo antes.
 
-#### La siguiente mejor copia (`relevo`)
-
-La sugerencia tampoco cuenta con lo marcado. Se repite `decision.decidir` con las firmas, medidas y relaciones guardadas, dos veces: con todos y sin los marcados. Solo cambia lo que difiere entre las dos, porque lo guardado se decidió con más datos (la geometría de cada pareja) y debe mandar donde lo marcado no influye. No se guarda nada, salvo al limpiar: si se va la mejor copia, se queda con la ★ la que ya se enseñaba como siguiente.
+Cada marca es un símbolo en la página. Cuáles se repiten entre archivos, y por tanto no los distinguen, se cuenta allí.
 
 ### 10. Grupos editados (`grupos`)
 
@@ -94,13 +98,13 @@ El análisis numera los grupos desde cero. Cuando alguien crea, renombra o cambi
 
 Un archivo solo en un grupo sin editar se enseña en espera; limpiar un grupo cuenta como editarlo, porque lo que queda es lo elegido. No se guarda: se decide en cada consulta, así que al aparecer una copia vuelve a formar grupo con ella sin que nadie lo mueva.
 
-Al mover o limpiar se congelan las estadísticas de los grupos afectados. «Cifras y pistas» las rehace con lo ya medido, sin abrir archivos ni cambiar lo marcado. Una sugerencia de descartar solo vale mientras exista la copia que la justificaba: al rehacerlas, lo que se queda sin respaldo vuelve a sugerirse, y hasta entonces la web no deja marcar de golpe los que sobran.
+Al mover o limpiar se congelan las estadísticas de los grupos afectados. «Cifras y pistas» las rehace con lo ya medido, sin abrir archivos.
 
 #### Volver a evaluar (`reevaluacion`)
 
-Rehacer las cifras no rehace las razones: para eso hay que comparar parejas que el análisis nunca puso juntas, y eso exige abrir los archivos. Este proceso repite las etapas 5 y 6 con los miembros actuales de cada grupo, sin volver a agrupar. Las relaciones conocidas se aprovechan y las que faltan se buscan y se guardan, con lo que también se alinean las pistas.
+Rehacer las cifras no rehace las medidas: para eso hay que comparar parejas que el análisis nunca puso juntas, y eso exige abrir los archivos. Este proceso repite la etapa 5 con los miembros actuales de cada grupo, sin volver a agrupar. Las relaciones conocidas se aprovechan y las que faltan se buscan y se guardan, con lo que también se alinean las pistas.
 
-Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajustes que influyen. Si coincide, se salta. El sello se rompe al mover algo, aunque luego vuelva a su sitio, porque el motivo guardado ya no es el mismo.
+Cada grupo evaluado lleva un sello: un resumen de sus contenidos y de los ajustes que influyen. Si coincide, se salta. El sello se rompe al mover algo, aunque luego vuelva a su sitio, porque lo medido puede ya no ser lo mismo.
 
 Los tres grupos que existen siempre llevan número negativo, para no cruzarse con la serie de los demás. No atraen a las copias de lo que contienen ni forman una familia al exportar, porque reúnen archivos sin relación.
 
@@ -110,15 +114,15 @@ Ningún archivo está etiquetado como compilado. Lo es lo que esté en ese grupo
 
 La cobertura sale de las relaciones ya guardadas, con videos y con imágenes. De cada grupo se toma la copia que más segundos cubre y, después, solo las que añadan al menos uno. Con todas se parte el compilado en secciones; donde coinciden dos fuentes manda la del tramo más largo. Lo que no cubre nadie es un hueco, salvo que dure menos de un segundo o que las huellas digan que ahí no hay imagen.
 
-A diferencia de las estadísticas de un grupo, esto no se guarda ni se congela: se rehace en cada consulta. Una fuente que se mueve, se marca o va a la papelera deja de cubrir al instante, y el servidor lo vuelve a comprobar antes de disolver nada. Un compilado tampoco sirve de respaldo para descartar un video: dejaría a cada uno dependiendo del otro.
+A diferencia de las estadísticas de un grupo, esto no se guarda ni se congela: se rehace en cada consulta. Una fuente que se mueve o va a la papelera deja de cubrir al instante, y el servidor lo vuelve a comprobar antes de eliminar un compilado.
 
 En el navegador manda el video del compilado y la fuente lo sigue. La de la sección siguiente ya está cargada y en su sitio, para que el cambio no se note.
 
 Con una imagen, la relación solo dice en qué instante coincide. El rato que cubre se busca abriendo el compilado alrededor de ese instante (`geometria.rato_fijo`): dura mientras la pantalla siga quieta y siga siendo esa foto. Una foto en movimiento o con texto animado encima no pasa la prueba, y es a propósito: antes un hueco de más que perder algo.
 
-#### Con cuál quedarse (`cotejo`)
+#### Uno frente al otro (`cotejo`)
 
-Para cada pareja se repite, solo en los segundos comunes, lo que se hace con un grupo de copias: superponer fotogramas, medir el detalle, los rótulos y el encuadre, y puntuar. La fuente basta con la misma tolerancia que en `decision`; si no llega, vale más la parte del compilado. Se calcula al verla, tarda medio segundo y no se guarda en el índice.
+Para cada pareja se repite, solo en los segundos comunes, lo que se hace con un grupo de copias: superponer fotogramas, medir el detalle, los rótulos y el encuadre, y puntuar. Las cifras, sus marcas y su explicación son las mismas que en un grupo, sin las que hablan del archivo entero. Se calcula al verla, tarda medio segundo y no se guarda en el índice.
 
 #### Clips (`clips`)
 
@@ -138,7 +142,7 @@ Los detalles exigen que los puntos encajen con una misma transformación: sin es
 
 ### 12. Explicación (`explicacion`)
 
-El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los de las tarjetas y las pistas: no pueden contradecirse.
+El análisis guarda, además de cada resultado, los pasos que llevaron a él: la medida de cada fotograma, la corrección con la referencia y con qué se comparó la nota. La tarjeta de cálculo los enseña sin volver a medir, así que lo que cuenta es lo que ocurrió. El cuadro del principio y los colores de las explicaciones salen de la comparativa, igual que los símbolos: no pueden contradecirse. Pulsar uno abre esa misma tarjeta, reducida a su cifra.
 
 ### 14. Carpetas (`carpetas`)
 
@@ -150,7 +154,7 @@ Contener y estar al lado son datos distintos. La jerarquía dice quién está de
 
 El disco se deduce de la jerarquía: tras cada cambio se calcula dónde debería estar cada archivo y se mueve solo lo que no lo esté. No hay una orden distinta para renombrar, meter o sacar, y si algo falla, el siguiente cambio lo vuelve a intentar.
 
-De cada archivo se guarda el primer sitio que tuvo, y ahí vuelve. Se mueve por lotes: antes se anota el traslado, luego se enlaza y se desvincula como en la cuarentena, y al final cambia a la vez todo lo que nombra al archivo por su ruta, incluido lo que alguien marcó. Si se corta a medias, al volver a abrir el dataset se mira en qué quedó cada uno.
+De cada archivo se guarda el primer sitio que tuvo, y ahí vuelve. Se mueve por lotes: antes se anota el traslado, luego se enlaza y se desvincula como en la cuarentena, y al final cambia a la vez todo lo que nombra al archivo por su ruta. Si se corta a medias, al volver a abrir el dataset se mira en qué quedó cada uno.
 
 Solo se quitan las carpetas que creó Tamiz, y si están vacías. Una carpeta que ya existía con ese nombre se aprovecha; un enlace no, porque el índice no los sigue y los archivos desaparecerían de Tamiz.
 

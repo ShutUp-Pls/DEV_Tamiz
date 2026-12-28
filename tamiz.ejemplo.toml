@@ -40,11 +40,6 @@ peso_limpieza = 0.25
 peso_fluidez = 0.15
 superposicion_maxima = 0.10
 
-[decision]
-cobertura_descarte = 0.95  # cuánto de un archivo debe estar en los conservados para sobrar
-tolerancia_calidad = 0.10  # se conserva también una copia parcial si es mejor por más de esto
-encuadre_minimo = 0.85     # se conserva también una copia que muestre bastante más escena
-
 [semantica]                # solo con el extra "ia"
 modelo_texto = "openai/clip-vit-base-patch32"
 modelo_copia = "https://dl.fbaipublicfiles.com/sscd-copy-detection/sscd_disc_mixup.torchscript.pt"

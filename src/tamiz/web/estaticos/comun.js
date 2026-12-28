@@ -97,27 +97,18 @@ export function valor(c) {
   return c.marca === "especial" ? explicable(nodo, c.nota) : nodo;
 }
 
-/* Las cifras en una línea, seguidas de los textos de `resto`. */
+/* Las cifras en una línea, seguidas de los textos de `resto`. Sin colores: en qué destacan lo dicen los
+   símbolos. */
 export function enLinea(cifras, resto = []) {
-  const partes = [
-    ...cifras.map((c) => (CON_UNIDAD.includes(c.clave) ? [valor(c)] : [`${c.nombre.toLowerCase()} `, valor(c)])),
-    ...resto.map((texto) => [texto]),
-  ];
-  return partes.flatMap((parte, i) => [...(i ? [" · "] : []), ...parte]);
+  const partes = cifras.map((c) => (CON_UNIDAD.includes(c.clave) ? c.texto : `${c.nombre.toLowerCase()} ${c.texto}`));
+  return [...partes, ...resto].join(" · ");
 }
 
-const SIEMPRE = ["resolucion", "detalle", "nota"];
-const SI_DESTACAN = ["limpieza", "encuadre"];
+const DE_IMAGEN = ["resolucion", "detalle", "nota"];
 
 /* Lo que se lee de una imagen, en su tarjeta y en la vista previa. */
-export function cifrasDeImagen({ cifras, codec, medicion }) {
-  const elegidas = cifras.filter((c) => SIEMPRE.includes(c.clave)
-    || (c.marca && SI_DESTACAN.includes(c.clave)));
-  const resto = [codec];
-  if (medicion.relleno) resto.push("fondo de relleno");
-  if (medicion.alterada) resto.push("espejo o color distinto al resto");
-  return enLinea(elegidas, resto);
-}
+export const cifrasDeImagen = ({ cifras, codec, medicion }) => enLinea(
+  cifras.filter((c) => DE_IMAGEN.includes(c.clave)), [codec, ...(medicion.relleno ? ["fondo de relleno"] : [])]);
 
 export function describir(a) {
   const m = a.medicion;
@@ -133,70 +124,42 @@ export function describir(a) {
   return datos.join(" · ");
 }
 
-/* La equis marca el archivo para descartarlo. Uno puede tener varias (en su pista y en su
-   televisor): `decidir` guarda el cambio y llama a `reflejar`, que las pone todas de acuerdo.
-   Lo que está en espera no se descarta: no lleva ninguna. */
-export function equis(archivo, decidir) {
-  if (archivo.enEspera) return new DocumentFragment();
-  const entrada = crear("input", {
-    type: "checkbox", checked: archivo.descartado, title: "Marcar para descartar",
-    ariaLabel: `Marcar para descartar ${archivo.ruta}`,
-  });
-  entrada.onchange = async () => {
-    entrada.disabled = true;
-    try {
-      await decidir(entrada.checked ? [archivo] : [], entrada.checked ? [] : [archivo]);
-    } catch {
-      avisar("No se pudo guardar la selección.");
-    }
-    reflejar(archivo);
-    entrada.disabled = false;
-  };
-  const nodo = crear("label", { className: "equis" }, entrada);
-  nodo.dataset.decide = archivo.id;
-  return nodo;
-}
-
-/* Lo que lleve `refleja` se oscurece cuando el archivo está descartado. */
-export function reflejable(nodo, archivo) {
-  nodo.dataset.refleja = archivo.id;
-  nodo.dataset.descartado = archivo.descartado;
-  return nodo;
-}
-
-export function reflejar(archivo) {
-  for (const nodo of document.querySelectorAll(`[data-decide="${archivo.id}"]`)) {
-    nodo.querySelector("input").checked = archivo.descartado;
-  }
-  for (const nodo of document.querySelectorAll(`[data-refleja="${archivo.id}"]`)) {
-    nodo.dataset.descartado = archivo.descartado;
-  }
-}
-
-/* Un símbolo por cada cosa que se dice de un archivo, para que ninguna tape a otra. */
+/* Un dibujo por cada métrica, por cada rasgo y por cada herramienta, para que ninguno se confunda con otro. */
 const SIMBOLOS = {
-  mejor: { nombre: "La mejor copia", trazo: "M8 1.2l2.1 4.4 4.8.6-3.6 3.3 1 4.8L8 11.9l-4.3 2.4 1-4.8L1.1 6.2l4.8-.6z" },
-  calidad: { nombre: "Más calidad", trazo: "M4.4 2.2h7.2L15 6.2l-7 8.3-7-8.3z" },
-  encuadre: { nombre: "Más encuadre", trazo: "M1.3 6V1.3H6v2.2H3.5V6zM10 1.3h4.7V6h-2.2V3.5H10zM1.3 10h2.2v2.5H6v2.2H1.3zM12.5 10h2.2v4.7H10v-2.2h2.5z" },
-  propio: { nombre: "Contenido propio", trazo: "M6.2 1.6h3.6v4.6h4.6v3.6H9.8v4.6H6.2V9.8H1.6V6.2h4.6z" },
-  duda: { nombre: "Por confirmar", trazo: "M4 5.4C4 3 5.7 1.5 8.1 1.5s4 1.4 4 3.5c0 1.6-.8 2.4-1.9 3.2-.8.6-1 .9-1 1.7v.4H6.8v-.7c0-1.4.6-2.1 1.7-2.9.8-.6 1.1-.9 1.1-1.6 0-.8-.6-1.3-1.5-1.3-1 0-1.6.6-1.7 1.6zM6.7 11.8h2.6v2.6H6.7z" },
-  camara: { nombre: "Extraer el fotograma", trazo: "M5.4 2.6h5.2l1 1.9H15v9H1v-9h3.4zM8 5.8a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6zM8 7.3a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z" },
-  parecidos: { nombre: "Ordenar los grupos por parecido", trazo: "M6 3a5 5 0 1 0 0 10A5 5 0 0 0 6 3zm0 1.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM10 3c-.5 0-1 .1-1.5.2A6 6 0 0 1 10 4.5a3.5 3.5 0 1 1 0 7 6 6 0 0 1-1.5 1.3A5 5 0 1 0 10 3z" },
-  compilado: { nombre: "Cubre un compilado", trazo: "M1 2.5h14v11H1zM2.8 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM11.6 4.2v1.7h1.6V4.2zm0 2.9v1.8h1.6V7.1zm0 3v1.7h1.6v-1.7zM6 4.2v7.6h4V4.2z" },
+  nota: { nombre: "Nota", trazo: "M8 2.500a7 7 0 0 0-7 7c0 1.400.400 2.700 1.100 3.800h11.800A7 7 0 0 0 15 9.500a7 7 0 0 0-7-7zm0 1.800a5.200 5.200 0 0 1 4.800 7.200H3.200A5.200 5.200 0 0 1 8 4.300zM11 6L8.800 11H7z" },
+  resolucion: { nombre: "Resolución", trazo: "M1 3h14v10H1zm1.700 1.700v6.600h10.600V4.700zM4 6h3v1.300H5.300V9H4zm8 4H9V8.700h1.700V7H12z" },
+  detalle: { nombre: "Detalle real", trazo: "M4.400 2.200h7.200L15 6.200l-7 8.300-7-8.300z" },
+  efectivos: { nombre: "Píxeles efectivos", trazo: "M2 2h3.300v3.300H2zm4.350 0h3.300v3.300h-3.300zm4.350 0H14v3.300h-3.300zM2 6.350h3.300v3.300H2zm4.350 0h3.300v3.300h-3.300zm4.350 0H14v3.300h-3.300zM2 10.700h3.300V14H2zm4.350 0h3.300V14h-3.300zm4.350 0H14V14h-3.300z" },
+  fps: { nombre: "Fotogramas por segundo", trazo: "M1 4.500h1.700v7H1zM4 3.200h1.700v9.600H4zM7 2h8v12H7zm1.700 1.700v8.600h4.600V3.700z" },
+  bitrate: { nombre: "Bitrate", trazo: "M1.200 10h2.600v4H1.200zM4.900 7.400h2.600V14H4.900zM8.600 4.700h2.600V14H8.600zM12.300 2h2.600v12h-2.600z" },
+  duracion: { nombre: "Duración", trazo: "M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.800a5.200 5.200 0 1 1 0 10.400A5.200 5.200 0 0 1 8 2.800zM7.100 4.300h1.700v3.300l2.300 1.500-.900 1.400-3.100-2z" },
+  limpieza: { nombre: "Limpieza", trazo: "M8 1c2.900 3.500 4.800 6.100 4.800 8.600a4.800 4.800 0 0 1-9.600 0C3.200 7.100 5.100 4.500 8 1zM5 9.500a3 3 0 0 0 3 3.200v-1.400a1.700 1.700 0 0 1-1.600-1.800z" },
+  encuadre: { nombre: "Encuadre", trazo: "M1.300 6V1.300H6v2.200H3.500V6zM10 1.300h4.700V6h-2.200V3.500H10zM1.300 10h2.200v2.500H6v2.200H1.300zM12.500 10h2.200v4.700H10v-2.200h2.500z" },
+  propio: { nombre: "Contenido propio", trazo: "M6.200 1.600h3.600v4.600h4.600v3.600H9.800v4.600H6.200V9.800H1.600V6.200h4.600z" },
+  identica: { nombre: "Copia exacta", trazo: "M1.500 1.500h9v3h4v10h-9v-3h-4zm1.700 1.700v6.600h2.300V4.500h3.300V3.200zm4 3v6.600h5.600V6.200z" },
+  alterada: { nombre: "Alterada", trazo: "M7 2v12H1zM9 2l6 12H9zm1.600 6.800v3.600h1.800z" },
+  duda: { nombre: "Por confirmar", trazo: "M4 5.400C4 3 5.700 1.500 8.100 1.500s4 1.400 4 3.500c0 1.600-.800 2.400-1.900 3.200-.800.600-1 .900-1 1.700v.400H6.800v-.700c0-1.400.600-2.100 1.700-2.900.800-.600 1.100-.900 1.100-1.600 0-.800-.600-1.300-1.500-1.300-1 0-1.600.600-1.700 1.600zM6.700 11.800h2.600v2.600H6.700z" },
+  compilado: { nombre: "Cubre un compilado", trazo: "M1 2.500h14v11H1zM2.800 4.200v1.700h1.600V4.200zm0 2.900v1.800h1.600V7.100zm0 3v1.700h1.600v-1.700zM11.600 4.200v1.700h1.600V4.200zm0 2.900v1.800h1.600V7.100zm0 3v1.700h1.600v-1.700zM6 4.200v7.600h4V4.200z" },
+  camara: { nombre: "Extraer el fotograma", trazo: "M5.400 2.600h5.200l1 1.900H15v9H1v-9h3.400zM8 5.800a3.300 3.300 0 1 0 0 6.600 3.300 3.300 0 0 0 0-6.600zM8 7.300a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z" },
+  parecidos: { nombre: "Ordenar los grupos por parecido", trazo: "M6 3a5 5 0 1 0 0 10A5 5 0 0 0 6 3zm0 1.500a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7zM10 3c-.500 0-1 .100-1.500.200A6 6 0 0 1 10 4.500a3.500 3.500 0 1 1 0 7 6 6 0 0 1-1.500 1.300A5 5 0 1 0 10 3z" },
+  lente: { nombre: "Lupa", trazo: "M6.800 1.200a5.600 5.600 0 1 0 3.300 10.100l3.300 3.300 1.400-1.400-3.300-3.300A5.600 5.600 0 0 0 6.800 1.200zm0 1.800a3.800 3.800 0 1 1 0 7.600 3.800 3.800 0 0 1 0-7.600z" },
+  historial: { nombre: "Historial", trazo: "M8.600 2a6 6 0 0 0-5.700 4.100L1.300 5.200.900 10.200l4.600-2.100-1.200-.800a4.400 4.400 0 1 1 1 4.200l-1.200 1.200A6 6 0 1 0 8.600 2zM7.800 4.900h1.500v2.900l2 1.300-.800 1.300-2.700-1.800z" },
 };
 
-const dibujar = (clase) => dibujo(SIMBOLOS[clase].trazo);
+export const dibujar = (clase) => dibujo(SIMBOLOS[clase].trazo);
 
-/* Un dibujo de 16 por 16 a partir de su trazo. */
-export function dibujo(d) {
+/* Un dibujo de 16 por 16 a partir de sus trazos. */
+export function dibujo(...trazos) {
   const espacio = "http://www.w3.org/2000/svg";
   const nodo = document.createElementNS(espacio, "svg");
-  const trazo = document.createElementNS(espacio, "path");
   nodo.setAttribute("viewBox", "0 0 16 16");
   nodo.ariaHidden = "true";
-  trazo.setAttribute("d", d);
-  trazo.setAttribute("fill-rule", "evenodd");
-  nodo.append(trazo);
+  for (const d of trazos) {
+    const trazo = document.createElementNS(espacio, "path");
+    trazo.setAttribute("d", d);
+    trazo.setAttribute("fill-rule", "evenodd");
+    nodo.append(trazo);
+  }
   return nodo;
 }
 
@@ -205,7 +168,7 @@ export function simbolo(clase, texto, etiqueta = "span", nombre = SIMBOLOS[clase
   return explicable(nodo, texto, nombre);
 }
 
-/* Un botón pequeño con su dibujo, junto a los de información y descartar. */
+/* Un botón pequeño con su dibujo, junto al de información. */
 export function utilidad(clase, titulo, alPulsar) {
   const boton = crear("button", { type: "button", className: `utilidad ${clase}`, title: titulo, ariaLabel: titulo },
     dibujar(clase));
@@ -221,30 +184,6 @@ export function crearImagen({ id, ruta, miniatura }) {
     imagen.src = miniatura;
   };
   return imagen;
-}
-
-/* Las razones para conservarlo y, si algún compilado lo necesita, el botón que lleva a esa parte.
-   `irAUso(uso)` la enseña. */
-export function insignias(archivo, irAUso, usos = archivo.usos) {
-  const nodos = archivo.senas.map(({ clase, texto }) => simbolo(clase, `Se sugiere conservarlo: ${texto}.`));
-  if (usos.length) nodos.push(botonDeCompilado(usos, (uso) => irAUso(uso, archivo.id)));
-  return crear("div", { className: "insignias" }, ...nodos);
-}
-
-function botonDeCompilado(usos, irAUso) {
-  const [primero] = usos;
-  const uno = usos.length === 1;
-  const papel = primero.papel[0].toUpperCase() + primero.papel.slice(1);
-  const boton = simbolo("compilado", uno ? `${papel} del compilado ${primero.nombre}. Pulsa para ver esa parte.`
-    : `La necesitan ${usos.length} compilados. Pulsa para elegir cuál ver.`, "button");
-  boton.type = "button";
-  if (!uno) boton.append(String(usos.length));
-  boton.onclick = () => {
-    ocultarGlobo();
-    if (uno) irAUso(primero);
-    else abrirMenu(boton, usos.map((u) => ({ texto: u.nombre, detalle: u.papel, alElegir: () => irAUso(u) })));
-  };
-  return boton;
 }
 
 /* Una lista corta junto al botón que la pide. Se cierra sola al pulsar fuera. `elegida` señala la opción
@@ -278,7 +217,7 @@ export function rotuloDeConversion() {
   };
 }
 
-/* Dos pulsaciones seguidas en la equis o en la información no cuentan. */
+/* Dos pulsaciones seguidas en un botón no cuentan. */
 export function alDobleClic(nodo, accion) {
   nodo.ondblclick = (e) => {
     if (e.target.closest("button, label")) return;

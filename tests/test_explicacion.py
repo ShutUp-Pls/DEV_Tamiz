@@ -49,6 +49,8 @@ def test_el_cuadro_y_las_explicaciones_comparten_colores(almacen: Almacen):
     assert any(detalle in linea for linea in partes["Detalle real"]["lineas"])
     # La otra copia que se cita lleva los suyos.
     assert ["800×480", "mayor"] in partes["Resolución"]["lineas"][1]
+    # Cada cifra tiene su explicación, y se pueden enseñar por separado.
+    assert [a["clave"] for a in r["apartados"]][:len(cuadro)] == list(cuadro)
     video = [c["clave"] for c in calcular(almacen, "tiktok/video.mp4")["cuadro"]]
     assert {"fps", "bitrate", "duracion"} < set(video)
     # Sin copias no hay con qué comparar, pero se ve lo que declara.
@@ -64,33 +66,42 @@ def test_los_pasos_guardados_dan_la_cifra_que_se_ensena(almacen: Almacen):
         suma = m.nota.total - calidad.PENALIZACION_ALTERADA * m.alterada
         assert suma == pytest.approx(m.puntaje)
         assert sorted(m.detalles)[len(m.detalles) // 2] * m.ajuste == pytest.approx(m.detalle, abs=0.05)
-        assert m.prueba.escala in m.detalles and m.puesto.nota == m.puntaje
+        assert m.prueba.escala in m.detalles
         # La tabla de la nota suma lo que dice su última fila.
         tabla = apartados(almacen, f.archivo.ruta)[0]["Nota"]["tabla"]
         sumandos = [float(x[-1].replace("−", "-")) for x in tabla[1:-1]]
         assert sum(sumandos) == pytest.approx(float(tabla[-1][-1]), abs=0.003)
 
 
-def test_explica_un_video_que_sobra(almacen: Almacen):
+def test_explica_cada_cifra_de_un_video(almacen: Almacen):
     partes, avisos = apartados(almacen, "tiktok/video.mp4")
     assert "bordes" in partes["Detalle real"]["lineas"][0] and not partes["Detalle real"]["tabla"]
-    assert any(x.startswith("Grano:") for x in partes["Limpieza y encuadre"]["lineas"])
+    assert any(x.startswith("Grano:") for x in partes["Limpieza"]["lineas"])
     assert avisos == [] and list(partes) == [
-        "Sugerencia", "Nota", "Detalle real", "Resolución", "Fotogramas", "Bitrate",
-        "Limpieza y encuadre", "Duración",
+        "Nota", "Resolución", "Detalle real", "Píxeles efectivos", "Fotogramas", "Bitrate", "Duración",
+        "Contenido propio", "Limpieza", "Encuadre",
     ]
-    assert partes["Sugerencia"]["resultado"] == "se puede descartar"
-    assert partes["Sugerencia"]["tabla"][1][:2] == ["ig/video.mp4", "100 %"]
+    copias = {fila[0]: fila[1] for fila in partes["Contenido propio"]["tabla"][1:]}
+    assert partes["Contenido propio"]["resultado"] == "0.0 s" and copias["ig/video.mp4"] == "100 %"
+    assert not any("suger" in str(p).lower() or "descart" in str(p).lower() for p in partes.values())
     assert partes["Resolución"]["resultado"] == "320×180"
     assert "la resolución más baja del grupo" in partes["Resolución"]["lineas"][-1]
+
+
+def partes_de(ruta, almacen):
+    return apartados(almacen, ruta)[0]
 
 
 def test_explica_imagenes_y_archivos_sin_copias(almacen: Almacen):
     partes, _ = apartados(almacen, "foto_baja.jpg")
     assert "Fotogramas" not in partes and "Duración" not in partes
     assert "imágenes" in partes["Nota"]["tabla"][3][1]
+    assert {fila[0] for fila in partes["En otras copias"]["tabla"][1:]} <= {"foto.jpg", "x/foto.png"}
+    assert "x/foto.png" in partes_de("foto.jpg", almacen)["Copia exacta"]["lineas"][0]
+    assert "foto.jpg" in partes_de("x/foto.png", almacen)["Copia exacta"]["lineas"][0]
     partes, avisos = apartados(almacen, "x/unico.mp4")
-    assert not partes and "tienen copias" in avisos[1], "está en espera"
+    assert list(partes) == ["Resolución", "Fotogramas", "Bitrate", "Duración"]
+    assert "no se compara" in avisos[0] and "tienen copias" in avisos[1], "está en espera"
 
 
 def test_avisa_de_lo_que_falta(almacen: Almacen):
@@ -98,7 +109,7 @@ def test_avisa_de_lo_que_falta(almacen: Almacen):
     grupos.mover(almacen, ficha(almacen, "x/fragmento.mp4").archivo.id, f.grupo)
     assert "desactualizado" in apartados(almacen, "x/b.mp4")[1][0]
     # Un índice de antes solo tiene los resultados.
-    nuevos = ("util", "detalles", "ajuste", "referencia", "prueba", "nota", "puesto")
+    nuevos = ("util", "detalles", "ajuste", "referencia", "prueba", "nota")
     with sqlite3.connect(almacen.directorio / "indice.db") as c:
         for n, texto in c.execute("SELECT archivo, medicion FROM veredictos").fetchall():
             viejo = {k: v for k, v in json.loads(texto).items() if k not in nuevos}

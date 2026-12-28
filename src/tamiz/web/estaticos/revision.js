@@ -1,19 +1,22 @@
 import { arrastrable } from "./arrastre.js";
 import { botonCalculo, iniciarCalculo } from "./calculo.js";
 import { abrirCompilados, cerrarCompilados, enfocarUso } from "./compilados.js";
-import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, equis, hayDialogo, insignias, intentar, mb, ocultarGlobo,
-  ordenar, pedir, pedirConAvance, recolocar, reflejable, reflejar, tipoDe } from "./comun.js";
+import { $, alDobleClic, avisar, cifrasDeImagen, contar, crear, dibujar, hayDialogo, intentar, mb, ocultarGlobo,
+  ordenar, pedir, pedirConAvance, recolocar, tipoDe } from "./comun.js";
 import { abrirSiHaceFalta, iniciarCircuito, repasar } from "./circuito.js";
 import { bloquear } from "./espera.js";
 import { iniciarFotograma } from "./fotograma.js";
+import { abrirHistorial, iniciarHistorial } from "./historial.js";
+import { apartados, botonOjo, ponerEstado, reflejable, siguienteEstado, sinApartados } from "./ojo.js";
 import { abrirAlguno, bautizar, cargarLista, enDisco, ensenar, existe, iniciarPanel, marcarAbierto,
   nombreDe } from "./panel.js";
 import { botonParecidos } from "./parecidos.js";
-import { abrirPistas, cerrarPistas, mostrarPista, refrescarPistas } from "./pistas.js";
+import { abrirPistas, cerrarPistas, mostrarPista, refrescarPistas, repartirTelevisores } from "./pistas.js";
 import { confirmarPapelera } from "./preguntas.js";
 import { ofrecerDestinos } from "./recortes.js";
 import { anunciar, conservarElegidos, deArchivos, elegible, elegirSolo, enPanel, estaElegido, iniciarSeleccion,
   losElegidos, recuadro, vaciar } from "./seleccion.js";
+import { contarSimbolos, insignias } from "./simbolos.js";
 import { abrirVisor, cerrarVisor, enfocarTarjeta, mostrarImagen, refrescarVisor,
   reordenarVisor } from "./visor.js";
 import "./barras.js";
@@ -24,7 +27,6 @@ let abierto = null;
 let mostrados = [];
 let tipo = null;
 let enEspera = false;
-let fiable = true;
 let carpeta = false;
 /* Cuántos grupos contiene. */
 let dentro = 0;
@@ -36,13 +38,14 @@ const colocados = new Map();
 async function abrir(numero, mantener = false) {
   abierto = numero;
   marcarAbierto(numero);
-  const respuesta = await pedir(`/api/grupos/${numero}`);
+  const respuesta = await pedir(`/api/grupos/${numero}${sinApartados()}`);
   if (abierto !== numero) return; // Se eligió otro mientras tanto.
   const { nombre, archivos, pistas, compilados } = respuesta;
-  ({ tipo, enEspera, fiable, carpeta, dentro } = respuesta);
+  ({ tipo, enEspera, carpeta, dentro } = respuesta);
   // Los televisores que siguen encendidos y sus pistas comparten el mismo objeto.
   const previos = new Map(mantener ? mostrados.map((a) => [a.id, a]) : []);
   mostrados = ordenar(archivos.map((a) => Object.assign(previos.get(a.id) ?? {}, a)), colocados.get(numero));
+  contarSimbolos(mostrados);
   ocultarGlobo();
   const deVideo = pistas.length > 0;
   const deCompilados = compilados.length > 0;
@@ -57,7 +60,7 @@ async function abrir(numero, mantener = false) {
   $("rejilla").replaceChildren(...tarjetas);
   $("tarjetas").scrollTop = altura;
   if (!mantener) vaciar();
-  const acciones = { decidir: decidirJuntos, trasladar, abrirFuera, irA, irAUso, crearClips, montar };
+  const acciones = { mirar, trasladar, abrirFuera, irA, irAUso, crearClips, montar };
   if (deVideo) abrirPistas(numero, pistas, mostrados, acciones, mantener);
   else cerrarPistas();
   if (deCompilados) abrirCompilados(compilados, mostrados, acciones, mantener);
@@ -74,7 +77,7 @@ function invitacion() {
   if (enEspera) {
     const quienes = tipo === "video" ? "solos los videos que no son de ningún grupo y puedes apartar otros"
       : "solas las imágenes que no son de ningún grupo y puedes apartar otras";
-    return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no compiten ni se descartan.`;
+    return `Aquí llegan ${quienes}: arrastra lo que quieras hasta aquí. Se ven sus medidas, pero no se comparan ni van a la papelera.`;
   }
   if (carpeta && dentro) {
     return `Esta carpeta no tiene archivos sueltos: solo ${dentro === 1 ? "el grupo que contiene" : `los ${dentro} grupos que contiene`}. Si arrastras archivos hasta su bloque, se verán y se compararán aquí, sin contar con los de esos grupos.`;
@@ -131,7 +134,7 @@ function montar(archivo, intervalos, { quitar, sustituir, destino }) {
       return hecho;
     });
     if (!sustituir && destino === "nuevo") await bautizar(grupo);
-    avisar(sustituir ? `Recortado: ${rutas[0]}. El original está en la papelera del sistema.`
+    avisar(sustituir ? `Recortado: ${rutas[0]}. El original está en la papelera del sistema, y con Ctrl+Z vuelve.`
       : `Copia creada en «${nombreDe(grupo)}»: ${rutas[0]}`);
   });
 }
@@ -173,11 +176,11 @@ function tarjeta(a) {
   const nodo = reflejable(crear("article", { tabIndex: -1 },
     crear("img", { src: a.miniatura, alt: "", loading: "lazy", draggable: false }),
     insignias(a, irAUso),
-    crear("div", { className: "controles" }, botonCalculo(a), equis(a, decidirJuntos)),
+    crear("div", { className: "controles" }, botonOjo(a, mirar), botonCalculo(a)),
     botonParecidos(a, "Ordenar grupos"),
     crear("div", { className: "cuerpo" },
       crear("span", { className: "ruta", textContent: a.ruta }),
-      crear("span", { className: "datos cifras" }, ...cifrasDeImagen(a)),
+      crear("span", { className: "datos cifras", textContent: cifrasDeImagen(a) }),
       crear("span", { className: "datos motivo", textContent: a.motivo }))), a);
   nodo.title = "Doble clic o Enter para abrirla en tu visor de imágenes";
   alDobleClic(nodo, () => abrirFuera(a));
@@ -206,107 +209,85 @@ function abrirFuera(archivo) {
   return intentar(() => pedir(`/api/archivos/${archivo.id}/abrir`, {}));
 }
 
-/* La ✕ de uno de los elegidos vale para todos: los demás toman su mismo estado. */
-function decidirJuntos(descartar, conservar) {
-  const juntos = (archivos) => (archivos.some(estaElegido) ? losElegidos() : archivos);
-  return decidir(juntos(descartar), juntos(conservar));
-}
-
-async function decidir(descartar, conservar) {
-  const ids = (archivos) => archivos.map((a) => a.id);
-  const { rehechos } = await pedir("/api/decidir", { descartar: ids(descartar), conservar: ids(conservar) });
-  for (const a of descartar) a.descartado = true;
-  for (const a of conservar) a.descartado = false;
-  [...descartar, ...conservar].forEach(reflejar);
-  prepararLimpieza();
-  // Sin esperar: mientras se comparan de nuevo se puede seguir marcando.
-  intentar(() => compararDeNuevo(rehechos));
+/* El ojo de uno de los elegidos vale para todos: los demás toman su mismo estado. */
+function mirar(archivo) {
+  const antes = sinApartados();
+  ponerEstado(estaElegido(archivo) ? losElegidos() : [archivo], siguienteEstado(archivo));
+  repartirTelevisores();
+  refrescarVisor();
+  // De opaco a oculto no cambia con quién se compara. Sin esperar: se pueden seguir pulsando otros.
+  if (sinApartados() !== antes) intentar(compararDeNuevo);
 }
 
 let comparacion = 0;
-/* Lo marcado no compite: al cambiar, cambia también quién es el mayor y el menor de los que quedan, y cuál es
-   la mejor copia. */
-async function compararDeNuevo(rehechos) {
-  if (rehechos.length) {
-    // Estaba desactualizado: además de los colores, han cambiado las pistas y la nota.
-    await cargarLista();
-    await abrir(abierto, true);
-    return;
-  }
-  if (tipo === "compilado") return;
+/* Lo que se ha apartado con el ojo no cuenta: cambia quién es el mayor y el menor de los que quedan. */
+async function compararDeNuevo() {
+  if (tipo === "compilado" || enEspera) return;
   comparacion += 1;
   const [numero, turno] = [abierto, comparacion];
-  const nuevo = await pedir(`/api/grupos/${numero}`);
-  // Se ha abierto otro o se ha vuelto a marcar: esta respuesta ya es vieja.
+  const { rehecho } = await pedir(`/api/grupos/${numero}/comparar`, {});
+  if (rehecho) {
+    // Estaba desactualizado: además de los símbolos, han cambiado las pistas y la nota.
+    await cargarLista();
+    if (abierto === numero) await abrir(numero, true);
+    return;
+  }
+  const nuevo = await pedir(`/api/grupos/${numero}${sinApartados()}`);
+  // Se ha abierto otro o se ha vuelto a usar un ojo: esta respuesta ya es vieja.
   if (abierto !== numero || turno !== comparacion) return;
   const nuevos = new Map(nuevo.archivos.map((a) => [a.id, a]));
   ocultarGlobo();
   for (const a of mostrados) {
-    const { cifras, senas, motivo, sugerido, representante } = nuevos.get(a.id) ?? a;
-    Object.assign(a, { cifras, senas, motivo, sugerido, representante });
+    const { cifras, rasgos, motivo } = nuevos.get(a.id) ?? a;
+    Object.assign(a, { cifras, rasgos, motivo });
   }
+  contarSimbolos(mostrados);
   for (const nodo of $("rejilla").children) {
     const archivo = mostrados.find((a) => a.id === Number(nodo.dataset.refleja));
-    nodo.querySelector(".cifras").replaceChildren(...cifrasDeImagen(archivo));
+    nodo.querySelector(".cifras").textContent = cifrasDeImagen(archivo);
     nodo.querySelector(".motivo").textContent = archivo.motivo;
     nodo.querySelector(".insignias").replaceWith(insignias(archivo, irAUso));
   }
   refrescarPistas();
   refrescarVisor();
-  prepararLimpieza();
 }
 
-/* Limpieza del grupo abierto */
-
-const marcados = () => mostrados.filter((a) => a.descartado);
+/* Limpieza del grupo abierto: lo seleccionado, a la papelera del sistema */
 
 function prepararLimpieza() {
-  const elegidos = marcados();
+  const elegidos = losElegidos();
   const octetos = elegidos.reduce((suma, a) => suma + a.tamano, 0);
-  const ocultos = !mostrados.length || enEspera || !$("edicion").hidden;
-  const deCompilados = tipo === "compilado";
-  $("limpiar").hidden = $("marcar").hidden = $("desmarcar").hidden = ocultos;
-  $("limpiar").disabled = $("desmarcar").disabled = !elegidos.length;
+  const editando = !$("edicion").hidden;
+  $("limpiar").hidden = !mostrados.length || enEspera || editando;
+  $("limpiar").disabled = !elegidos.length;
   $("limpiar").textContent = elegidos.length
     ? `Mover ${elegidos.length} a la papelera · ${mb(octetos)}` : "Mover a la papelera";
-  // Sin ninguna sugerida, marcaría todo el grupo.
-  const coincide = mostrados.every((a) => a.descartado !== a.sugerido);
-  $("marcar").disabled = !fiable || coincide || !mostrados.some((a) => a.sugerido);
-  if (deCompilados) $("marcar").disabled = coincide || mostrados.every((a) => a.sugerido);
-  $("marcar").title = deCompilados ? "Marca los que ya están enteros en otros archivos"
-    : fiable ? "Marca todo el grupo menos lo que lleva algún símbolo, que es lo que se sugiere conservar"
-    : "Ya no está alguna copia señalada por la que sobraban otras. Abre el circuito con ↻ y pon al día «Cifras y pistas».";
+  $("decisivos").hidden = !mostrados.length || enEspera || editando || tipo === "compilado";
 }
 
-$("marcar").onclick = () => intentar(() => decidir(
-  mostrados.filter((a) => !a.sugerido), mostrados.filter((a) => a.sugerido),
-));
-$("desmarcar").onclick = () => intentar(() => decidir([], marcados()));
 $("limpiar").onclick = () => intentar(async () => {
-  const [pega] = loQueSePierde(marcados());
-  if (!pega || confirm(`${pega} ¿Continuar?`)) await tirar(marcados(), { vaciar: Boolean(pega) });
+  const [pega] = loQueSePierde(losElegidos());
+  if (!pega || confirm(`${pega} ¿Continuar?`)) await tirar(losElegidos(), Boolean(pega));
 });
 
-/* Lo que no se puede deshacer desmarcando: contenido del que no quedaría ninguna copia. */
+/* Contenido del que no quedaría ninguna copia. */
 function loQueSePierde(archivos) {
   if (tipo === "compilado") {
-    const incompletos = archivos.filter((a) => a.sugerido).length;
-    return incompletos ? [`${incompletos === 1 ? "Un compilado tiene" : `${incompletos} compilados tienen`} partes que no están en ningún otro archivo y se perderían.`] : [];
+    const incompletos = archivos.filter((a) => a.falta).length;
+    return incompletos ? [`${incompletos === 1 ? "Un compilado tiene" : `${incompletos} compilados tienen`} partes que no están en ningún otro archivo.`] : [];
   }
-  return archivos.length === mostrados.length ? ["Es todo el grupo: no se conservará ninguna copia."] : [];
+  return archivos.length === mostrados.length ? ["Es todo el grupo: no quedará ninguna copia."] : [];
 }
 
-/* `directos`: van a la papelera aunque no estén marcados. */
-async function tirar(archivos, { vaciar: vaciarGrupo, directos = false }) {
+async function tirar(archivos, vaciarGrupo) {
   const numero = abierto;
   $("limpiar").disabled = true;
   try {
-    const { movidos, octetos, quedan } = await pedir(
-      `/api/grupos/${numero}/limpiar`, { archivos: archivos.map((a) => a.id), vaciar: vaciarGrupo, directos },
-    );
+    const { movidos, octetos, quedan } = await pedir(`/api/grupos/${numero}/limpiar`,
+      { archivos: archivos.map((a) => a.id), vaciar: vaciarGrupo, fuera: apartados() });
     const cuantos = movidos === 1 ? "1 archivo movido" : `${movidos} archivos movidos`;
     const resto = quedan > 1 ? ` Quedan ${quedan}.` : quedan ? " Queda 1." : "";
-    avisar(`${cuantos} a la papelera (${mb(octetos)}).${resto}`);
+    avisar(`${cuantos} a la papelera (${mb(octetos)}).${resto} Con Ctrl+Z vuelve${movidos === 1 ? "" : "n"}.`);
   } finally {
     // También si falló a medias: lo que se ve debe ser lo que hay.
     await cargarLista();
@@ -314,29 +295,23 @@ async function tirar(archivos, { vaciar: vaciarGrupo, directos = false }) {
   }
 }
 
-/* Supr: lo seleccionado o, si no hay nada, lo marcado. Aquí no hay un trabajo previo de marcar, así que
-   siempre se pregunta. */
+/* Supr hace lo mismo que el botón, pero siempre pregunta: es fácil pulsarla sin querer. */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Delete" || e.repeat || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey
     || hayDialogo() || document.body.dataset.arrastrando || !mostrados.length) return;
   if (e.target.closest?.("input:not([type=checkbox]), select, textarea, #calculo")) return;
   e.preventDefault();
-  const archivos = losElegidos().length ? losElegidos() : marcados();
+  const archivos = losElegidos();
   if (enPanel() && !archivos.length) return;
   if (enEspera) avisar("Los archivos en espera no se envían a la papelera: muévelos antes a otro grupo.");
-  else if (!archivos.length) avisar("Selecciona o marca antes lo que quieras enviar a la papelera.");
-  else intentar(() => preguntarYTirar(archivos));
-});
-
-async function preguntarYTirar(archivos) {
-  const perdidas = loQueSePierde(archivos);
-  const sugeridos = archivos.filter((a) => a.sugerido).length;
-  const pegas = perdidas.length || !sugeridos ? perdidas
-    : [archivos.length === 1 ? "Se sugería conservarlo." : `Se sugería conservar ${sugeridos} de estos archivos.`];
-  if (await confirmarPapelera(archivos, pegas)) {
-    await tirar(archivos, { vaciar: perdidas.length > 0, directos: true });
+  else if (!archivos.length) avisar("Selecciona antes lo que quieras enviar a la papelera.");
+  else {
+    intentar(async () => {
+      const pegas = loQueSePierde(archivos);
+      if (await confirmarPapelera(archivos, pegas)) await tirar(archivos, pegas.length > 0);
+    });
   }
-}
+});
 
 /* Quien se queda solo en un grupo sin editar pasa a estar en espera, y el grupo desaparece. */
 async function reabrir() {
@@ -347,7 +322,7 @@ async function reabrir() {
 function trasladar(archivos, destino) {
   return intentar(async () => {
     const { grupo } = await pedir("/api/mover", {
-      archivos: archivos.map((a) => a.id), grupo: destino === "nuevo" ? null : Number(destino),
+      archivos: archivos.map((a) => a.id), grupo: destino === "nuevo" ? null : Number(destino), fuera: apartados(),
     });
     if (destino === "nuevo") await bautizar(grupo);
     else await cargarLista();
@@ -363,13 +338,13 @@ function titular(nombre, cuenta) {
   $("cuenta").textContent = cuenta;
   $("edicion").hidden = true;
   $("titulo").hidden = $("cuenta").hidden = false;
-  $("renombrar").hidden = abierto === null;
+  $("renombrar").hidden = $("ver-historial").hidden = abierto === null;
   prepararLimpieza();
 }
 
 $("renombrar").onclick = () => {
   $("nombre-grupo").value = $("titulo").textContent;
-  for (const id of ["titulo", "cuenta", "renombrar", "limpiar", "marcar", "desmarcar"]) $(id).hidden = true;
+  for (const id of ["titulo", "cuenta", "renombrar", "ver-historial", "limpiar"]) $(id).hidden = true;
   $("edicion").hidden = false;
   $("nombre-grupo").select();
 };
@@ -386,10 +361,28 @@ $("edicion").onsubmit = (e) => {
 };
 iniciarCalculo(mostrarArchivo);
 iniciarFotograma(recargar);
+iniciarHistorial({
+  nombre: nombreDe,
+  async volver(numero) {
+    await cargarLista();
+    const destino = existe(numero) ? numero : abierto;
+    if (destino !== abierto) {
+      await abrir(destino);
+      ensenar(destino);
+    } else if (existe(abierto)) await reabrir();
+    else await abrirAlguno();
+  },
+});
+$("ver-historial").onclick = () => intentar(() => abrirHistorial(abierto));
+for (const boton of document.querySelectorAll("[data-lente]")) boton.append(dibujar("lente"));
 /* Las pistas o los compilados: de los dos, solo hay unos en la página. */
 const enLista = () => [...document.querySelectorAll(":is(#carriles, #montajes) > [data-elegible]")];
 iniciarSeleccion({
-  todos: () => mostrados, aviso: anunciar,
+  todos: () => mostrados,
+  aviso(cuantos) {
+    anunciar(cuantos);
+    prepararLimpieza();
+  },
   enLista: () => enLista().map((nodo) => mostrados.find((a) => a.id === Number(nodo.dataset.elegible))),
   alExtender: ({ id }) => enLista().find((nodo) => Number(nodo.dataset.elegible) === id)
     .scrollIntoView({ block: "nearest" }),

@@ -55,6 +55,6 @@ export async function confirmarPapelera(archivos, pegas) {
   $("tirar-lista").replaceChildren(...nombrados.map((a) => crear("li", { textContent: a.ruta })),
     ...(resto > 1 ? [crear("li", { className: "datos", textContent: `y ${resto} más` })] : []));
   $("tirar-pegas").replaceChildren(...pegas.map((texto) => crear("p", { textContent: texto })));
-  $("tirar-nota").textContent = `${mb(octetos)}. Se pueden restaurar desde la papelera del sistema.`;
+  $("tirar-nota").textContent = `${mb(octetos)}. Con Ctrl+Z, o desde el historial, ${archivos.length === 1 ? "vuelve" : "vuelven"} a su sitio.`;
   return await esperarRespuesta($("tirar")) === "si";
 }

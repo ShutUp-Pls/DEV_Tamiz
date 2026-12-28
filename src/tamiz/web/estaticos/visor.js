@@ -4,9 +4,12 @@
    se dibujan a la misma escala, así que al pasar de una a otra se ve cuánto cambian el tamaño,
    la proporción y el encuadre. */
 
-import { $, cifrasDeImagen, crear, hayDialogo, insignias } from "./comun.js";
+import { $, cifrasDeImagen, crear, hayDialogo } from "./comun.js";
+import { crearLente } from "./lente.js";
 import { crearLupa } from "./lupa.js";
+import { estaOculto, reflejable } from "./ojo.js";
 import { enPanel, extenderHasta, reanclar, ultimoElegido } from "./seleccion.js";
+import { insignias } from "./simbolos.js";
 
 const CARGAS_A_LA_VEZ = 3;
 const PRECARGA_MAXIMA = 40;
@@ -18,6 +21,7 @@ let rueda = 0;
 let acciones = {};
 /* Se conserva al pasar de una imagen a otra: es como se compara un mismo detalle. */
 const lupa = crearLupa($("marco"), "#escenario");
+crearLente($("marco"), "#escenario", ".capa.visible:not([data-ojo=oculto]) > img:last-of-type");
 
 /* `tarjetas` va en el mismo orden que `archivos`. Se ve una al pasar el ratón por su tarjeta, al
    llegar con las flechas o con la rueda. Si es el mismo grupo tras un cambio, sigue la que estaba.
@@ -68,8 +72,8 @@ function montar(capa) {
   if (capa.nodo) return;
   const { archivo, ancho, alto } = capa;
   // La miniatura queda debajo: si la original aún se está abriendo, nunca se ve un hueco.
-  const nodo = crear("div", { className: "capa" },
-    crear("img", { src: archivo.miniatura, alt: "", draggable: false }));
+  const nodo = reflejable(crear("div", { className: "capa" },
+    crear("img", { src: archivo.miniatura, alt: "", draggable: false })), archivo);
   nodo.style.width = `${(100 * archivo.ancho) / ancho}%`;
   nodo.style.height = `${(100 * archivo.alto) / alto}%`;
   capa.nodo = nodo;
@@ -118,7 +122,7 @@ export function mostrarImagen(id) {
   capa.tarjeta.scrollIntoView({ block: "nearest" });
 }
 
-/* Ha cambiado lo que se dice de ella, pero la imagen es la misma. */
+/* Ha cambiado lo que se dice de ella o su ojo, pero la imagen es la misma. */
 export function refrescarVisor() {
   if (vista) rotular();
 }
@@ -128,8 +132,9 @@ function rotular() {
   $("nombre").textContent = `${capas.indexOf(vista) + 1}/${capas.length} · ${archivo.ruta}`;
   $("nombre").title = archivo.ruta;
   $("simbolos").replaceChildren(insignias(archivo, acciones.irAUso));
-  $("detalles").replaceChildren(...cifrasDeImagen(archivo),
-    fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
+  $("detalles").textContent = cifrasDeImagen(archivo)
+    + (fallo ? " · el navegador no abre este formato: se muestra la miniatura" : "");
+  $("sin-vista").hidden = !estaOculto(archivo);
 }
 
 $("marco").onwheel = (e) => {
@@ -140,7 +145,9 @@ $("marco").onwheel = (e) => {
   // Un panel táctil manda muchos pasos pequeños; una rueda, pocos y grandes.
   rueda += e.deltaMode ? Math.sign(e.deltaY) * RECORRIDO_DE_RUEDA : e.deltaY;
   if (Math.abs(rueda) < RECORRIDO_DE_RUEDA) return;
-  mostrar(capas[(capas.indexOf(vista) + Math.sign(rueda) + capas.length) % capas.length]);
+  // Las ocultas se saltan, salvo que lo estén todas.
+  const visibles = capas.filter((c) => c === vista || !estaOculto(c.archivo));
+  mostrar(visibles[(visibles.indexOf(vista) + Math.sign(rueda) + visibles.length) % visibles.length]);
   vista.tarjeta.scrollIntoView({ block: "nearest" });
   rueda = 0;
 };

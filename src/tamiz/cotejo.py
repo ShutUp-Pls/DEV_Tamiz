@@ -1,35 +1,34 @@
-"""Con cuál de los dos se quedaría Tamiz: con la parte del compilado o con el video que la cubre.
+"""Compara una parte de un compilado con el video o la imagen que la cubre.
 
-Es la misma regla que entre copias (`decision`), aplicada solo a los segundos que comparten. Da una
-razón y nada más: no marca ni descarta.
+Son las mismas cifras y explicaciones que entre las copias de un grupo, medidas solo en los segundos que
+comparten. Dice en qué destaca cada uno y nada más.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from copy import deepcopy
+from typing import Any
 
-from tamiz.almacen import Almacen
+from tamiz import explicacion
+from tamiz.almacen import Almacen, Ficha
 from tamiz.analisis import medir_par
-from tamiz.calidad import Medicion, parte_de_grano
-from tamiz.comparativa import FPS_EQUIVALENTES, VENTAJA_CLARA, texto_mp, texto_pct
+from tamiz.calidad import Medicion
+from tamiz.comparativa import comparar
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorMedio, ErrorOperacion
-from tamiz.pistas import con_segmentos
+from tamiz.grupos import Grupo
+from tamiz.medios import VIDEO
+from tamiz.pistas import Pista, Tramo, con_segmentos
 
-COMPILADO, FUENTE = "compilado", "fuente"
-ROTULOS_VISIBLES = 0.01
-GRANO_VISIBLE = 0.1
-DIFERENCIA_DE_ENCUADRE = 0.95
+DE_CADA_ARCHIVO = ("duracion", "propio")
+"""Lo que habla del archivo entero, y no de la parte que se compara."""
+SIN_ENCAJAR = "No se han podido superponer las dos imágenes: los rótulos y el encuadre van sin comparar."
 
-
-@dataclass
-class Cotejo:
-    gana: str | None
-    """`compilado`, `fuente` o, si no se han podido comparar, ninguno."""
-    razon: str
+_hechos: dict[tuple[str, ...], tuple[Medicion, Medicion, bool]] = {}
 
 
-def cotejar(almacen: Almacen, ajustes: Configuracion, compilado: int, fuente: int) -> Cotejo:
+def cotejar(almacen: Almacen, ajustes: Configuracion, compilado: int, fuente: int) -> dict:
+    """Los datos de cada uno frente al otro. Si no se han podido medir, `aviso` dice por qué."""
     pares = [r if r.a == compilado else r.invertida() for r in almacen.relaciones(compilado)]
     relacion = next((r for r in pares if r.b == fuente), None)
     archivos = [almacen.archivo(n) for n in (compilado, fuente)]
@@ -37,61 +36,43 @@ def cotejar(almacen: Almacen, ajustes: Configuracion, compilado: int, fuente: in
         raise ErrorOperacion("Ese video no comparte nada con el compilado.")
     relacion = con_segmentos(relacion, {a.id: a.metadatos.duracion for a in archivos})
     # Por contenido y no por número, que se reutiliza al rehacer el índice.
-    clave = (*(a.contenido for a in archivos), repr(relacion.segmentos))
+    clave = (*(a.contenido for a in archivos), repr(relacion.segmentos), repr(ajustes.calidad))
     if clave not in _hechos:
         try:
-            _hechos[clave] = juzgar(*medir_par(almacen, ajustes, relacion), ajustes)
+            _hechos[clave] = medir_par(almacen, ajustes, relacion)
         except ErrorMedio as error:
-            return Cotejo(None, f"No se han podido comparar: {error}.")
-    return _hechos[clave]
+            return {"aviso": f"No se han podido comparar: {error}.", "compilado": None, "fuente": None}
+    del_compilado, de_la_fuente, encajan = deepcopy(_hechos[clave])
+    par = Grupo(0, [
+        Ficha(a, 0, "", False, m) for a, m in zip(archivos, (del_compilado, de_la_fuente), strict=True)
+    ])
+    aviso = "" if encajan else SIN_ENCAJAR
+    lados = [
+        {**x, "frente": "Frente al otro, en lo que comparten", "avisos": [aviso] if aviso else []}
+        for x in enfrentar(almacen, ajustes, par)
+    ]
+    return {"aviso": aviso, "compilado": lados[0], "fuente": lados[1]}
 
 
-_hechos: dict[tuple[str, ...], Cotejo] = {}
+def enfrentar(almacen: Almacen, ajustes: Configuracion, par: Grupo) -> list[dict]:
+    pistas = []
+    for f in par.fichas:
+        if f.archivo.tipo == VIDEO:
+            duracion = max(f.archivo.metadatos.duracion, 0.1)
+            pistas.append(Pista(f.archivo.id, [Tramo(0.0, duracion, 0.0, duracion)]))
+    cifras = {
+        n: {c.clave: vars(c) for c in suyas} for n, suyas in comparar(par.fichas, pistas).items()
+    }
+    return [
+        _entre_dos(explicacion.contar(almacen, par, f, ajustes, cifras, sin=DE_CADA_ARCHIVO))
+        for f in par.fichas
+    ]
 
 
-def juzgar(
-    del_compilado: Medicion, de_la_fuente: Medicion, encajan: bool, ajustes: Configuracion
-) -> Cotejo:
-    """La fuente basta si no pierde ni encuadre ni calidad. Si no, vale más el compilado."""
-    c, f, limites = del_compilado, de_la_fuente, ajustes.decision
-    basta = (
-        f.encuadre >= limites.encuadre_minimo * c.encuadre
-        and f.puntaje >= c.puntaje - limites.tolerancia_calidad
-    )
-    ganador, perdedor = (f, c) if basta else (c, f)
-    nombre, del_otro = ("la fuente", "del compilado") if basta else ("el compilado", "de la fuente")
-    una, otra = f"{ganador.puntaje:.2f}", f"{perdedor.puntaje:.2f}"
-    notas = f"nota {una} frente a {otra}"
-    a_favor, en_contra = _ventajas(ganador, perdedor), _ventajas(perdedor, ganador)
-    if basta and una == otra:
-        razon = f"Se quedaría con {nombre}: valen lo mismo (nota {una}) y ya está suelta"
-    elif basta and f.puntaje < c.puntaje:
-        razon = f"Se quedaría con {nombre}: casi iguala al compilado ({notas}) y ya está suelta"
-    else:
-        razon = f"Se quedaría con {nombre} ({notas})"
-    if a_favor:
-        razon += f": {', '.join(a_favor)}" if ": " not in razon else f"; {', '.join(a_favor)}"
-    if en_contra:
-        razon += f". A favor {del_otro}: {', '.join(en_contra)}"
-    if not encajan:
-        razon += ". No se han podido superponer las dos imágenes: rótulos y encuadre van sin comparar"
-    return Cotejo(FUENTE if basta else COMPILADO, razon + ".")
-
-
-def _ventajas(uno: Medicion, otro: Medicion) -> list[str]:
-    ventajas = []
-    if uno.pixeles_efectivos > VENTAJA_CLARA * otro.pixeles_efectivos:
-        cuanto = f"{texto_mp(uno.pixeles_efectivos)} frente a {texto_mp(otro.pixeles_efectivos)}"
-        ventajas.append(f"más detalle real ({cuanto})")
-    if otro.superposicion - uno.superposicion > ROTULOS_VISIBLES:
-        ventajas.append(f"menos rótulos o bandas encima ({texto_pct(otro.superposicion)} en el otro)")
-    de_uno, del_otro = (x.nota.grano if x.nota else 0.0 for x in (uno, otro))
-    if parte_de_grano(del_otro) - parte_de_grano(de_uno) > GRANO_VISIBLE:
-        ventajas.append("menos grano")
-    if otro.relleno and not uno.relleno:
-        ventajas.append("sin fondo de relleno")
-    if otro.encuadre < DIFERENCIA_DE_ENCUADRE * uno.encuadre:
-        ventajas.append(f"más encuadre (el otro muestra el {texto_pct(otro.encuadre / uno.encuadre)})")
-    if 0 < otro.fps < FPS_EQUIVALENTES * uno.fps:
-        ventajas.append(f"más fluido ({uno.fps:.0f} fps distintos frente a {otro.fps:.0f})")
-    return ventajas
+def _entre_dos(dato: Any) -> Any:
+    """Los textos se escriben para un grupo, y aquí son dos."""
+    if isinstance(dato, str):
+        return dato.replace("la referencia del grupo", "el compilado").replace("del grupo", "de los dos")
+    if isinstance(dato, dict):
+        return {clave: _entre_dos(x) for clave, x in dato.items()}
+    return [_entre_dos(x) for x in dato] if isinstance(dato, list) else dato

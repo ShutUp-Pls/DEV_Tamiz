@@ -12,7 +12,7 @@ from tamiz.errores import ErrorConfiguracion
 
 DIRECTORIO_TRABAJO = ".tamiz"
 ARCHIVO_CONFIGURACION = "tamiz.toml"
-RETIRADAS = {"calidad.peso_compresion"}
+RETIRADAS = {"calidad.peso_compresion", "decision"}
 """Las que ya no hacen nada. Se aceptan para no romper un tamiz.toml que aún las lleve."""
 
 
@@ -66,13 +66,6 @@ class Calidad:
 
 
 @dataclass
-class Decision:
-    cobertura_descarte: float = 0.95
-    tolerancia_calidad: float = 0.10
-    encuadre_minimo: float = 0.85
-
-
-@dataclass
 class Semantica:
     modelo_copia: str = (
         "https://dl.fbaipublicfiles.com/sscd-copy-detection/sscd_disc_mixup.torchscript.pt"
@@ -90,7 +83,6 @@ class Configuracion:
     alineacion: Alineacion = field(default_factory=Alineacion)
     geometria: Geometria = field(default_factory=Geometria)
     calidad: Calidad = field(default_factory=Calidad)
-    decision: Decision = field(default_factory=Decision)
     semantica: Semantica = field(default_factory=Semantica)
 
 

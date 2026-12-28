@@ -3,7 +3,7 @@
    varios.
 
    Se eligen archivos y no nodos: un video queda elegido a la vez en su televisor y en su pista. Lo elegido
-   se arrastra junto, y la ✕ de cualquiera vale para todos. */
+   se arrastra junto, va junto a la papelera, y el ojo de cualquiera vale para todos. */
 
 import { $, crear, hayDialogo } from "./comun.js";
 
@@ -224,5 +224,5 @@ export function recuadro(zona, interior, eleccion) {
 }
 
 export const anunciar = (cuantos) => {
-  $("elegidos").textContent = cuantos > 1 ? `${cuantos} seleccionados: se arrastran y se marcan juntos` : "";
+  $("elegidos").textContent = cuantos > 1 ? `${cuantos} seleccionados` : "";
 };

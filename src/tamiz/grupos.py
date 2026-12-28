@@ -5,8 +5,8 @@ con sus miembros y deja de depender de eso: conserva número, nombre y contenido
 
 Mover o quitar un archivo no recalcula nada. Lo que cada archivo mide por sí solo no cambia, y lo que
 depende del grupo (pistas, cifras que destacan, nota) se congela como estaba hasta que se
-pide actualizarlo. Las razones para conservar cada uno sí exigen volver a mirar los archivos: de
-eso se encarga `reevaluacion`.
+pide actualizarlo. Medir unos frente a otros a los que nunca estuvieron juntos sí exige volver a mirar
+los archivos: de eso se encarga `reevaluacion`.
 
 Un grupo puede tener videos, imágenes o las dos cosas. Tres existen siempre y son la excepción. En dos
 esperan los videos y las imágenes que no son de ningún grupo, sin que compitan: solo se ve lo que mide
@@ -25,11 +25,11 @@ from __future__ import annotations
 import itertools
 import json
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import asdict, astuple, dataclass
 from hashlib import sha256
 
-from tamiz import calidad, compilados, operaciones
+from tamiz import calidad, compilados, papelera
 from tamiz.alineacion import Relacion
 from tamiz.almacen import (
     COMPILADOS,
@@ -42,16 +42,17 @@ from tamiz.almacen import (
 from tamiz.calidad import Medicion
 from tamiz.comparativa import Cifra, comparar
 from tamiz.compilados import COMPILADO
-from tamiz.configuracion import Calidad, Configuracion, Decision
-from tamiz.decision import CONSERVAR, SIN_COPIAS, tramos_de
+from tamiz.configuracion import Calidad, Configuracion
 from tamiz.errores import ErrorOperacion
 from tamiz.medios import IMAGEN, VIDEO
 from tamiz.pistas import Pista, Tramo, ordenar_pistas, situar_imagenes
 
 LARGO_MAXIMO = 80
-COBERTURA_SIN_ANALISIS = 0.9
 REGLAS = 2
-"""Se sube al cambiar cómo se puntúa o se decide: así los grupos ya evaluados se vuelven a evaluar."""
+"""Se sube al cambiar cómo se puntúa: así los grupos ya evaluados se vuelven a evaluar."""
+RETIRADO_DEL_SELLO = (0.95, 0.10, 0.85)
+"""Con qué se sugería antes qué conservar. Ya no se usa, pero sin ello todos los grupos parecerían
+pendientes, y volver a medirlos daría lo mismo."""
 POR_DEFECTO = {
     VIDEOS_EN_ESPERA: ("Videos en espera", VIDEO),
     IMAGENES_EN_ESPERA: ("Imágenes en espera", IMAGEN),
@@ -122,11 +123,6 @@ class Grupo:
         return bool(self.fichas and self.compite and self.edicion and self.edicion.desactualizado)
 
     @property
-    def sobrantes(self) -> list[Ficha]:
-        """Lo que se puede descartar según la sugerencia."""
-        return [] if self.en_espera else [f for f in self.fichas if not f.conviene]
-
-    @property
     def a_la_vista(self) -> bool:
         return self.por_defecto or self.edicion is not None or bool(self.fichas)
 
@@ -149,7 +145,7 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
         grupo = grupos.setdefault(ficha.grupo, Grupo(ficha.grupo, []))
         if not ficha.presente:
             grupo.ausentes += 1
-        elif presentes[ficha.grupo] > 1 or grupo.edicion or grupo.por_defecto or ficha.descartado:
+        elif presentes[ficha.grupo] > 1 or grupo.edicion or grupo.por_defecto:
             grupo.fichas.append(ficha)
         else:
             grupos[_poner_en_espera(ficha)].fichas.append(ficha)
@@ -157,8 +153,6 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
     for numero, grupo in grupos.items():
         grupo.carpeta, grupo.lugar = numero in carpetas, lugares.get(numero)
         grupo.padre = padres.get(numero) if padres.get(numero) in carpetas else None
-        if len(grupo.fichas) == 1 and grupo.ausentes and grupo.compite and not grupo.desactualizado:
-            _sin_compania(grupo.fichas[0])
     for n in (VIDEOS_EN_ESPERA, IMAGENES_EN_ESPERA):
         grupos[n].fichas.sort(key=lambda f: f.archivo.ruta)
     return dict(sorted(grupos.items()))
@@ -166,13 +160,7 @@ def todos(almacen: Almacen) -> dict[int, Grupo]:
 
 def _poner_en_espera(ficha: Ficha) -> int:
     ficha.grupo = VIDEOS_EN_ESPERA if ficha.archivo.tipo == VIDEO else IMAGENES_EN_ESPERA
-    _sin_compania(ficha)
     return ficha.grupo
-
-
-def _sin_compania(ficha: Ficha) -> None:
-    """Lo que se dijo de él hablaba de unas copias que ya no están. No se guarda, por si vuelven."""
-    ficha.sugerencia, ficha.motivo, ficha.representante = CONSERVAR, SIN_COPIAS, True
 
 
 def obtener(almacen: Almacen, numero: int) -> Grupo:
@@ -185,12 +173,21 @@ def obtener(almacen: Almacen, numero: int) -> Grupo:
 def crear(almacen: Almacen) -> int:
     """Sigue la serie de los grupos a la vista, no la de todos los archivos sin copias."""
     grupos = todos(almacen)
+    citados = almacen.numeros_en_historial()
     numero = max(0, *(n for n, g in grupos.items() if g.a_la_vista)) + 1
+    while numero in citados:
+        numero += 1
     if numero in grupos:
-        almacen.renumerar_grupo(numero, max(grupos) + 1)
+        almacen.renumerar_grupo(numero, numero_libre(almacen, {numero}))
     almacen.borrar_edicion(numero)  # Pudo quedar algo de otro que tuvo antes ese número.
     almacen.guardar_edicion(Edicion(numero))
     return numero
+
+
+def numero_libre(almacen: Almacen, ocupados: Collection[int] = ()) -> int:
+    """Por encima de todos los que se usan o se podrían volver a usar al deshacer algo."""
+    usados = {*almacen.puestos().values(), *almacen.ediciones(), *almacen.numeros_en_historial()}
+    return max(0, *usados, *ocupados) + 1
 
 
 def renombrar(almacen: Almacen, numero: int, nombre: str) -> None:
@@ -223,11 +220,13 @@ def mover(almacen: Almacen, archivo: int, destino: int | None) -> int:
     return mover_varios(almacen, [archivo], destino)
 
 
-def mover_varios(almacen: Almacen, archivos: Collection[int], destino: int | None) -> int:
+def mover_varios(
+    almacen: Almacen, archivos: Collection[int], destino: int | None, fuera: Collection[int] = (),
+) -> int:
     """Traslada los archivos, a un grupo nuevo si no hay destino. Los grupos quedan desactualizados.
 
     O van todos o no va ninguno: se comprueba antes de tocar nada. Llevar un video a Compilados, o
-    sacarlo, corrige lo que el análisis no supo ver.
+    sacarlo, corrige lo que el análisis no supo ver. `fuera` son los que no se estaban comparando.
     """
     pedidos = set(archivos)
     traslados = [
@@ -242,10 +241,10 @@ def mover_varios(almacen: Almacen, archivos: Collection[int], destino: int | Non
         return destino
     for origen in {g.numero: g for g, _ in traslados}.values():
         if origen.compite:
-            _congelar(almacen, origen)
-    receptor = _preparar_receptor(almacen, destino)
-    for origen, ficha in traslados:
-        _trasladar(almacen, origen, ficha, receptor)
+            congelar(almacen, origen, fuera)
+    receptor = _preparar_receptor(almacen, destino, fuera)
+    for _, ficha in traslados:
+        almacen.trasladar(ficha.archivo.id, receptor.numero)
     return receptor.numero
 
 
@@ -259,66 +258,51 @@ def agregar(
     return receptor.numero
 
 
-def _preparar_receptor(almacen: Almacen, destino: int | None) -> Grupo:
+def _preparar_receptor(almacen: Almacen, destino: int | None, fuera: Collection[int] = ()) -> Grupo:
     receptor = obtener(almacen, crear(almacen) if destino is None else destino)
     if receptor.compite:
-        _congelar(almacen, receptor)
+        congelar(almacen, receptor, fuera)
     return receptor
 
 
-def _trasladar(almacen: Almacen, origen: Grupo, ficha: Ficha, receptor: Grupo) -> None:
-    if origen.de_compilados or (origen.en_espera and ficha.motivo == SIN_COPIAS):
-        motivo = f"estaba en {origen.nombre}"
-    else:
-        # El motivo hablaba de sus antiguos compañeros.
-        motivo = ficha.motivo if " (en " in ficha.motivo else f"{ficha.motivo} (en {origen.nombre})"
-    if receptor.por_defecto or origen.de_compilados:
-        # Se marcó para descartar por razones que aquí ya no valen.
-        almacen.decidir(conservar=[ficha.archivo.id])
-    almacen.trasladar(ficha.archivo.id, receptor.numero, motivo)
-
-
 def limpiar(
-    almacen: Almacen, numero: int, vistos: Collection[int], vaciar: bool = False, directos: bool = False,
-    ajustes: Decision | None = None,
+    almacen: Almacen, numero: int, elegidos: Collection[int], vaciar: bool = False,
+    fuera: Collection[int] = (),
 ) -> Limpieza:
-    """Manda a la papelera los descartados del grupo o, si son `directos`, los `vistos`, marcados o no.
+    """Manda a la papelera los elegidos del grupo. O van todos o no va ninguno.
 
-    `vistos` son los que tenía delante quien lo pide: si ya no coinciden, no se toca nada. Sin
-    `vaciar` tampoco se pierde contenido: ni la última copia ni un compilado sin cubrir del todo.
-
-    Las cifras se quedan como estaban, pero si se va la mejor copia, la que se enseñaba como siguiente
-    lo sigue siendo.
+    Si alguno ya no está en él, es que algo cambió mientras tanto y no se toca nada. Sin `vaciar` tampoco
+    se pierde contenido: ni la última copia ni un compilado con partes que no tiene nadie más.
     """
-    from tamiz import relevo
-
     grupo = obtener(almacen, numero)
     if grupo.en_espera:
         raise ErrorOperacion("Los archivos en espera no se limpian: muévelos antes a otro grupo.")
-    pedidos = set(vistos)
-    descartados = [f for f in grupo.fichas if (f.archivo.id in pedidos if directos else f.descartado)]
-    if {f.archivo.id for f in descartados} != pedidos:
-        raise ErrorOperacion("La selección cambió mientras tanto. Recarga la página y revísala.")
-    if not descartados:
+    pedidos = set(elegidos)
+    if not pedidos:
         raise ErrorOperacion("No hay nada seleccionado en este grupo.")
-    quedan = len(grupo.fichas) - len(descartados)
-    incompletos = [f for f in descartados if grupo.de_compilados and f.conviene]
-    if incompletos and not vaciar:
-        ficha = incompletos[0]
-        raise ErrorOperacion(f"{ficha.archivo.ruta} no se puede disolver aún: {ficha.motivo}.")
+    tirados = [f for f in grupo.fichas if f.archivo.id in pedidos]
+    if len(tirados) != len(pedidos):
+        raise ErrorOperacion("El grupo ha cambiado mientras tanto. Recarga la página y revísalo.")
+    quedan = [f for f in grupo.fichas if f.archivo.id not in pedidos]
+    if grupo.de_compilados and not vaciar:
+        a_salvo = {f.archivo.contenido for f in quedan}
+        for ficha in tirados:
+            if ficha.falta and ficha.archivo.contenido not in a_salvo:
+                raise ErrorOperacion(
+                    f"{ficha.archivo.ruta} tiene {ficha.falta:.1f} s que no están en ningún otro "
+                    "archivo."
+                )
     if not quedan and not vaciar and grupo.compite:
         raise ErrorOperacion("El grupo se quedaría sin ningún archivo.")
-    operaciones.comprobar_vigencia(almacen, descartados)
-    cambia = quedan > 1 and relevo.sin_contar(almacen, grupo, pedidos, ajustes or Decision())
-    if grupo.compite and quedan == 1 and not grupo.desactualizado:
-        # Ya está decidido: un grupo es un contenido, y ahora es ese archivo. No hay nada que comparar.
+    papelera.comprobar_vigencia(almacen, tirados)
+    if grupo.compite and len(quedan) == 1 and not grupo.desactualizado:
+        # Un grupo es un contenido, y ahora es ese archivo: no queda nada que comparar.
         registrar(almacen, grupo)
+        almacen.romper_sello(numero)
     elif grupo.compite and (grupo.edicion or quedan):
-        _congelar(almacen, grupo)
-    movidos = operaciones.a_la_papelera(almacen, descartados)
-    if cambia:
-        almacen.guardar_medidas(f for f in grupo.fichas if f.archivo.id not in pedidos)
-    return Limpieza(len(movidos), sum(f.archivo.tamano for f in movidos), quedan)
+        congelar(almacen, grupo, fuera)
+    papelera.llevar(almacen, tirados)
+    return Limpieza(len(tirados), sum(f.archivo.tamano for f in tirados), len(quedan))
 
 
 def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
@@ -326,39 +310,20 @@ def actualizar(almacen: Almacen, numero: int, ajustes: Calidad) -> None:
     grupo = obtener(almacen, numero)
     if not grupo.compite:
         return
-    huerfanos = sin_respaldo(almacen, grupo)
     edicion = registrar(almacen, grupo)
     calidad.puntuar([f.medicion for f in grupo.fichas if f.medicion.pixeles], ajustes)
-    titulares = (
-        [f for f in grupo.fichas if f.representante]
-        or [f for f in grupo.fichas if f.sugerencia == CONSERVAR]
-        or grupo.fichas
-    )
-    # Un video enseña más que cualquiera de sus fotogramas.
-    titular = max(
-        titulares, key=lambda f: (f.archivo.tipo == VIDEO, f.medicion.puntaje), default=None
-    )
+    titular = max(grupo.fichas, key=_para_portada, default=None)
     for ficha in grupo.fichas:
         ficha.representante = ficha is titular
-    for ficha in huerfanos:
-        ficha.sugerencia, ficha.motivo = CONSERVAR, "la copia por la que sobraba ya no está"
-    if titular and not any(f.sugerencia == CONSERVAR for f in grupo.fichas):
-        titular.sugerencia, titular.motivo = CONSERVAR, "la mejor nota de las que quedan en el grupo"
     almacen.guardar_medidas(grupo.fichas)
     edicion.desactualizado, edicion.congelado = False, None
     almacen.guardar_edicion(edicion)
 
 
-def actualizar_los_de(almacen: Almacen, archivos: Collection[int], ajustes: Calidad) -> list[int]:
-    """Los grupos desactualizados que contienen alguno. Los demás ya están al día."""
-    pedidos = set(archivos)
-    numeros = [
-        g.numero for g in todos(almacen).values()
-        if g.desactualizado and any(f.archivo.id in pedidos for f in g.fichas)
-    ]
-    for numero in numeros:
-        actualizar(almacen, numero, ajustes)
-    return numeros
+def _para_portada(ficha: Ficha) -> tuple[bool, float]:
+    """Un video enseña más que cualquiera de sus fotogramas, y uno entero, más que un trozo."""
+    duracion = max(ficha.archivo.metadatos.duracion, 0.1)
+    return ficha.archivo.tipo == VIDEO, ficha.medicion.puntaje * duracion**0.5
 
 
 def actualizar_todos(almacen: Almacen, ajustes: Calidad) -> int:
@@ -370,8 +335,8 @@ def actualizar_todos(almacen: Almacen, ajustes: Calidad) -> int:
 
 
 def sello(contenidos: Iterable[str], ajustes: Configuracion) -> str:
-    """Resume de qué dependen las razones de un grupo: si no cambia, evaluarlo daría lo mismo."""
-    datos = (REGLAS, sorted(contenidos), astuple(ajustes.calidad), astuple(ajustes.decision))
+    """Resume de qué dependen las medidas de un grupo: si no cambia, evaluarlo daría lo mismo."""
+    datos = (REGLAS, sorted(contenidos), astuple(ajustes.calidad), RETIRADO_DEL_SELLO)
     return sha256(repr(datos).encode()).hexdigest()
 
 
@@ -391,56 +356,10 @@ def asentar(
     almacen.sellar([(grupo.numero, sello_de(grupo, ajustes))])
 
 
-def sin_respaldo(almacen: Almacen, grupo: Grupo) -> list[Ficha]:
-    """Lo que habría que volver a conservar porque ya no está la copia por la que sobraba.
-
-    De mejor a peor, y cada uno respalda a los siguientes: si falta el original y quedan tres
-    copias iguales, basta con una.
-    """
-    if not grupo.compite or (not grupo.desactualizado and not grupo.ausentes):
-        return []  # Tal como lo dejó el análisis, que lo comprueba con más detalle.
-    propios = {f.archivo.id for f in grupo.fichas}
-    # Un compilado no respalda a nadie: se quiere poder disolver.
-    respaldos = {
-        f.archivo.id: f.archivo.contenido
-        for g in todos(almacen).values() if not g.de_compilados for f in g.fichas
-        if f.conviene and (f.archivo.id in propios or not f.descartado)
-    }
-    huerfanos = []
-    for ficha in sorted(
-        (f for f in grupo.fichas if not f.conviene),
-        key=lambda f: -f.medicion.puntaje * max(f.archivo.metadatos.duracion, 0.1) ** 0.5,
-    ):
-        if not _esta_cubierto(almacen, ficha, respaldos):
-            huerfanos.append(ficha)
-            respaldos[ficha.archivo.id] = ficha.archivo.contenido
-    return huerfanos
-
-
-def _esta_cubierto(almacen: Almacen, ficha: Ficha, respaldos: Mapping[int, str]) -> bool:
-    propio = ficha.archivo
-    if propio.contenido in respaldos.values():
-        return True
-    tramos: list[tuple[float, float]] = []
-    for r in almacen.relaciones(propio.id):
-        if (r.b if r.a == propio.id else r.a) not in respaldos:
-            continue
-        if not r.segmentos or not propio.metadatos.duracion:
-            return True
-        if r.es_un_instante:
-            continue  # Una imagen no puede sustituir a un video, ni en parte.
-        tramos += tramos_de(r, propio.id)
-    cubierto, hasta = 0.0, 0.0
-    for inicio, fin in sorted(tramos):
-        cubierto += max(0.0, fin - max(inicio, hasta))
-        hasta = max(hasta, fin)
-    return cubierto >= COBERTURA_SIN_ANALISIS * propio.metadatos.duracion
-
-
-def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
+def trazar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> list[dict]:
     """Lo que depende del grupo: las cifras de cada archivo y, si hay algún video, sus pistas.
 
-    Si está desactualizado, es lo congelado.
+    Los de `fuera` no se comparan. Si está desactualizado, es lo congelado, que ya los tuvo en cuenta.
     """
     fichas = {f.archivo.id: f for f in grupo.fichas}
     if grupo.de_compilados:
@@ -463,7 +382,7 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
     if not duraciones and grupo.en_espera:
         return [_sin_comparar(f) for f in grupo.fichas]
     if not duraciones:
-        return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas).items()]
+        return [_a_dict(n, cifras) for n, cifras in comparar(grupo.fichas, fuera=fuera).items()]
     relaciones = [r for r in almacen.relaciones() if r.a in fichas and r.b in fichas]
     if grupo.en_espera:
         # Casi todos están solos: colocar solo los que comparten algo es lo que lo hace rápido.
@@ -473,7 +392,7 @@ def trazar(almacen: Almacen, grupo: Grupo) -> list[dict]:
             _sin_comparar(f) for n, f in fichas.items() if n not in juntos
         ]
     pistas = ordenar_pistas(duraciones, relaciones)
-    cifras = comparar(grupo.fichas, pistas)
+    cifras = comparar(grupo.fichas, pistas, fuera, relaciones)
     pistas += situar_imagenes(fichas.keys() - duraciones.keys(), pistas, relaciones)
     return [_a_dict(p.archivo, cifras[p.archivo], p) for p in pistas]
 
@@ -485,9 +404,10 @@ def respetar(almacen: Almacen, filas: Sequence[tuple]) -> list[tuple]:
     existen siempre no atraen a nadie: lo que hay dentro no tiene por qué parecerse.
     """
     ediciones, fijos = almacen.ediciones(), almacen.miembros()
-    if not ediciones and not fijos:
+    ocupados = ediciones.keys() | almacen.numeros_en_historial()
+    if not ocupados and not fijos:
         return list(filas)
-    libres = (n for n in itertools.count(1) if n not in ediciones)
+    libres = (n for n in itertools.count(1) if n not in ocupados)
     reunidas: dict[int, list[tuple]] = defaultdict(list)
     for fila in filas:
         reunidas[fila[1]].append(fila)
@@ -516,10 +436,11 @@ def registrar(almacen: Almacen, grupo: Grupo) -> Edicion:
     return edicion
 
 
-def _congelar(almacen: Almacen, grupo: Grupo) -> None:
+def congelar(almacen: Almacen, grupo: Grupo, fuera: Collection[int] = ()) -> None:
+    """Va a cambiar: hasta que se ponga al día, se sigue enseñando lo que decía."""
     edicion = registrar(almacen, grupo)
     if not grupo.desactualizado:
-        edicion.congelado = json.dumps(trazar(almacen, grupo))
+        edicion.congelado = json.dumps(trazar(almacen, grupo, fuera))
     edicion.desactualizado = True
     almacen.guardar_edicion(edicion)
     almacen.romper_sello(grupo.numero)

@@ -7,9 +7,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from tamiz import compilados
 from tamiz.almacen import Almacen, Ficha
-from tamiz.decision import CONSERVAR, DESCARTAR
 from tamiz.errores import ErrorOperacion
 
 NOMBRES = ("entrenamiento", "validacion", "prueba")
@@ -59,14 +57,13 @@ def exportar(
     almacen: Almacen, salida: Path, fracciones: tuple[float, ...], enlaces: Path | None = None
 ) -> Counter[str]:
     fichas = almacen.fichas()
-    compilados.completar(almacen, fichas)
     familias = _familias(almacen, fichas)
     cuentas: Counter[str] = Counter()
     salida.parent.mkdir(parents=True, exist_ok=True)
     with salida.open("w", encoding="utf-8") as archivo:
         for ficha in fichas:
             ruta = almacen.ruta_absoluta(ficha.archivo)
-            if ficha.descartado or not ficha.presente:
+            if not ficha.presente:
                 continue
             familia = familias[ficha.archivo.id]
             particion = asignar_particion(familia, fracciones)
@@ -74,8 +71,7 @@ def exportar(
             m = ficha.archivo.metadatos
             fila = {
                 "ruta": ficha.archivo.ruta, "tipo": ficha.archivo.tipo, "particion": particion,
-                "familia": familia, "sugerencia": CONSERVAR if ficha.conviene else DESCARTAR,
-                "ancho": m.ancho, "alto": m.alto,
+                "familia": familia, "ancho": m.ancho, "alto": m.alto,
                 "duracion": round(m.duracion, 3), "fps": round(m.fps, 3),
                 "contenido": ficha.archivo.contenido,
             }

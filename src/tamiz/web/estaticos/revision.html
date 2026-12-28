@@ -32,8 +32,9 @@
         <option value="nuevos">Nuevos primero</option>
         <option value="nombre">Por nombre</option>
         <option value="archivos">Más archivos primero</option>
-        <option value="recuperable">Más espacio recuperable</option>
+        <option value="octetos">Los que más ocupan</option>
         <option value="manual">A mano</option>
+        <option id="sin-orden" value="ninguno" hidden></option>
       </select></label>
     </div>
     <button id="nuevo" data-destino="nuevo"><span id="nuevo-grupo">＋ Nuevo grupo</span><span
@@ -51,11 +52,13 @@
     <h2 id="titulo">Elige un grupo</h2>
     <span id="cuenta" class="datos"></span>
     <button id="renombrar" hidden>Renombrar</button>
-    <button id="limpiar" hidden title="Mueve a la papelera del sistema lo que has marcado en este grupo">Mover a la papelera</button>
+    <button id="ver-historial" class="accion" hidden title="Historial: los cambios de este grupo, para volver a cualquiera"
+      aria-label="Historial de cambios de este grupo"></button>
+    <button id="limpiar" hidden title="Mueve lo seleccionado a la papelera del sistema. También con Supr">Mover a la papelera</button>
     <span class="hueco-flexible"></span>
     <span id="elegidos" class="datos" role="status"></span>
-    <button id="marcar" hidden>Marcar los que sobran</button>
-    <button id="desmarcar" hidden>Desmarcar todos</button>
+    <button id="decisivos" role="switch" aria-checked="false" hidden
+      title="Oculta los símbolos que llevan dos archivos o más: en eso no se distinguen">Solo símbolos decisivos</button>
     <form id="edicion" hidden>
       <input id="nombre-grupo" maxlength="80" autocomplete="off" aria-label="Nombre del grupo">
       <button>Guardar</button>
@@ -64,15 +67,15 @@
   </header>
   <p id="vacio" hidden></p>
   <section id="pistas" aria-label="Pistas del grupo" hidden>
-    <div id="monitores"></div>
+    <div id="monitores"><p id="sin-televisores" hidden>Todas las pistas están ocultas. Vuelven con su ojo.</p></div>
     <div id="horizonte" class="horizonte" title="Arrastra para repartir el espacio; doble clic para restablecerlo"></div>
     <div id="mandos" class="mandos">
       <button id="tocar">Reproducir</button>
       <span id="reloj" class="reloj"></span>
       <span class="leyenda"><i class="coincide"></i>coincide con otra pista</span>
       <span class="leyenda"><i></i>solo en esa pista</span>
-      <span class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
-        <b class="especial">caso especial</b></span>
+      <button class="accion" data-lente aria-pressed="false" aria-label="Lupa"
+        title="Lupa: amplía lo que hay bajo el ratón en todos los televisores a la vez"></button>
       <button id="ajustar-pistas" hidden title="Dejar de acercar la línea de tiempo">Ver entera</button>
       <span id="paginas">
         <label>Televisores <select id="por-pagina"></select></label>
@@ -104,7 +107,8 @@
         <button id="hueco-previo" title="Reproducir la parte sin cubrir anterior">‹ Hueco</button>
         <button id="hueco-siguiente" title="Reproducir la siguiente parte sin cubrir">Hueco ›</button>
         <span id="leyenda-hueco" class="leyenda"><i class="sin-cubrir"></i>no está en ningún otro archivo</span>
-        <span class="leyenda">Cifras: <b class="mayor">más</b> <b class="menor">menos</b> que el otro</span>
+        <button class="accion" data-lente aria-pressed="false" aria-label="Lupa"
+          title="Lupa: amplía lo que hay bajo el ratón en las dos pantallas a la vez"></button>
         <span id="aumento">
           <button id="alejar" title="Alejar la línea de tiempo (pellizco, o Ctrl y rueda)" aria-label="Alejar">−</button>
           <button id="acercar" title="Acercar la línea de tiempo (pellizco, o Ctrl y rueda)" aria-label="Acercar">＋</button>
@@ -151,15 +155,14 @@
   <section id="imagenes" aria-label="Imágenes del grupo" hidden>
     <div id="doble">
       <div id="tarjetas">
-        <p class="leyenda">Cifras: <b class="mayor">mayor</b> <b class="menor">menor</b>
-          <b class="especial">caso especial</b></p>
         <div id="rejilla"></div>
       </div>
       <div id="borde-visor" class="borde" title="Arrastra para cambiar el ancho; doble clic para restablecerlo"></div>
       <div id="visor" aria-label="Vista previa">
-        <div id="rotulo"><p id="nombre"></p><div id="simbolos"></div></div>
+        <div id="rotulo"><p id="nombre"></p><div id="simbolos"></div><button class="accion" data-lente
+          aria-pressed="false" aria-label="Lupa" title="Lupa: amplía lo que hay bajo el ratón"></button></div>
         <p id="detalles" class="datos"></p>
-        <div id="marco"><div id="escenario"><div id="ampliable"></div></div></div>
+        <div id="marco"><div id="escenario"><div id="ampliable"></div><p id="sin-vista" hidden>Oculta. Vuelve con su ojo.</p></div></div>
       </div>
     </div>
   </section>
@@ -238,7 +241,21 @@
     </div>
   </form>
 </dialog>
-<div id="calculo" popover aria-label="Cómo se ha calculado"></div>
+<dialog id="historial" class="pregunta" aria-labelledby="historial-titulo">
+  <h2 id="historial-titulo"></h2>
+  <p class="datos">Pulsa un paso para dejar el grupo como quedó entonces. Lo eliminado vuelve de la papelera.</p>
+  <ol id="historial-pasos"></ol>
+  <div id="historial-ajenos" hidden>
+    <p>Para eso hay que cambiar también lo que se hizo después en otros grupos:</p>
+    <ul id="historial-lista-ajenos"></ul>
+    <div class="respuestas">
+      <button type="button" id="historial-no">Dejarlo como está</button>
+      <button type="button" id="historial-seguir" class="principal">Cambiar también eso</button>
+    </div>
+  </div>
+  <div class="respuestas"><button type="button" id="historial-cerrar">Cerrar</button></div>
+</dialog>
+<div id="calculo" popover aria-label="Cifras del archivo"></div>
 <div id="menu" popover></div>
 <div id="globo" role="tooltip" popover="manual"></div>
 <div id="aviso" role="status" popover="manual"></div>

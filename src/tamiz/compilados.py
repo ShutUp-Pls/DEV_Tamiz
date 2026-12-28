@@ -5,26 +5,25 @@ Las partes pueden ser videos o fotos: un montaje a veces enseña una imagen fija
 Ser compilado no es una propiedad del archivo: aquí llega lo que el análisis supone que es un montaje, o
 lo que alguien trae a mano, y a todo se le da el mismo trato.
 
-Un compilado sobra cuando todo lo que muestra está, por separado, en archivos que se quedan. Mientras
-le falte un trozo, no: puede ser lo único que queda de él.
+Lo que interesa de él es si todo lo que muestra está, por separado, en otros archivos. Mientras le falte
+un trozo, puede ser lo único que queda de él.
 
 Todo sale de las relaciones que guardó el análisis y se rehace en cada consulta. Es lo prudente:
-una fuente que se marca o se va a la papelera deja de cubrir en ese mismo momento.
+una fuente que se va a la papelera deja de cubrir en ese mismo momento.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 
 from tamiz.almacen import COMPILADOS, Almacen, Ficha, Uso
-from tamiz.comparativa import MAYOR, MENOR, bitrate_de, comparar
-from tamiz.decision import CONSERVAR, DESCARTAR
+from tamiz.comparativa import comparar
 from tamiz.medios import IMAGEN
 from tamiz.pistas import Pista, Tramo, con_segmentos
 
@@ -126,8 +125,7 @@ def elegir(candidatas: Sequence[Fuente]) -> list[Fuente]:
             break
         i = min(
             (i for i, x in enumerate(aportes) if x >= tope - min(EMPATE_S, tope / 2)),
-            key=lambda i: (resto[i].ficha.sugerencia != CONSERVAR,
-                           -resto[i].ficha.medicion.puntaje, -aportes[i]),
+            key=lambda i: (-resto[i].ficha.medicion.puntaje, -aportes[i]),
         )
         elegidas.append(resto.pop(i))
         cubierto += elegidas[-1].zonas
@@ -135,30 +133,17 @@ def elegir(candidatas: Sequence[Fuente]) -> list[Fuente]:
 
 
 def completar(almacen: Almacen, fichas: Sequence[Ficha]) -> None:
-    """Pone a cada compilado su sugerencia, y señala las copias que necesita alguno."""
+    """Pone a cada compilado cuánto no está en otro sitio, y señala las copias que lo cubren."""
     propios = [f for f in fichas if f.grupo == COMPILADOS]
     if not propios:
         return
     todas = _reunir_fuentes(almacen, propios, fichas)
-    vistos: dict[str, Ficha] = {}
     for ficha in propios:
         ficha.representante = False
         if not ficha.presente:
             continue
         cobertura = _cubrir(almacen, ficha, todas[ficha.archivo.id])
-        gemelo = vistos.get(ficha.archivo.contenido)
-        if cobertura.completo:
-            cuantos = len(cobertura.fuentes)
-            ficha.sugerencia = DESCARTAR
-            ficha.motivo = f"ya está entero en {cuantos} {'archivo' if cuantos == 1 else 'archivos'}"
-        elif gemelo:
-            ficha.sugerencia = DESCARTAR
-            ficha.motivo = f"copia exacta de {gemelo.archivo.ruta}"
-        else:
-            ficha.sugerencia = CONSERVAR
-            ficha.motivo = f"{cobertura.falta:.1f} s no están en ningún otro archivo"
-        if not ficha.descartado:
-            vistos.setdefault(ficha.archivo.contenido, ficha)
+        ficha.falta = 0.0 if cobertura.completo else cobertura.falta
         nombre = Path(ficha.archivo.ruta).name
         for candidatas in _por_grupo(todas[ficha.archivo.id]):
             for i, fuente in enumerate(elegir(candidatas)):
@@ -179,43 +164,17 @@ def cubrir(
     return coberturas
 
 
-def enfrentar(ficha: Ficha, fuente: Ficha) -> tuple[list[dict], list[dict]]:
-    """Resolución, fps y bitrate de los dos, con el color de cuál tiene más.
-
-    Del compilado no se mide el detalle real, así que se dice que es solo lo que declara. Con una imagen
-    solo se puede comparar la resolución.
-    """
-    m, o = ficha.archivo.metadatos, fuente.archivo.metadatos
-    pares = {
-        "resolucion": (m.ancho * m.alto, o.ancho * o.alto), "fps": (round(m.fps), round(o.fps)),
-        "bitrate": (round(bitrate_de(ficha), -5), round(bitrate_de(fuente), -5)),
-    }
-    if fuente.archivo.tipo == IMAGEN:
-        pares = {"resolucion": pares["resolucion"]}
-    lados = []
-    for lado, x in enumerate((ficha, fuente)):
-        n, duracion = x.archivo.id, max(x.archivo.metadatos.duracion, 0.1)
-        cifras = comparar([x], [Pista(n, [Tramo(0.0, duracion, 0.0, duracion)])])[n]
-        suyas = []
-        for c in cifras:
-            if c.clave not in pares:
-                continue
-            propio, ajeno = pares[c.clave][lado], pares[c.clave][1 - lado]
-            marca = None if propio == ajeno else MAYOR if propio > ajeno else MENOR
-            otro = "el compilado" if lado else "la fuente"
-            nota = f"{'más' if marca == MAYOR else 'menos'} que {otro}"
-            if not lado and marca == MAYOR:
-                nota += "; es lo que declara, no se ha medido si el detalle es real"
-            suyas.append({"clave": c.clave, "nombre": c.nombre, "texto": c.texto, "marca": marca,
-                          "nota": nota if marca else ""})
-        lados.append(suyas)
-    return lados[0], lados[1]
+def describir(ficha: Ficha) -> list[dict]:
+    """Lo que se lee de un archivo junto al compilado: solo lo que declara."""
+    n, duracion = ficha.archivo.id, max(ficha.archivo.metadatos.duracion, 0.1)
+    cifras = comparar([ficha], [Pista(n, [Tramo(0.0, duracion, 0.0, duracion)])])[n]
+    return [asdict(c) for c in cifras if c.clave in ("resolucion", "fps", "bitrate")]
 
 
 def _reunir_fuentes(
     almacen: Almacen, propios: Iterable[Ficha], fichas: Iterable[Ficha]
 ) -> dict[int, list[Fuente]]:
-    """Los archivos presentes que comparten algo con cada compilado, estén marcados o no."""
+    """Los archivos presentes que comparten algo con cada compilado."""
     normales = {
         f.archivo.id: f for f in fichas
         if f.presente and f.grupo != COMPILADOS
@@ -247,9 +206,7 @@ def _por_grupo(fuentes: Iterable[Fuente]) -> list[list[Fuente]]:
 
 
 def _cubrir(almacen: Almacen, ficha: Ficha, candidatas: Sequence[Fuente]) -> Cobertura:
-    # Lo marcado para descartar está a punto de irse: no cubre nada.
-    firmes = [f for f in candidatas if not f.ficha.descartado]
-    fuentes = [f for grupo in _por_grupo(firmes) for f in elegir(grupo)]
+    fuentes = [f for grupo in _por_grupo(candidatas) for f in elegir(grupo)]
     fuentes.sort(key=lambda f: (f.tramos[0].inicio, -f.segundos))
     duracion = ficha.archivo.metadatos.duracion
     return Cobertura(ficha, fuentes, _seccionar(almacen, ficha.archivo.contenido, duracion, fuentes))

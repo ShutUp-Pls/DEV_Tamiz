@@ -46,9 +46,9 @@ Es la parte del proyecto que cambia, en minúsculas. Se omite si el cambio afect
 | `cli` | Los comandos y sus opciones |
 | `indexado` | Lectura de archivos, huellas e índice |
 | `analisis` | Búsqueda de copias, alineación, geometría y agrupación |
-| `calidad` | Nota, detalle real, comparativa, sugerencias y su explicación |
+| `calidad` | Nota, detalle real, comparativa y su explicación |
 | `grupos` | Edición y evaluación de grupos, pistas, compilados y clips |
-| `operaciones` | Papelera, cuarentena y deshacer |
+| `operaciones` | Papelera, historial y deshacer |
 | `exportacion` | El manifiesto del dataset limpio |
 | `semantica` | Lo que usa redes neuronales |
 | `banco` | El banco de pruebas |
@@ -71,10 +71,10 @@ El cuerpo va tras una línea en blanco y explica el porqué cuando no es evident
 Si algo que funcionaba deja de hacerlo igual (una opción, un comando, el índice guardado), añade `!` antes de los dos puntos y explica en el pie qué hay que hacer:
 
 ```text
-feat(cli)!: aplicar solo lo marcado
+feat(cli)!: quitar la orden aplicar
 
-BREAKING CHANGE: `tamiz aplicar` ya no sigue las sugerencias. Marca antes
-en `tamiz revisar` lo que quieras mover.
+BREAKING CHANGE: `tamiz aplicar` ya no existe. Selecciona en
+`tamiz revisar` lo que quieras mover a la papelera.
 ```
 
 ### Un commit, un cambio

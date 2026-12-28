@@ -168,7 +168,7 @@ def medir(destino: Path, neuronal: bool) -> None:
     fichas = almacen.fichas()
     r = pares_acertados({f.archivo.ruta: f.grupo for f in fichas})
     sys.stdout.write(
-        f"indexar {t1 - t0:.1f} s, analizar {t2 - t1:.1f} s, {resumen.estados}\n"
+        f"indexar {t1 - t0:.1f} s, analizar {t2 - t1:.1f} s, {resumen.grupos} grupos\n"
         f"precision {r['precision']:.3f}  exhaustividad {r['exhaustividad']:.3f}  F1 {r['f1']:.3f}  "
         f"(pares falsos {r['falsos']}, perdidos {r['perdidos']})\n"
         f"perdidos por variante: {r['fallos']}\n"
@@ -180,15 +180,11 @@ def medir(destino: Path, neuronal: bool) -> None:
     elegidas = defaultdict(int)
     for g in multiples:
         elegidas[next(f for f in g if f.representante).archivo.ruta[4:]] += 1
-    descartados = [
-        f.archivo.ruta for f in fichas
-        if f.archivo.ruta.endswith("original.mp4") and f.sugerencia == "descartar"
-    ]
     hallazgo = sum(f.grupo == COMPILADOS for f in fichas if "compilacion" in f.archivo.ruta)
     total = sum("compilacion" in f.archivo.ruta for f in fichas)
     sys.stdout.write(
-        f"representantes: {dict(sorted(elegidas.items(), key=lambda x: -x[1]))}\n"
-        f"originales descartados: {descartados}\ncompilados reconocidos: {hallazgo}/{total}\n"
+        f"portadas: {dict(sorted(elegidas.items(), key=lambda x: -x[1]))}\n"
+        f"compilados reconocidos: {hallazgo}/{total}\n"
     )
 
 

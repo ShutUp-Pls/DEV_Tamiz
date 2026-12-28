@@ -1,5 +1,5 @@
 /* ¿En qué otro grupo encajaría este archivo, y según qué? El menú son los criterios que sirven para él, y
-   la respuesta, los grupos del panel izquierdo puestos en ese orden. No mueve ni marca nada. */
+   la respuesta, los grupos del panel izquierdo puestos en ese orden. No mueve nada. */
 
 import { abrirMenu, avisar, intentar, pedir, pedirConAvance, utilidad } from "./comun.js";
 import { bloquear } from "./espera.js";

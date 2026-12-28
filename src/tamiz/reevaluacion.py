@@ -1,9 +1,9 @@
-"""Vuelve a juzgar los grupos tal como están ahora, después de mover, crear o limpiar.
+"""Vuelve a medir los grupos tal como están ahora, después de mover, crear o limpiar.
 
-Las razones para conservar un archivo hablan de sus compañeros. Al cambiarlo de grupo siguen siendo
-las de antes, y rehacerlas exige volver a abrir los archivos: hay que comparar parejas que el análisis
-nunca puso juntas. Aquí se repite solo esa parte, y solo en los grupos que han cambiado; quién va en
-cada uno no se toca.
+El detalle, los rótulos, el encuadre y la nota de un archivo se miden frente a sus compañeros. Al
+cambiarlo de grupo siguen siendo los de antes, y rehacerlos exige volver a abrir los archivos: hay que
+comparar parejas que el análisis nunca puso juntas. Aquí se repite solo esa parte, y solo en los grupos
+que han cambiado; quién va en cada uno no se toca.
 """
 
 from __future__ import annotations
@@ -20,9 +20,8 @@ import numpy as np
 from tamiz import calidad, grupos, registro
 from tamiz.alineacion import IDENTICO, Relacion
 from tamiz.almacen import Almacen, Ficha
-from tamiz.analisis import HILOS, evaluar_aparte, firmas_de_plantillas
+from tamiz.analisis import HILOS, Valoracion, evaluar_aparte, firmas_de_plantillas
 from tamiz.configuracion import Configuracion
-from tamiz.decision import CONSERVAR, DESCARTAR, SIN_COPIAS, Veredicto
 from tamiz.errores import ErrorMedio
 from tamiz.grupos import Grupo
 
@@ -44,7 +43,7 @@ class Reevaluacion:
 
 @dataclass
 class _Juicio:
-    fichas: dict[int, tuple[Veredicto, calidad.Medicion]]
+    fichas: dict[int, Valoracion]
     relaciones: list[Relacion]
 
 
@@ -89,9 +88,10 @@ def reevaluar(
             if actual is None or {f.archivo.id for f in actual.fichas} != juicio.fichas.keys():
                 continue
             for ficha in actual.fichas:
-                veredicto, ficha.medicion = juicio.fichas[ficha.archivo.id]
-                ficha.sugerencia, ficha.motivo = veredicto.estado, veredicto.motivo
-                ficha.representante = veredicto.representante
+                nueva = juicio.fichas[ficha.archivo.id]
+                ficha.medicion, ficha.representante = nueva.medicion, nueva.representante
+                if nueva.motivo or not ficha.motivo.startswith("recortado de "):
+                    ficha.motivo = nueva.motivo
             grupos.asentar(almacen, actual, juicio.relaciones, ajustes)
             resultado.evaluados += actual.a_la_vista
     return resultado
@@ -105,10 +105,10 @@ def cambiados(
 
 
 def _al_dia(grupo: Grupo, sello: str | None, ajustes: Configuracion) -> bool:
-    if len(grupo.fichas) > 1:
+    if len(grupo.fichas) > 1 or grupo.desactualizado:
         return sello == grupos.sello_de(grupo, ajustes)
-    # Los que nunca tuvieron copias son casi todos los de un dataset: no hay nada que mirar.
-    return all(f.representante and f.motivo == SIN_COPIAS for f in grupo.fichas)
+    # Quien está solo solo tiene pendiente su nota, si la tuvo frente a otros.
+    return not any(f.medicion.puntaje for f in grupo.fichas) or sello == grupos.sello_de(grupo, ajustes)
 
 
 def _por_contenido(fichas: Sequence[Ficha]) -> dict[str, list[Ficha]]:
@@ -138,7 +138,7 @@ def _juzgar(
         conocidas = {
             (a, b): r for a in juntas for b, r in parejas.get(a, {}).items() if b in juntas and a != b
         }
-        veredictos, relaciones = evaluar_aparte(
+        valoradas, relaciones = evaluar_aparte(
             almacen, ajustes, archivos, conocidas, plantillas, contar
         )
     else:
@@ -146,16 +146,14 @@ def _juzgar(
         unico = grupo.fichas[0]
         if unico.medicion.pixeles:
             calidad.puntuar([unico.medicion], ajustes.calidad)
-        motivo = SIN_COPIAS if len(grupo.fichas) == 1 else "mejor copia del grupo"
-        propio = Veredicto(unico.archivo.id, CONSERVAR, motivo, True)
-        veredictos = {unico.archivo.contenido: (propio, unico.medicion)}
+        valoradas = {unico.archivo.contenido: Valoracion(unico.archivo.id, unico.medicion, "", True)}
         contar()
     fichas = {}
     for contenido, (primera, *copias) in juntas.items():
-        veredicto, medicion = veredictos[contenido]
-        fichas[primera.archivo.id] = veredicto, medicion
+        valorada = valoradas[contenido]
+        fichas[primera.archivo.id] = valorada
         for copia in copias:
             motivo = f"copia exacta de {primera.archivo.ruta}"
-            fichas[copia.archivo.id] = Veredicto(copia.archivo.id, DESCARTAR, motivo), medicion
+            fichas[copia.archivo.id] = Valoracion(copia.archivo.id, valorada.medicion, motivo)
             relaciones.append(Relacion(primera.archivo.id, copia.archivo.id, IDENTICO, 1.0, 1.0, 0.0))
     return _Juicio(fichas, relaciones)

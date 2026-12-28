@@ -1,19 +1,21 @@
 /* Compilados: cada uno es una línea de tiempo partida en secciones, y cada sección lleva el color
-   del grupo que ya la tiene. Lo rayado en rojo no lo tiene nadie: mientras quede algo, no sobra.
+   del grupo que ya la tiene. Lo rayado en rojo no lo tiene nadie más.
 
    Manda el video del compilado. Al lado se ve lo que cubre la sección: otro video, llevado al mismo
    instante, o una imagen. */
 
 import { arrastrable } from "./arrastre.js";
-import { botonCalculo } from "./calculo.js";
-import { $, alDobleClic, crear, crearImagen, enLinea, equis, insignias, ocultarGlobo, pedir, reflejable,
-  rotuloDeConversion, simbolo } from "./comun.js";
+import { botonCalculo, delGrupo } from "./calculo.js";
+import { $, alDobleClic, crear, crearImagen, enLinea, ocultarGlobo, pedir, rotuloDeConversion,
+  simbolo } from "./comun.js";
 import { botonFotograma } from "./fotograma.js";
 import { botonParecidos } from "./parecidos.js";
 import { cerrarRecortes, pistaDeRecorte } from "./recortes.js";
+import { crearLente } from "./lente.js";
 import { crearLupa } from "./lupa.js";
 import { crearVideo, soltarVideo } from "./reproductor.js";
 import { elegible } from "./seleccion.js";
+import { insignias, simbolosDe } from "./simbolos.js";
 import { crearVentana, deslizador, limitar, minutos, ritmo, situar, ubicar } from "./tiempo.js";
 
 const COLORES = 7;
@@ -37,10 +39,11 @@ let tocando = false;
 let esperando = 0;
 let latiendo = false;
 let acciones = {};
-/* Con cuál se quedaría Tamiz en cada pareja, según lo va diciendo el servidor. */
+/* Lo que mide cada pareja en lo que comparte, según lo va diciendo el servidor. */
 const cotejos = new Map();
 
 const lupa = crearLupa($("cine"), ".pantalla");
+crearLente($("cine"), ".pantalla", ":scope > :is(video, img):not([hidden])");
 const ventana = crearVentana({
   lienzo: $("lienzo"), marcas: $("marcas-compilado"), barra: $("desplazador"), zona: $("linea-compilado"),
   total: () => activo.total, posicion: () => posicion(),
@@ -69,7 +72,7 @@ export function abrirCompilados(datos, archivos, nuevasAcciones, mantener) {
   if (!mantener) cerrarCompilados();
   acciones = nuevasAcciones;
   const porId = new Map(archivos.map((a) => [a.id, a]));
-  // Primero lo que ya se puede disolver, y después lo que menos le falta.
+  // Primero los que están enteros en otros archivos, y después a los que menos les falta.
   montajes = datos.map((c) => preparar(c, porId.get(c.id)))
     .sort((a, b) => b.completo - a.completo || b.cubierto - a.cubierto);
   $("compilados").hidden = false;
@@ -131,7 +134,7 @@ function colorear(nodo, fuente) {
 }
 
 function estado(c) {
-  if (c.completo) return "Entero en otros archivos: se puede disolver";
+  if (c.completo) return "Entero en otros archivos";
   // Nunca «100 %» si falta algo, por poco que sea.
   const parte = Math.min(99, Math.round(100 * c.cubierto));
   return `Cubierto el ${parte} % · faltan ${minutos(c.falta)} en ${partes(c.huecos)}`;
@@ -146,8 +149,7 @@ function tarjeta(c) {
   const nodo = crear("div", { className: "montaje", role: "button", tabIndex: 0, title: archivo.ruta },
     crear("div", { className: "fila" },
       crear("span", { className: "nombre", textContent: nombreDe(archivo.ruta) }),
-      crear("div", { className: "controles" }, insignias(archivo, acciones.irAUso),
-        equis(archivo, acciones.decidir))),
+      insignias(archivo, acciones.irAUso)),
     barra, crear("small", { className: c.completo ? "entero" : "", textContent: estado(c) }));
   nodo.dataset.compilado = c.id;
   nodo.onclick = (e) => {
@@ -160,7 +162,7 @@ function tarjeta(c) {
     if (activo !== c) ensenar(c);
   };
   arrastrable(nodo, archivo, acciones.trasladar, { orden: () => montajes.map((x) => x.archivo) });
-  return elegible(reflejable(nodo, archivo), archivo);
+  return elegible(nodo, archivo);
 }
 
 /* El compilado elegido */
@@ -187,18 +189,18 @@ function ensenar(c) {
   guia = crearVideo(c.id, () => { fallaLaGuia = true; }, conversion.mostrar);
   const izquierda = crear("figure", {},
     crear("div", { className: "pantalla", title: "Doble clic para abrirlo en tu reproductor" }, guia,
-      crear("span", { className: "aviso" }), crear("div", { className: "veredicto" }), conversion.nodo,
-      crear("div", { className: "controles" }, equis(c.archivo, acciones.decidir))),
+      crear("span", { className: "aviso" }), crear("div", { className: "insignias" }), conversion.nodo,
+      crear("div", { className: "controles" }, botonCalculo(c.archivo, delCotejo))),
     crear("figcaption", { title: c.archivo.ruta }));
   alDobleClic(izquierda, () => acciones.abrirFuera(c.archivo));
   arrastrable(izquierda, c.archivo, acciones.trasladar);
   const derecha = crear("figure", { id: "fuente" },
     crear("div", { className: "pantalla", title: "Doble clic para abrirlo fuera del navegador" },
-      crear("span", { className: "aviso" }), crear("div", { className: "veredicto" }),
+      crear("span", { className: "aviso" }), crear("div", { className: "insignias" }),
       crear("div", { className: "rotulos" })),
     crear("figcaption", {}));
   alDobleClic(derecha, () => { if (alLado) acciones.abrirFuera(alLado); });
-  $("cine").replaceChildren(reflejable(izquierda, c.archivo), derecha);
+  $("cine").replaceChildren(izquierda, derecha);
 
   $("resumen-compilado").textContent = estado(c);
   $("resumen-compilado").className = c.completo ? "entero" : "";
@@ -339,14 +341,12 @@ function rotular(f, s) {
   for (const [id, { medio }] of fuentesVivas) medio.hidden = id !== f?.id;
   const [pieIzquierdo, pieDerecho] = $("cine").querySelectorAll("figcaption");
   const nombre = nombreDe(activo.archivo.ruta);
-  const cifras = f?.cifrasDelCompilado ?? activo.archivo.cifras.filter(
-    (c) => ["resolucion", "fps", "bitrate"].includes(c.clave)).map((c) => ({ ...c, marca: null }));
-  pieIzquierdo.replaceChildren(`${nombre} · `, ...enLinea(cifras));
-  pieDerecho.replaceChildren(...(f ? [`${duenoDe(f)} · `, ...enLinea(f.cifras)] : []));
+  pieIzquierdo.textContent = `${nombre} · ${enLinea(activo.cifras)}`;
+  pieDerecho.textContent = f ? `${duenoDe(f)} · ${enLinea(f.cifras)}` : "";
   pieDerecho.title = f?.ruta ?? "";
   $("fuente").querySelector(".rotulos").replaceChildren(...(f ? [fuentesVivas.get(f.id).conversion.nodo,
-    crear("div", { className: "controles" }, botonCalculo(f))] : []));
-  juzgar(f, s);
+    crear("div", { className: "controles" }, botonCalculo(f, delCotejo))] : []));
+  comparar(f);
   colorear($("fuente"), f);
   $("fuente").className = f ? "con-fuente" : CLASES[s.clase];
   for (const fila of $("capas").children) {
@@ -354,31 +354,37 @@ function rotular(f, s) {
   }
 }
 
-/* Aquí la estrella no habla del grupo: dice con cuál de los dos se quedaría Tamiz en esta parte. */
-async function juzgar(f, s) {
-  const [delCompilado, deLaFuente] = $("cine").querySelectorAll(".veredicto");
-  delCompilado.replaceChildren();
-  deLaFuente.replaceChildren();
-  if (!f) {
-    if (s.clase === "hueco") {
-      delCompilado.append(simbolo("mejor", "Se quedaría con el compilado: es lo único que hay de esta parte.", "span", "Se quedaría"));
-    }
-    return;
-  }
+/* Las cifras de los dos en lo que comparten. Se piden una vez por pareja, porque hay que abrir los videos. */
+function cotejar(f) {
   // Por su contenido: al recortar un video sobre sí mismo sigue siendo el mismo archivo.
   const clave = `${activo.archivo.miniatura} ${f.miniatura}`;
   if (!cotejos.has(clave)) {
     cotejos.set(clave, pedir(`/api/compilados/${activo.id}/cotejo/${f.id}`).catch((error) => {
       cotejos.delete(clave);
-      return { gana: null, razon: error.message };
+      return { aviso: error.message, compilado: null, fuente: null };
     }));
   }
-  const { gana, razon } = await cotejos.get(clave);
+  return cotejos.get(clave);
+}
+
+/* Lo que explica la tarjeta de uno de los dos. Si no se han podido comparar, o no hay fuente, lo suyo. */
+async function delCotejo(id) {
+  const { compilado, fuente } = alLado ? await cotejar(alLado) : {};
+  return [compilado, fuente].find((lado) => lado?.id === id) ?? delGrupo(id);
+}
+
+/* Aquí los símbolos no hablan del grupo: dicen en qué destaca cada uno frente al otro. */
+async function comparar(f) {
+  const [delCompilado, deLaFuente] = $("cine").querySelectorAll(".insignias");
+  delCompilado.replaceChildren();
+  deLaFuente.replaceChildren();
+  if (!f) return;
+  const { aviso, compilado, fuente } = await cotejar(f);
   if (alLado !== f || !deLaFuente.isConnected || deLaFuente.children.length || delCompilado.children.length) return;
-  if (gana) {
-    (gana === "fuente" ? deLaFuente : delCompilado).append(
-      simbolo("mejor", `${razon} Es solo una opinión sobre esta parte: no marca nada para descartar.`, "span", "Se quedaría"));
-  } else deLaFuente.append(simbolo("duda", razon));
+  for (const [sitio, lado] of [[delCompilado, compilado], [deLaFuente, fuente]]) {
+    if (lado) sitio.append(...simbolosDe({ ...lado, cifras: lado.cuadro }, delCotejo));
+  }
+  if (aviso) deLaFuente.append(simbolo("duda", aviso));
 }
 
 function avisoDe(f, s) {

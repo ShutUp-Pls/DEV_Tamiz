@@ -91,8 +91,8 @@ CATALOGO = {
     ),
     EVALUAR: (
         "Evaluar", PROCESO, (AGRUPAR, AJUSTES),
-        "Mide la calidad de cada copia, sugiere con cuáles quedarse y lleva los grupos a la "
-        "revisión. Lo que has marcado, nombrado o movido se respeta.",
+        "Mide cada copia frente a las demás y lleva los grupos a la revisión. Lo que has nombrado "
+        "o movido se respeta.",
     ),
     REVISION: (
         "Revisión", DESTINO, (EVALUAR, REEVALUAR, CIFRAS),
@@ -106,14 +106,14 @@ CATALOGO = {
     ),
     REEVALUAR: (
         "Volver a evaluar", PROCESO, (CAMBIOS,),
-        "Rehace los símbolos, las razones y las notas de los grupos que han cambiado, con los "
-        "archivos que tienen ahora. Hay que abrirlos: tarda. No mueve nada ni toca lo marcado.",
+        "Rehace los símbolos y las medidas de los grupos que han cambiado, con los archivos que "
+        "tienen ahora. Hay que abrirlos: tarda. No mueve nada.",
     ),
     CIFRAS: (
         "Cifras y pistas", PROCESO, (CAMBIOS,),
-        "Pone al día los colores, las pistas y la nota de los grupos desactualizados con lo ya "
-        "medido. Es inmediato, pero no rehace las razones: eso es volver a evaluar, que incluye "
-        "también esto.",
+        "Pone al día los símbolos, las pistas y la nota de los grupos desactualizados con lo ya "
+        "medido. Es inmediato, pero no vuelve a medir: eso es volver a evaluar, que incluye también "
+        "esto.",
     ),
     DISCO: (
         "Carpetas en el disco", PROCESO, (REVISION,),

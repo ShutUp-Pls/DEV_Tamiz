@@ -9,9 +9,8 @@ import numpy as np
 import pytest
 from conftest import cobertura, fichas
 
-from tamiz import cli, clips, cotejo, grupos
+from tamiz import cli, clips, grupos
 from tamiz.almacen import COMPILADOS, IMAGENES_EN_ESPERA, VIDEOS_EN_ESPERA, Almacen
-from tamiz.calidad import Medicion
 from tamiz.compilados import CUBIERTA, HUECO
 from tamiz.configuracion import Configuracion
 from tamiz.errores import ErrorOperacion
@@ -35,11 +34,10 @@ def test_un_clip_del_hueco_deja_entero_el_compilado(raiz: Path, indice: Almacen)
     assert numero == clip.grupo == VIDEOS_EN_ESPERA and ruta.startswith("suma_clip_00m12s0")
     assert clip.archivo.metadatos.duracion == pytest.approx(hueco.fin - hueco.inicio, abs=0.1)
     assert clip.motivo.startswith("recortado de suma.mp4") and clip.medicion.pixeles
-    assert cobertura(indice).completo and not f["suma.mp4"].conviene
+    assert cobertura(indice).completo and f["suma.mp4"].falta == 0
     # Sabe volver a su sitio, y ahí no compite por ello.
     (uso,) = clip.usos
     assert uso.compilado == original.id and uso.inicio == pytest.approx(hueco.inicio)
-    assert not clip.esencial
     estado = (raiz / "suma.mp4").stat()
     assert (estado.st_size, estado.st_mtime_ns) == (original.tamano, original.mtime_ns)
     # El análisis siguiente lo respeta y llega a lo mismo por su cuenta.
@@ -151,7 +149,7 @@ def test_sustituir_deja_el_original_en_la_papelera(
     ahora = fichas(indice)["suma.mp4"]
     largo = antes.archivo.metadatos.duracion
     esperado = largo - hueco.inicio if quitar_lo_elegido else hueco.fin - hueco.inicio
-    assert ahora.grupo == COMPILADOS and not ahora.descartado
+    assert ahora.grupo == COMPILADOS
     assert ahora.archivo.contenido != antes.archivo.contenido
     assert ahora.archivo.metadatos.duracion == pytest.approx(esperado, abs=0.15)
     assert all(r.a != r.b for r in indice.relaciones(ahora.archivo.id))
@@ -266,8 +264,13 @@ def test_la_web_recorta_y_coteja(indice: Almacen, papelera: Path):
     f = fichas(indice)
     suma, a = f["suma.mp4"].archivo.id, f["a.mp4"].archivo.id
     r = cliente.get(f"/api/compilados/{suma}/cotejo/{a}", base_url=BASE).json
-    assert r["gana"] in ("fuente", "compilado") and "nota" in r["razon"]
-    assert not any(x.descartado for x in fichas(indice).values()), "opinar no marca nada"
+    lados = [{x["clave"]: x for x in r[lado]["cuadro"]} for lado in ("compilado", "fuente")]
+    assert r["aviso"] == "" and lados[0].keys() == lados[1].keys() >= {"nota", "detalle", "fps"}
+    assert "duracion" not in lados[0], "se compara solo lo que comparten"
+    notas = [x["nota"]["marca"] for x in lados]
+    assert notas in (["mayor", "menor"], ["menor", "mayor"], [None, None])
+    assert "del grupo" not in str(r) and "Ref" not in r["fuente"]["frente"]
+    assert [a["clave"] for a in r["fuente"]["apartados"]] == list(lados[1])
     b_en_a = cliente.get(f"/api/compilados/{a}/cotejo/{f['b.mp4'].archivo.id}", base_url=BASE)
     assert b_en_a.status_code == 409
     cuerpo = {"archivo": suma, "grupo": None, "intervalos": [[0, 2], [5, 7]]}
@@ -280,7 +283,7 @@ def test_la_web_recorta_y_coteja(indice: Almacen, papelera: Path):
     hecho = ultimo["hecho"]
     assert len(hecho["rutas"]) == 2
     grupo = cliente.get(f"/api/grupos/{hecho['grupo']}", base_url=BASE).json
-    assert [x["senas"][0]["clase"] for x in grupo["archivos"]] == ["duda", "duda"]
+    assert all(x["motivo"].startswith("recortado de suma.mp4") for x in grupo["archivos"])
     assert all(x["usos"][0]["compilado"] == suma for x in grupo["archivos"])
     sin = cuerpo | {"montar": "quitar", "grupo": VIDEOS_EN_ESPERA}
     r = cliente.post("/api/clips", json=sin, base_url=BASE, headers={"Origin": BASE})
@@ -314,23 +317,6 @@ def test_la_web_ensena_y_guarda_un_fotograma(raiz: Path, indice: Almacen):
     assert (raiz / r.json["ruta"]).is_file()
     espera = cliente.get(f"/api/grupos/{IMAGENES_EN_ESPERA}", base_url=BASE).json
     assert r.json["ruta"] in [a["ruta"] for a in espera["archivos"]]
-
-
-def test_con_cual_se_quedaria():
-    def medicion(nota, pixeles=1e6, **mas):
-        return Medicion(pixeles=pixeles, puntaje=nota, fps=30, **mas)
-
-    def juzgar(compilado, fuente):
-        return cotejo.juzgar(compilado, fuente, True, AJUSTES)
-
-    mejor = juzgar(medicion(0.6, 3e5), medicion(0.9))
-    assert mejor.gana == "fuente" and "más detalle real" in mejor.razon
-    casi = juzgar(medicion(0.9), medicion(0.85))
-    assert casi.gana == "fuente" and "casi iguala" in casi.razon
-    peor = juzgar(medicion(0.9), medicion(0.5, 2e5))
-    assert peor.gana == "compilado" and "más detalle real" in peor.razon
-    recortada = juzgar(medicion(0.9), medicion(0.95, encuadre=0.6))
-    assert recortada.gana == "compilado" and "encuadre" in recortada.razon
 
 
 def test_varios_van_juntos_o_no_va_ninguno(dataset: Path, almacen: Almacen):

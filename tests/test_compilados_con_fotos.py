@@ -29,14 +29,14 @@ def test_las_fotos_cubren_su_parte_y_un_plano_quieto_no(con_fotos: Almacen):
     assert uso.compilado == f["suma.mp4"].archivo.id and uso.inicio == pytest.approx(5, abs=0.5)
 
 
-def test_una_foto_marcada_o_en_otro_sitio(con_fotos: Almacen):
+def test_una_foto_en_otro_sitio_o_en_ninguno(con_fotos: Almacen):
     f = fichas(con_fotos)
     foto = f["fija.jpg"].archivo.id
     assert f["fija.jpg"].grupo == IMAGENES_EN_ESPERA
-    nuevo = grupos.mover(con_fotos, foto, None)
-    assert cobertura(con_fotos).huecos == 1 and fichas(con_fotos)["fija.jpg"].conviene
-    con_fotos.decidir([foto])
-    assert cobertura(con_fotos).huecos == 2 and grupos.obtener(con_fotos, nuevo).fichas[0].descartado
+    grupos.mover(con_fotos, foto, None)
+    assert cobertura(con_fotos).huecos == 1 and fichas(con_fotos)["fija.jpg"].usos
+    (con_fotos.raiz / "fija.jpg").unlink()
+    assert cobertura(con_fotos).huecos == 2
 
 
 def test_un_video_llevado_a_mano_ya_sabe_que_fotos_tiene(con_fotos: Almacen):
@@ -52,9 +52,10 @@ def test_la_web_ensena_la_foto_como_fuente_y_la_compara(con_fotos: Almacen):
     foto = next(x for x in c["fuentes"] if x["ruta"] == "fija.jpg")
     assert foto["tipo"] == "imagen" and foto["tramos"][0]["hasta"] == 0
     assert [x["clave"] for x in foto["cifras"]] == ["resolucion"] == [
-        x["clave"] for x in foto["cifrasDelCompilado"]]
+        x["clave"] for x in c["cifras"] if x["clave"] == "resolucion"]
     r = cliente.get(f"/api/compilados/{c['id']}/cotejo/{foto['id']}", base_url=BASE).json
-    assert r["gana"] == "fuente" and "fps" not in r["razon"]
+    de_la_foto = {x["clave"]: x for x in r["fuente"]["cuadro"]}
+    assert de_la_foto["efectivos"]["marca"] == "mayor" and "fps" not in de_la_foto
 
 
 def test_una_imagen_no_respalda_a_un_video_aunque_lo_llene():

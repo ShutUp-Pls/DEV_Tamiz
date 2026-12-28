@@ -46,7 +46,7 @@ def resultado(almacen: Almacen) -> dict:
     for f in todas:
         miembros.setdefault(f.grupo, []).append(f.archivo.ruta)
     return {
-        f.archivo.ruta: (sorted(miembros[f.grupo]), f.sugerencia, f.motivo, f.representante)
+        f.archivo.ruta: (sorted(miembros[f.grupo]), f.motivo, f.representante)
         for f in todas
     }
 
@@ -134,12 +134,12 @@ def test_senalar_un_compilado_pide_agrupar(indice: Almacen):
 def test_los_ajustes_se_releen_con_la_revision_abierta(almacen: Almacen):
     c = montar(almacen)
     propios = almacen.raiz / "tamiz.toml"
-    propios.write_text("[decision]\ncobertura_descarte = 0.9\n")
+    propios.write_text("[calidad]\nsuperposicion_maxima = 0.12\n")
     assert estados(c, "indexar", "buscar", "agrupar", "evaluar") == [
         "al-dia", "al-dia", "al-dia", "pendiente"
     ]
     assert mirar(c)["ajustes"]["texto"] == "tamiz.toml"
-    propios.write_text("[decision\n")
+    propios.write_text("[calidad\n")
     pieza = mirar(c)["ajustes"]
     assert pieza["estado"] == "fallo" and "tamiz.toml" in pieza["notas"][0]
     propios.unlink()
@@ -153,7 +153,7 @@ def test_un_indice_de_antes_de_las_etapas_se_da_por_bueno(almacen: Almacen):
     c = montar(Almacen(almacen.raiz))
     assert c.mirar()["pendientes"] == 0
     # Al cambiar algo no hay datos intermedios de los que seguir: se repite desde la búsqueda.
-    (almacen.raiz / "tamiz.toml").write_text("[decision]\ncobertura_descarte = 0.94\n")
+    (almacen.raiz / "tamiz.toml").write_text("[calidad]\nsuperposicion_maxima = 0.1001\n")
     assert estados(c, "indexar", "buscar", "evaluar") == ["al-dia", "pendiente", "espera"]
     assert pasar(c) == ["buscar", "agrupar", "evaluar"]
     assert resultado(almacen) == antes

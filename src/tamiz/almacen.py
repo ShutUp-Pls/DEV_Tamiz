@@ -15,7 +15,6 @@ from typing import Any
 from tamiz.alineacion import Relacion, Segmento
 from tamiz.calidad import Medicion
 from tamiz.configuracion import DIRECTORIO_TRABAJO
-from tamiz.decision import CONSERVAR
 from tamiz.huellas import Firma
 from tamiz.medios import Metadatos
 
@@ -49,16 +48,11 @@ CREATE TABLE IF NOT EXISTS relaciones (
 CREATE TABLE IF NOT EXISTS veredictos (
     archivo INTEGER PRIMARY KEY REFERENCES archivos(id) ON DELETE CASCADE,
     grupo INTEGER NOT NULL,
-    estado TEXT NOT NULL,
     motivo TEXT NOT NULL,
     representante INTEGER NOT NULL,
     medicion TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS veredictos_grupo ON veredictos(grupo);
-CREATE TABLE IF NOT EXISTS decisiones_manuales (
-    archivo TEXT PRIMARY KEY,
-    estado TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS separaciones (
     a TEXT NOT NULL,
     b TEXT NOT NULL,
@@ -107,6 +101,22 @@ CREATE TABLE IF NOT EXISTS operaciones (
     destino TEXT NOT NULL,
     estado TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS pasos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    momento REAL NOT NULL,
+    texto TEXT NOT NULL,
+    lote TEXT NOT NULL,
+    deshecho INTEGER NOT NULL,
+    grupos TEXT NOT NULL,
+    claves TEXT NOT NULL,
+    datos TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tirados (
+    contenido TEXT NOT NULL,
+    ruta TEXT NOT NULL,
+    sitio TEXT NOT NULL,
+    PRIMARY KEY (contenido, ruta)
+);
 CREATE TABLE IF NOT EXISTS incrustaciones (
     contenido TEXT NOT NULL,
     modelo TEXT NOT NULL,
@@ -138,30 +148,17 @@ class Consultas:
     GUARDAR_RELACION = "INSERT OR REPLACE INTO relaciones VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     RELACIONES = "SELECT * FROM relaciones"
     RELACIONES_DE = "SELECT * FROM relaciones WHERE a = ? OR b = ?"
-    GUARDAR_VEREDICTO = "INSERT OR REPLACE INTO veredictos VALUES (?, ?, ?, ?, ?, ?)"
+    GUARDAR_VEREDICTO = "INSERT OR REPLACE INTO veredictos VALUES (?, ?, ?, ?, ?)"
     # Lo que está en cuarentena sigue en la tabla para poder deshacer, pero ya no cuenta.
-    # Los índices antiguos pueden traer «revisar», que tampoco proponía mover nada, y
-    # decisiones de conservar, que ahora es lo que ocurre si nadie dice lo contrario.
     FICHAS = f"""
-        SELECT a.*, v.grupo, v.motivo, v.representante, v.medicion,
-               REPLACE(v.estado, 'revisar', 'conservar') AS sugerencia,
-               COALESCE(m.estado, '') = 'descartar' AS descartado
+        SELECT a.*, v.grupo, v.motivo, v.representante, v.medicion
         FROM veredictos v
         JOIN archivos a ON a.id = v.archivo
-        LEFT JOIN decisiones_manuales m ON m.archivo = a.contenido || '|' || a.ruta
         WHERE a.ruta NOT LIKE '{DIRECTORIO_TRABAJO}/%'
         ORDER BY v.grupo, v.representante DESC, a.ruta
     """
     SIN_EVALUAR = """
         SELECT id FROM archivos WHERE id NOT IN (SELECT archivo FROM veredictos)
-    """
-    DESCARTAR = """
-        INSERT OR REPLACE INTO decisiones_manuales (archivo, estado)
-        SELECT contenido || '|' || ruta, 'descartar' FROM archivos WHERE id = ?
-    """
-    CONSERVAR = """
-        DELETE FROM decisiones_manuales
-        WHERE archivo = (SELECT contenido || '|' || ruta FROM archivos WHERE id = ?)
     """
     SEPARAR = "INSERT OR IGNORE INTO separaciones (a, b) VALUES (?, ?)"
     SEPARACIONES = "SELECT a, b FROM separaciones"
@@ -172,6 +169,10 @@ class Consultas:
     FIJAR_MIEMBRO = """
         INSERT OR REPLACE INTO miembros (archivo, grupo)
         SELECT contenido || '|' || ruta, ? FROM archivos WHERE id = ?
+    """
+    SOLTAR_MIEMBRO = """
+        DELETE FROM miembros
+        WHERE archivo = (SELECT contenido || '|' || ruta FROM archivos WHERE id = ?)
     """
     MIEMBROS = """
         SELECT a.id, m.grupo FROM miembros m
@@ -198,7 +199,8 @@ class Consultas:
     OLVIDAR_TRASLADO = "DELETE FROM traslados WHERE archivo = ?"
     # A un archivo se le reconoce por su contenido y su ruta: si cambia, lo decidido va con él.
     CAMBIAR_CLAVE = """
-        UPDATE OR REPLACE {tabla} SET archivo = (SELECT contenido FROM archivos WHERE id = ?) || '|' || ?
+        UPDATE OR REPLACE miembros
+        SET archivo = (SELECT contenido FROM archivos WHERE id = ?) || '|' || ?
         WHERE archivo = (SELECT contenido FROM archivos WHERE id = ?) || '|' || ?
     """
     MOTIVOS_CON_RUTA = """
@@ -224,12 +226,24 @@ class Consultas:
         SELECT * FROM relaciones WHERE a IN c OR b IN c
     """
     FIRMA = "SELECT datos FROM firmas WHERE contenido = ?"
-    TRASLADAR = "UPDATE veredictos SET grupo = ?, motivo = ? WHERE archivo = ?"
+    TRASLADAR = "UPDATE veredictos SET grupo = ? WHERE archivo = ?"
     RENUMERAR = "UPDATE veredictos SET grupo = ? WHERE grupo = ?"
     RENUMERAR_SELLO = "UPDATE OR REPLACE evaluados SET grupo = ? WHERE grupo = ?"
     GUARDAR_MEDIDA = """
-        UPDATE veredictos SET estado = ?, motivo = ?, representante = ?, medicion = ? WHERE archivo = ?
+        UPDATE veredictos SET motivo = ?, representante = ?, medicion = ? WHERE archivo = ?
     """
+    PASOS = "SELECT * FROM pasos ORDER BY id"
+    PASO = "SELECT * FROM pasos WHERE id = ?"
+    ANOTAR_PASO = """
+        INSERT INTO pasos (momento, texto, lote, deshecho, grupos, claves, datos)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """
+    CAMBIAR_PASO = """
+        UPDATE pasos SET momento = ?, texto = ?, lote = ?, deshecho = ?, grupos = ?, claves = ?,
+                         datos = ?
+        WHERE id = ?
+    """
+    REPONER_ARCHIVO = "INSERT INTO archivos VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ETAPAS = "SELECT clave, sello, version, cuantos, cubre, hecha, segundos FROM etapas"
     DATOS_DE_ETAPA = "SELECT datos FROM etapas WHERE clave = ?"
     GUARDAR_ETAPA = "INSERT OR REPLACE INTO etapas VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
@@ -275,42 +289,23 @@ class Uso:
 
 @dataclass
 class Ficha:
-    """Un archivo con lo que se sugiere sobre él y lo que alguien decidió.
+    """Un archivo con lo que se sabe de él en su grupo.
 
-    `sugerencia` y `motivo` son del análisis y no mueven nada. Solo `descartado`, que marca una
-    persona, lo hace. `presente` es falso si ya no está en su sitio, por ejemplo por haber ido
-    a la papelera: si se restaura, vuelve a contar. `usos` son los compilados que lo necesitan, y no se
-    guardan: cambian con lo que haya en cada momento.
+    `motivo` dice de dónde sale, si se sabe: de quién es copia exacta o de qué video se recortó.
+    `representante` es el que da la portada al grupo. `presente` es falso si ya no está en su sitio, por
+    ejemplo por haber ido a la papelera: si se restaura, vuelve a contar. `usos` son los compilados que
+    lo necesitan y `falta`, si él es uno, los segundos que no tiene ningún otro archivo: no se guardan,
+    porque cambian con lo que haya en cada momento.
     """
 
     archivo: Archivo
     grupo: int
-    sugerencia: str
     motivo: str
     representante: bool
-    descartado: bool
     medicion: Medicion
     presente: bool = True
     usos: list[Uso] = field(default_factory=list)
-
-    @property
-    def esencial(self) -> str:
-        """Por qué lo necesita un compilado. En los grupos fijos no se compite: ahí no es una razón."""
-        if not self.usos or self.grupo < 0:
-            return ""
-        otros = len(self.usos) - 1
-        return self.usos[0].texto + (f" y de otros {otros}" if otros > 1 else " y de otro más" * otros)
-
-    @property
-    def conviene(self) -> bool:
-        """Lo que se sugiere conservar."""
-        return self.sugerencia == CONSERVAR or bool(self.esencial)
-
-    @property
-    def razon(self) -> str:
-        if not self.esencial:
-            return self.motivo
-        return f"{self.motivo}; {self.esencial}" if self.sugerencia == CONSERVAR else self.esencial
+    falta: float | None = None
 
 
 @dataclass
@@ -321,6 +316,24 @@ class Edicion:
     nombre: str = ""
     desactualizado: bool = False
     congelado: str | None = None
+
+
+@dataclass
+class Paso:
+    """Algo que alguien hizo con los grupos y que se puede deshacer (véase `historial`).
+
+    `lote` une lo que se pidió de una vez. `claves` dice qué toca: dos pasos sin ninguna en común se
+    pueden deshacer por separado.
+    """
+
+    texto: str
+    grupos: list[int]
+    claves: list[str]
+    datos: dict[str, Any]
+    lote: str = ""
+    deshecho: bool = False
+    momento: float = 0.0
+    id: int | None = None
 
 
 @dataclass
@@ -366,6 +379,13 @@ def _de_relacion(r: Relacion) -> tuple:
     )
 
 
+def _a_paso(fila: sqlite3.Row) -> Paso:
+    return Paso(
+        fila["texto"], json.loads(fila["grupos"]), json.loads(fila["claves"]), json.loads(fila["datos"]),
+        fila["lote"], bool(fila["deshecho"]), fila["momento"], fila["id"],
+    )
+
+
 def _con_rutas_nuevas(motivo: str, rutas: Mapping[str, str]) -> str:
     """«copia exacta de RUTA (en Otro)» o «recortado de RUTA, de 0:03 a 0:07», con la ruta de ahora."""
     principio, de, resto = motivo.partition(" de ")
@@ -387,6 +407,20 @@ def _convertir_supragrupos(c: sqlite3.Connection) -> None:
     c.execute("UPDATE ajustes SET clave = 'disco' WHERE clave = 'carpetas'")
 
 
+def _quitar_sugerencias(c: sqlite3.Connection) -> None:
+    """Los índices anteriores guardaban qué convenía conservar y por qué. Queda solo de dónde sale."""
+    if "estado" not in {f["name"] for f in c.execute("PRAGMA table_info(veredictos)")}:
+        return
+    c.execute("BEGIN")
+    c.execute(Consultas.REUNIR_COMPILADOS)
+    conocidos = {f["archivo"]: f["motivo"] for f in c.execute(Consultas.MOTIVOS_CON_RUTA)}
+    c.execute("UPDATE veredictos SET motivo = ''")
+    c.executemany(Consultas.CAMBIAR_MOTIVO, [
+        (re.sub(r" \(en [^)]*\)$", "", motivo), archivo) for archivo, motivo in conocidos.items()
+    ])
+    c.execute("ALTER TABLE veredictos DROP COLUMN estado")
+
+
 class Almacen:
     def __init__(self, raiz: Path) -> None:
         self.raiz = raiz.resolve()
@@ -397,7 +431,7 @@ class Almacen:
             c.execute("PRAGMA journal_mode = WAL")
             _convertir_supragrupos(c)
             c.executescript(ESQUEMA)
-            c.execute(Consultas.REUNIR_COMPILADOS)
+            _quitar_sugerencias(c)
 
     @contextmanager
     def _conexion(self) -> Iterator[sqlite3.Connection]:
@@ -458,7 +492,7 @@ class Almacen:
         return Firma.desde_bytes(filas[0]["datos"]) if filas else None
 
     def guardar_analisis(
-        self, relaciones: Iterable[Relacion], fichas: Iterable[tuple[int, int, str, str, bool, Medicion]]
+        self, relaciones: Iterable[Relacion], fichas: Iterable[tuple[int, int, str, bool, Medicion]]
     ) -> None:
         with self._conexion() as c:
             c.execute("DELETE FROM relaciones")
@@ -466,8 +500,8 @@ class Almacen:
             c.execute("DELETE FROM evaluados")
             c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
             c.executemany(Consultas.GUARDAR_VEREDICTO, [
-                (archivo, grupo, estado, motivo, int(representante), json.dumps(asdict(medicion)))
-                for archivo, grupo, estado, motivo, representante, medicion in fichas
+                (archivo, grupo, motivo, int(representante), json.dumps(asdict(medicion)))
+                for archivo, grupo, motivo, representante, medicion in fichas
             ])
 
     def relaciones(self, archivo: int | None = None) -> list[Relacion]:
@@ -487,9 +521,8 @@ class Almacen:
     def fichas(self) -> list[Ficha]:
         return [
             Ficha(
-                _a_archivo(f), f["grupo"], f["sugerencia"], f["motivo"], bool(f["representante"]),
-                bool(f["descartado"]), Medicion.desde_dict(json.loads(f["medicion"])),
-                (self.raiz / f["ruta"]).is_file(),
+                _a_archivo(f), f["grupo"], f["motivo"], bool(f["representante"]),
+                Medicion.desde_dict(json.loads(f["medicion"])), (self.raiz / f["ruta"]).is_file(),
             )
             for f in self._leer(Consultas.FICHAS)
         ]
@@ -500,14 +533,9 @@ class Almacen:
         """Da de alta en un grupo un archivo ya guardado, sin esperar al siguiente análisis."""
         with self._conexion() as c:
             c.execute(Consultas.GUARDAR_VEREDICTO,
-                      (archivo, grupo, CONSERVAR, motivo, 0, json.dumps(asdict(medicion))))
+                      (archivo, grupo, motivo, 0, json.dumps(asdict(medicion))))
             c.execute(Consultas.FIJAR_MIEMBRO, (grupo, archivo))
             c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
-
-    def decidir(self, descartar: Iterable[int] = (), conservar: Iterable[int] = ()) -> None:
-        with self._conexion() as c:
-            c.executemany(Consultas.DESCARTAR, [(i,) for i in descartar])
-            c.executemany(Consultas.CONSERVAR, [(i,) for i in conservar])
 
     def separar(self, contenido: str, otros: Iterable[str]) -> None:
         pares = [tuple(sorted((contenido, o))) for o in otros if o != contenido]
@@ -594,9 +622,7 @@ class Almacen:
         rutas = {desde: hacia for _, desde, hacia in traslados}
         with self._conexion() as c:
             c.executemany("UPDATE archivos SET ruta = ? WHERE id = ?", [(h, a) for a, _, h in traslados])
-            for tabla in ("miembros", "decisiones_manuales"):
-                c.executemany(Consultas.CAMBIAR_CLAVE.format(tabla=tabla),
-                              [(a, h, a, d) for a, d, h in traslados])
+            c.executemany(Consultas.CAMBIAR_CLAVE, [(a, h, a, d) for a, d, h in traslados])
             c.executemany(Consultas.RECORDAR_ORIGEN, [(a, d) for a, d, _ in traslados])
             # Ya ha vuelto, aunque haya tenido que cambiar de nombre porque el suyo estaba ocupado.
             origenes = dict(tuple(f) for f in c.execute(Consultas.ORIGENES))
@@ -665,10 +691,16 @@ class Almacen:
     def fijar_miembros(self, grupo: int, archivos: Iterable[int]) -> None:
         self._escribir(Consultas.FIJAR_MIEMBRO, [(grupo, a) for a in archivos])
 
-    def trasladar(self, archivo: int, grupo: int, motivo: str) -> None:
+    def trasladar(self, archivo: int, grupo: int) -> None:
         with self._conexion() as c:
-            c.execute(Consultas.TRASLADAR, (grupo, motivo, archivo))
+            c.execute(Consultas.TRASLADAR, (grupo, archivo))
             c.execute(Consultas.FIJAR_MIEMBRO, (grupo, archivo))
+
+    def dejar_suelto(self, archivo: int, grupo: int) -> None:
+        """En un número que no usa nadie, y sin que cuente como puesto ahí por alguien."""
+        with self._conexion() as c:
+            c.execute(Consultas.TRASLADAR, (grupo, archivo))
+            c.execute(Consultas.SOLTAR_MIEMBRO, (archivo,))
 
     def renumerar_grupo(self, viejo: int, nuevo: int) -> None:
         self._escribir(Consultas.RENUMERAR, [(nuevo, viejo)])
@@ -676,9 +708,64 @@ class Almacen:
 
     def guardar_medidas(self, fichas: Iterable[Ficha]) -> None:
         self._escribir(Consultas.GUARDAR_MEDIDA, [
-            (f.sugerencia, f.motivo, int(f.representante), json.dumps(asdict(f.medicion)), f.archivo.id)
+            (f.motivo, int(f.representante), json.dumps(asdict(f.medicion)), f.archivo.id)
             for f in fichas
         ])
+
+    def puestos(self) -> dict[int, int]:
+        """El grupo guardado de cada archivo, aunque ya no esté en el disco."""
+        return {f["archivo"]: f["grupo"] for f in self._leer("SELECT archivo, grupo FROM veredictos")}
+
+    def numero_nuevo(self) -> int:
+        return self._leer("SELECT COALESCE(MAX(id), 0) + 1 AS n FROM archivos")[0]["n"]
+
+    def reponer(
+        self, a: Archivo, grupo: int, motivo: str, medicion: Medicion, relaciones: Iterable[Relacion]
+    ) -> None:
+        """Pone un archivo como estaba, con ese número. Olvida lo que se sabía de él o de su ruta."""
+        m = a.metadatos
+        with self._conexion() as c:
+            c.execute("DELETE FROM archivos WHERE id = ? OR ruta = ?", (a.id, a.ruta))
+            c.execute(Consultas.REPONER_ARCHIVO, (
+                a.id, a.ruta, a.tipo, a.tamano, a.mtime_ns, a.contenido, m.ancho, m.alto, m.duracion,
+                m.fps, m.bitrate, m.codec, a.error,
+            ))
+            c.execute(Consultas.GUARDAR_VEREDICTO,
+                      (a.id, grupo, motivo, 0, json.dumps(asdict(medicion))))
+            c.executemany(Consultas.GUARDAR_RELACION, [_de_relacion(r) for r in relaciones])
+
+    def pasos(self) -> list[Paso]:
+        return [_a_paso(f) for f in self._leer(Consultas.PASOS)]
+
+    def paso(self, identificador: int) -> Paso | None:
+        filas = self._leer(Consultas.PASO, identificador)
+        return _a_paso(filas[0]) if filas else None
+
+    def guardar_paso(self, p: Paso) -> None:
+        fila = (p.momento, p.texto, p.lote, int(p.deshecho), json.dumps(p.grupos), json.dumps(p.claves),
+                json.dumps(p.datos))
+        if p.id is None:
+            self._escribir(Consultas.ANOTAR_PASO, [fila])
+        else:
+            self._escribir(Consultas.CAMBIAR_PASO, [(*fila, p.id)])
+
+    def olvidar_pasos(self, identificadores: Iterable[int]) -> None:
+        self._escribir("DELETE FROM pasos WHERE id = ?", [(i,) for i in identificadores])
+
+    def numeros_en_historial(self) -> set[int]:
+        """Los de los grupos que se nombran en él: si pasaran a ser de otro, deshacer lo cambiaría."""
+        return {n for f in self._leer("SELECT grupos FROM pasos") for n in json.loads(f["grupos"])}
+
+    def recordar_tirado(self, contenido: str, ruta: str, sitio: str) -> None:
+        self._escribir("INSERT OR REPLACE INTO tirados VALUES (?, ?, ?)", [(contenido, ruta, sitio)])
+
+    def sitio_del_tirado(self, contenido: str, ruta: str) -> str | None:
+        consulta = "SELECT sitio FROM tirados WHERE contenido = ? AND ruta = ?"
+        filas = self._leer(consulta, contenido, ruta)
+        return filas[0]["sitio"] if filas else None
+
+    def olvidar_tirado(self, contenido: str, ruta: str) -> None:
+        self._escribir("DELETE FROM tirados WHERE contenido = ? AND ruta = ?", [(contenido, ruta)])
 
     def anotar_operaciones(self, lote: str, pares: list[tuple[str, str]]) -> None:
         self._escribir(Consultas.ANOTAR, [(lote, o, d) for o, d in pares])
